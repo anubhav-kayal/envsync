@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+import { readFileSync, writeFileSync, statSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { checkout, scan } from './scan.mjs';
+import { contract, doctor, guard, inventory, parseDotenv, validate } from './policy.mjs';
+
+function input(file) {
+  if (!file || !statSync(file).isFile() || statSync(file).size > 1024 * 1024) {
+    throw new Error('Expected a regular input file up to 1 MiB.');
+  }
+  return readFileSync(file, 'utf8');
+}
+
+function readInventory(file) {
+  return inventory(JSON.parse(input(file)));
+}
+
+function run(command, args) {
+  const common = {json: {type: 'boolean'}};
+  const scans = {ref: {type: 'string'}};
+  const filters = {component: {type: 'string'}, environment: {type: 'string'}};
+  const inventories = {inventory: {type: 'string', multiple: true}};
+  const options = {
+    init: {},
+    scan: scans,
+    trace: {...scans, component: filters.component},
+    doctor: {...scans, ...filters, ...inventories},
+    validate: {...filters, 'env-file': {type: 'string'}},
+    diff: {from: {type: 'string'}, to: {type: 'string'}},
+    guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, ...inventories},
+  };
+  if (!Object.hasOwn(options, command)) throw new Error('Unknown command.');
+  const {values, positionals} = parseArgs({
+    args, options: {...common, ...options[command]}, allowPositionals: command === 'trace',
+  });
+  const snapshots = new Map();
+  for (const file of values.inventory ?? []) {
+    const snapshot = readInventory(file);
+    if (snapshots.has(snapshot.scope)) throw new Error('Duplicate inventory scope.');
+    snapshots.set(snapshot.scope, snapshot);
+  }
+
+  const report = result => {
+    if (values.json) {
+      console.log(JSON.stringify({version: 1, ...result}, null, 2));
+    } else {
+      for (const [section, collection] of Object.entries(result)) {
+        if (!Array.isArray(collection)) continue;
+        console.log(section + ' (' + collection.length + ')');
+        for (const item of collection) {
+          const location = item.file && item.line ? item.file + ':' + item.line + ':' + item.column : item.file;
+          console.log('  ' + JSON.stringify([item.rule, item.key, item.target, item.status, item.confidence, location, item.reason]
+            .filter(Boolean).join('  ')));
+          for (const ref of item.evidence ?? []) console.log('    ' + JSON.stringify(ref.file + ':' + ref.line + ':' + ref.column));
+        }
+      }
+    }
+  };
+
+  if (command === 'diff') {
+    const left = readInventory(values.from);
+    const right = readInventory(values.to);
+    const checks = [];
+    for (const key of [...new Set([...left.keys, ...right.keys])].sort()) {
+      if (left.keys.includes(key) === right.keys.includes(key)) continue;
+      const other = left.keys.includes(key) ? right : left;
+      checks.push({key, target: other.scope, status: other.complete ? 'absent-at-snapshot' : 'unknown'});
+    }
+    report({checks});
+    return 0;
+  }
+
+  if (command === 'guard') {
+    if (!values.base || !values.head) throw new Error('Guard requires base and head commits.');
+    const baseTree = checkout(values.base);
+    const headTree = checkout(values.head);
+    const baseTargets = contract(baseTree);
+    const headTargets = contract(headTree);
+    const baseScopes = new Set(baseTargets.map(target => target.scope));
+    const trusted = new Map([...snapshots].filter(([scope]) => baseScopes.has(scope)));
+    const before = doctor(scan(baseTree), baseTargets, trusted);
+    const after = doctor(scan(headTree), headTargets, trusted);
+    const findings = guard(baseTargets, headTargets, before, after);
+    report({findings, checks: after.checks, skipped: after.skipped});
+    const advisory = new Set(['undeclared-reference', 'potential-public-sensitive-key']);
+    return values.block && findings.some(finding => !advisory.has(finding.rule)) ? 1 : 0;
+  }
+
+  const tree = checkout(values.ref);
+  if (command === 'init') {
+    const properties = Object.fromEntries(scan(tree).references.filter(ref => ref.key).map(ref => [ref.key, {type: 'string'}]));
+    const manifest = {targets: [{component: 'app', environment: 'development', root: '.', scope: 'development', schema: 'env.schema.json'}]};
+    writeFileSync('env.schema.json', JSON.stringify({$schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties}, null, 2) + '\n', {flag: 'wx'});
+    writeFileSync('envsync.json', JSON.stringify(manifest, null, 2) + '\n', {flag: 'wx'});
+    return 0;
+  }
+
+  if (command === 'scan' || command === 'trace') {
+    const facts = scan(tree);
+    if (command === 'trace') {
+      if (positionals.length !== 1) throw new Error('Trace requires one key.');
+      const roots = values.component
+        ? contract(tree).filter(target => target.component === values.component).map(target => target.root)
+        : ['.'];
+      if (!roots.length) throw new Error('Unknown component.');
+      facts.references = facts.references.filter(ref => (!ref.key || ref.key === positionals[0])
+        && roots.some(root => root === '.' || ref.file.startsWith(root + '/')));
+    }
+    report(facts);
+    return 0;
+  }
+
+  const targets = contract(tree).filter(target => (!values.component || target.component === values.component)
+    && (!values.environment || target.environment === values.environment));
+  if (!targets.length) throw new Error('No matching targets.');
+  if (command === 'validate') {
+    if (targets.length !== 1) throw new Error('Select one target.');
+    const findings = validate(targets[0], parseDotenv(input(values['env-file'])));
+    report({findings});
+    return findings.length ? 1 : 0;
+  }
+  report(doctor(scan(tree), targets, snapshots));
+  return 0;
+}
+
+const [command, ...args] = process.argv.slice(2);
+if (!command || command === '--help') {
+  console.log('Usage: envsync <init|scan|trace|doctor|validate|diff|guard> [options]');
+} else {
+  try {
+    process.exitCode = run(command, args);
+  } catch {
+    console.error('EnvSync could not complete the command. Check the arguments, Git root, and input formats.');
+    process.exitCode = 2;
+  }
+}

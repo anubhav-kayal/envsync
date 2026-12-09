@@ -1,0 +1,38 @@
+# EnvSync
+
+EnvSync connects JavaScript and TypeScript environment references to per-target configuration contracts and inventory evidence. It runs locally with Git and Node 22 or newer.
+
+```sh
+npm ci
+npm test
+node src/cli.mjs --help
+```
+
+Run the CLI from the root of the repository being analyzed. If EnvSync lives in a separate checkout, use the absolute path to its `src/cli.mjs`.
+
+```sh
+envsync init
+envsync trace DATABASE_URL
+envsync doctor --inventory inventory.json --json
+envsync validate --component app --environment development --env-file .env
+envsync guard --base BASE_SHA --head HEAD_SHA --inventory inventory.json --block
+```
+
+`init` drafts `envsync.json` and `env.schema.json`. Review required keys and define separate targets for each deployment. Each target declares a component, environment, repository-relative source root, schema path, and inventory scope. The current validator supports object schemas with string, integer, and boolean properties, required keys, string length/URI validation, and integer bounds.
+
+An inventory contains only a scope, ISO timestamp, completeness flag, and key names. Generate one in a trusted job or provide one explicitly for local analysis.
+
+```json
+{
+  "scope": "production",
+  "observedAt": "2026-12-09T00:00:00Z",
+  "complete": true,
+  "keys": ["DATABASE_URL"]
+}
+```
+
+Use a fresh observation timestamp. Missing scopes, stale snapshots, and partial inventories without the requested key produce unknown readiness. `diff` compares captured snapshots as historical observations.
+
+For PR checks, fetch both commits and invoke a pinned EnvSync executable from a trusted location. Treat the revisions as data. Do not install or run code from a PR in a job with secrets. Share key inventories only with authorized readers. Run deployment enforcement from a trusted workflow. Guard blocks newly missing required keys and changes to protected target mappings or requirements when explicitly enabled. Undeclared references and potential public exposure remain advisory.
+
+This is an alpha for the local and CI workflow. The current scanner supports common literal `process.env` and `import.meta.env` patterns and basic destructuring. Dynamic accesses are reported as unresolved. Manifests, provider connectors, and dashboard functionality are future increments.

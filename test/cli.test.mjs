@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+
+const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+
+test('Guard checks immutable base and head commits against inventory', t => {
+  const root = mkdtempSync(join(tmpdir(), 'envsync-test-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  mkdirSync(join(root, '.git'));
+  const git = (...args) => execFileSync('git', args, {cwd: root}).toString().trim();
+  const put = (file, content) => writeFileSync(join(root, file), content);
+  git('init', '-q');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  const commit = message => {
+    git('add', '.');
+    git('commit', '-qm', message);
+    return git('rev-parse', 'HEAD');
+  };
+  put('envsync.json', JSON.stringify({
+    targets: [{component: 'service', environment: 'production', root: '.', scope: 'prod', schema: 'schema.json'}],
+  }));
+  put('schema.json', JSON.stringify({type: 'object', properties: {}}));
+  const base = commit('base');
+  put('schema.json', JSON.stringify({type: 'object', properties: {TOKEN: {type: 'string'}}, required: ['TOKEN']}));
+  put('index.js', 'const token = process.env.TOKEN;');
+  const head = commit('head');
+  put('index.js', 'const token = process.env.UNRELATED;');
+  put('inventory.json', JSON.stringify({scope: 'prod', complete: true, keys: [], observedAt: new Date().toISOString()}));
+
+  const result = spawnSync(process.execPath, [
+    cli, 'guard', '--base', base, '--head', head, '--inventory', 'inventory.json', '--block', '--json',
+  ], {cwd: root, encoding: 'utf8'});
+  assert.equal(result.status, 1, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual(report.findings.map(finding => finding.rule), ['missing-required']);
+  assert.equal(report.findings[0].evidence[0].file, 'index.js');
+  assert.equal(report.findings[0].evidence[0].key, 'TOKEN');
+  assert.equal(result.stdout.includes('UNRELATED'), false);
+});
+
+test('malformed input returns a safe CLI error', () => {
+  const result = spawnSync(process.execPath, [cli, 'trace', '--unknown=synthetic-secret'], {encoding: 'utf8'});
+  assert.equal(result.status, 2);
+  assert.equal(result.stderr.includes('synthetic-secret'), false);
+});
