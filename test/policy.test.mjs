@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {doctor, guard, inventory, parseDotenv, readiness, validate} from '../src/policy.mjs';
+
+const target = {
+  id: 'app/prod', root: '.', scope: 'prod', required: ['TOKEN'],
+  properties: {TOKEN: {type: 'string', minLength: 12}, PORT: {type: 'integer', minimum: 1, maximum: 65535}},
+};
+
+test('absence requires fresh and complete evidence within the target scope', () => {
+  const observedAt = '2026-12-09T00:00:00Z';
+  const now = Date.parse(observedAt) + 1000;
+  const snapshot = inventory({observedAt, scope: 'prod', complete: true, keys: ['PORT']});
+  assert.equal(readiness(snapshot, 'prod', 'PORT', now), 'present');
+  assert.equal(readiness(snapshot, 'prod', 'TOKEN', now), 'absent');
+  assert.equal(readiness(snapshot, 'staging', 'TOKEN', now), 'unknown');
+  assert.equal(readiness({...snapshot, complete: false}, 'prod', 'TOKEN', now), 'unknown');
+  assert.equal(readiness(snapshot, 'prod', 'TOKEN', now + 86400000), 'unknown');
+});
+
+test('validation reports duplicates and constraints without values', () => {
+  const dotenv = parseDotenv('TOKEN=canary\nPORT=70000\nPORT=80000\n');
+  const findings = validate(target, dotenv);
+  assert.deepEqual(findings.map(finding => finding.rule), ['duplicate-key', 'invalid-value', 'invalid-value']);
+  assert.equal(JSON.stringify(findings).includes('canary'), false);
+});
+
+test('guard catches deleted requirements and ignores an unchanged finding', () => {
+  const facts = {references: [], skipped: []};
+  const snapshot = inventory({observedAt: new Date().toISOString(), scope: 'prod', complete: true, keys: []});
+  const report = doctor(facts, [target], new Map([['prod', snapshot]]));
+  assert.equal(report.checks[0].status, 'absent');
+  assert.deepEqual(guard([target], [target], report, report), []);
+  const head = {...target, required: []};
+  assert.deepEqual(guard([target], [head], report, doctor(facts, [head], new Map())), [
+    {rule: 'required-key-removed', target: target.id, key: 'TOKEN'},
+  ]);
+});

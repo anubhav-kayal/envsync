@@ -1,0 +1,134 @@
+import { keyPattern } from './scan.mjs';
+
+export function contract(tree) {
+  const {targets} = JSON.parse(tree.read('envsync.json'));
+  if (!Array.isArray(targets) || targets.length === 0 || targets.length > 100) throw new Error('Invalid targets.');
+  const seen = new Set();
+  return targets.map(target => {
+    const {component, environment, root, scope, schema} = target;
+    const id = component + '/' + environment;
+    if (![component, environment, scope].every(value => typeof value === 'string' && /^[\w.-]+$/.test(value))
+      || typeof root !== 'string' || (root !== '.' && root.split('/').some(part => !/^[\w.-]+$/.test(part) || part === '..' || part === '.'))
+      || seen.has(id)) throw new Error('Invalid target mapping.');
+    seen.add(id);
+    const definition = JSON.parse(tree.read(schema));
+    if (definition.type !== 'object' || !definition.properties || Array.isArray(definition.properties)) throw new Error('Invalid contract schema.');
+    const required = definition.required ?? [];
+    if (!Array.isArray(required) || required.some(key => !Object.hasOwn(definition.properties, key))) throw new Error('Invalid required keys.');
+    const keys = Object.keys(definition.properties);
+    for (const key of keys) {
+      const rule = definition.properties[key];
+      if (!keyPattern.test(key) || !rule || !['string', 'integer', 'boolean'].includes(rule.type)
+        || Object.keys(rule).some(keyword => !['type', 'minLength', 'minimum', 'maximum', 'format', 'description', 'default', 'x-envsync-sensitive'].includes(keyword))
+        || (rule.format !== undefined && (rule.format !== 'uri' || rule.type !== 'string'))
+        || (rule.minLength !== undefined && (rule.type !== 'string' || !Number.isSafeInteger(rule.minLength) || rule.minLength < 0))
+        || ['minimum', 'maximum'].some(keyword => rule[keyword] !== undefined && (rule.type !== 'integer' || !Number.isSafeInteger(rule[keyword])))) {
+        throw new Error('Unsupported contract property.');
+      }
+    }
+    if (Object.keys(definition).some(key => !['$schema', 'type', 'properties', 'required', 'title', 'description'].includes(key))) {
+      throw new Error('Unsupported contract keyword.');
+    }
+    return {...target, id, required, properties: definition.properties};
+  });
+}
+
+export function inventory(input) {
+  if (!input || typeof input.scope !== 'string' || typeof input.complete !== 'boolean'
+    || typeof input.observedAt !== 'string' || !Number.isFinite(Date.parse(input.observedAt))
+    || !Array.isArray(input.keys) || !input.keys.every(key => typeof key === 'string' && keyPattern.test(key))) {
+    throw new Error('Invalid inventory.');
+  }
+  return input;
+}
+
+export function readiness(snapshot, scope, key, now = Date.now()) {
+  if (!snapshot || snapshot.scope !== scope) return 'unknown';
+  const age = now - Date.parse(snapshot.observedAt);
+  if (age < 0 || age > 86400000) return 'unknown';
+  if (snapshot.keys.includes(key)) return 'present';
+  return snapshot.complete ? 'absent' : 'unknown';
+}
+
+export function doctor(scan, targets, snapshots) {
+  const findings = [];
+  const checks = [];
+  for (const target of targets) {
+    const references = scan.references.filter(ref => ref.key && (target.root === '.' || ref.file.startsWith(target.root + '/')));
+    const snapshot = snapshots.get(target.scope);
+    for (const key of target.required) {
+      const status = readiness(snapshot, target.scope, key);
+      const evidence = references.filter(ref => ref.key === key);
+      checks.push({target: target.id, key, status, observedAt: snapshot?.observedAt, evidence});
+      if (status === 'absent') findings.push({rule: 'missing-required', target: target.id, key, evidence});
+    }
+    for (const ref of references) {
+      if (!Object.hasOwn(target.properties, ref.key)) {
+        findings.push({rule: 'undeclared-reference', target: target.id, key: ref.key, evidence: [ref]});
+      } else if (target.properties[ref.key]['x-envsync-sensitive'] === true
+        && /^(NEXT_PUBLIC_|VITE_)/.test(ref.key)) {
+        findings.push({rule: 'potential-public-sensitive-key', target: target.id, key: ref.key, evidence: [ref]});
+      }
+    }
+  }
+  return {checks, findings, skipped: scan.skipped};
+}
+
+export function guard(base, head, before, after) {
+  const fingerprint = finding => JSON.stringify([finding.rule, finding.target, finding.key]);
+  const existing = new Set(before.findings.map(fingerprint));
+  const findings = after.findings.filter(finding => !existing.has(fingerprint(finding)));
+  const proposed = new Map(head.map(target => [target.id, target]));
+  for (const target of base) {
+    const next = proposed.get(target.id);
+    if (!next || next.scope !== target.scope || next.root !== target.root) {
+      findings.push({rule: 'protected-mapping-change', target: target.id});
+      continue;
+    }
+    for (const key of target.required) {
+      if (!next.required.includes(key)) findings.push({rule: 'required-key-removed', target: target.id, key});
+    }
+  }
+  return findings;
+}
+
+export function parseDotenv(text) {
+  const values = new Map();
+  const findings = [];
+  const lines = text.split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+    const match = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/.exec(line);
+    const parsed = match && /^(?:"([^"\\]*)"|'([^']*)'|([^"'#`]*?))(?:\s*#.*)?$/.exec(match[2]);
+    if (!parsed || /\$\{|\$[A-Za-z_]|\$\(/.test(match[2])) {
+      findings.push({rule: 'unsupported-dotenv-line', line: index + 1});
+      continue;
+    }
+    const key = match[1];
+    if (values.has(key)) findings.push({rule: 'duplicate-key', key, line: index + 1});
+    values.set(key, parsed[1] ?? parsed[2] ?? parsed[3].trim());
+  }
+  return {values, findings};
+}
+
+export function validate(target, {values, findings}) {
+  for (const key of target.required) {
+    if (!values.has(key)) findings.push({rule: 'missing-required', key});
+  }
+  for (const [key, value] of values) {
+    if (!Object.hasOwn(target.properties, key)) continue;
+    const rule = target.properties[key];
+    let valid = true;
+    if (rule.type === 'integer') {
+      const number = Number(value);
+      valid = /^[+-]?\d+$/.test(value) && Number.isSafeInteger(number)
+        && number >= (rule.minimum ?? -Infinity) && number <= (rule.maximum ?? Infinity);
+    } else if (rule.type === 'boolean') {
+      valid = value === 'true' || value === 'false';
+    } else {
+      valid = [...value].length >= (rule.minLength ?? 0) && (rule.format !== 'uri' || URL.canParse(value));
+    }
+    if (!valid) findings.push({rule: 'invalid-value', key});
+  }
+  return findings;
+}
