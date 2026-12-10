@@ -90,6 +90,10 @@ export function dependencyGraph(references, checks) {
       const manifest = node('manifest', check.binding.file);
       connect(manifest, 'wires', variable);
       if (check.binding.kind === 'inventory') connect(variable, 'maps-to', node('input', check.binding.key));
+      if (check.binding.resourceKind) {
+        const {resourceKind, resourceName, resourceKey} = check.binding;
+        connect(variable, 'maps-to', node('resource', [resourceKind, resourceName, resourceKey].join('/')));
+      }
     }
   }
   return {nodes: [...nodes.values()], edges: [...edges.values()]};

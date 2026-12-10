@@ -1,0 +1,16 @@
+{
+  "targets": [
+    {
+      "component": "billing",
+      "environment": "production",
+      "root": ".",
+      "schema": "env.schema.json",
+      "scope": "production",
+      "kubernetes": {
+        "file": "deployment.yaml",
+        "workload": "billing",
+        "container": "api"
+      }
+    }
+  ]
+}

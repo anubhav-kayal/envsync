@@ -1,3 +1,4 @@
+import {readKubernetesWiring} from './kubernetes.mjs';
 import {readWiring, wiringEvidence} from './compose.mjs';
 import { keyPattern } from './scan.mjs';
 
@@ -34,7 +35,13 @@ export function contract(tree) {
       || (service !== undefined && (typeof service !== 'string' || !/^[\w.-]+$/.test(service)))) {
       throw new Error('Compose requires a file and a service.');
     }
-    const wiring = compose === undefined ? new Map() : readWiring(tree, compose, service);
+    if (target.kubernetes !== undefined && (!target.kubernetes || Array.isArray(target.kubernetes)
+      || typeof target.kubernetes !== 'object' || compose !== undefined
+      || Object.keys(target.kubernetes).some(key => !['file', 'workload', 'container'].includes(key)))) {
+      throw new Error('Invalid Kubernetes target.');
+    }
+    const wiring = target.kubernetes ? readKubernetesWiring(tree, target.kubernetes)
+      : compose !== undefined ? readWiring(tree, compose, service) : new Map();
     return {...target, id, required, properties: definition.properties, wiring};
   });
 }
@@ -81,6 +88,11 @@ export function doctor(scan, targets, snapshots) {
   return {checks, findings, skipped: scan.skipped};
 }
 
+function workloadIdentity(target) {
+  const binding = target.kubernetes;
+  return binding && JSON.stringify([binding.file, binding.workload, binding.container]);
+}
+
 export function guard(base, head, before, after) {
   const fingerprint = finding => JSON.stringify([finding.rule, finding.target, finding.key, finding.binding?.key]);
   const existing = new Set(before.findings.map(fingerprint));
@@ -89,7 +101,8 @@ export function guard(base, head, before, after) {
   for (const target of base) {
     const next = proposed.get(target.id);
     if (!next || next.scope !== target.scope || next.root !== target.root
-      || next.compose !== target.compose || next.service !== target.service) {
+      || next.compose !== target.compose || next.service !== target.service
+      || workloadIdentity(next) !== workloadIdentity(target)) {
       findings.push({rule: 'protected-mapping-change', target: target.id});
       continue;
     }
@@ -98,7 +111,10 @@ export function guard(base, head, before, after) {
         findings.push({rule: 'required-key-removed', target: target.id, key});
         continue;
       }
-      if (wiringEvidence(target, key).kind === 'inventory' && wiringEvidence(next, key).kind !== 'inventory') {
+      const previous = wiringEvidence(target, key);
+      const proposed = wiringEvidence(next, key);
+      if ((previous.kind === 'inventory' && proposed.kind !== 'inventory')
+        || (previous.resourceKind && ['resourceKind', 'resourceName', 'resourceKey'].some(field => previous[field] !== proposed[field]))) {
         findings.push({rule: 'protected-binding-changed', target: target.id, key});
       }
     }

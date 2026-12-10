@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: billing
+  template:
+    metadata:
+      labels:
+        app: billing
+    spec:
+      containers:
+        - name: api
+          image: billing-example
+          env:
+            - name: DB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: billing-credentials
+                  key: DATABASE_URL

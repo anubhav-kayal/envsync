@@ -40,6 +40,10 @@ export function readWiring(tree, compose, service) {
 }
 
 export function wiringEvidence(target, key) {
+  if (target.kubernetes) {
+    const {file, workload, container} = target.kubernetes;
+    return {...(target.wiring.get(key) ?? {kind: 'unknown'}), file, workload, container};
+  }
   if (!target.compose) return {kind: 'inventory', key};
   const binding = target.wiring.get(key) ?? {kind: 'unknown'};
   return {...binding, file: target.compose, service: target.service};
