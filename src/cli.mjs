@@ -93,9 +93,12 @@ async function run(command, args) {
   const separator = command === 'run' ? args.indexOf('--') : -1;
   const childArgs = separator < 0 ? [] : args.slice(separator + 1);
   if (command === 'run' && !childArgs.length) throw new EnvSyncError('Expected a command after --.');
-  const {values, positionals} = parseArgs({
+  const parsedArgs = parseArgs({
     args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access'].includes(command),
   });
+  // The option set depends on the command, so the parser cannot infer a type for the values.
+  const values = /** @type {Record<string, any>} */ (parsedArgs.values);
+  const {positionals} = parsedArgs;
   const maxAge = values['max-age'];
   if (maxAge !== undefined && !/^[1-9]\d{0,3}$/.test(maxAge)) {
     throw new EnvSyncError('--max-age takes a whole number of hours from 1 to 9999.');
@@ -148,7 +151,7 @@ async function run(command, args) {
       key: positionals[0], version: Number(values.version), expectedCurrent: Number(values['expect-current']), apply,
     });
     if (values.json) console.log(JSON.stringify(result, null, 2));
-    else if (apply) console.log(result.key + ' restored as version ' + result.newVersion);
+    else if ('newVersion' in result) console.log(result.key + ' restored as version ' + result.newVersion);
     else console.log('Plan: restore ' + result.key + ' from version ' + result.sourceVersion + ' using check-and-set. Add --apply to write.');
     return 0;
   }

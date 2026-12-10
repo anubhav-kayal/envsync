@@ -36,6 +36,7 @@ export function runChild(argv, env, start = spawn) {
   if (!file) throw new EnvSyncError('Expected a command after --.');
   return new Promise((resolve, reject) => {
     const child = start(file, args, {env, stdio: 'inherit', shell: false});
+    /** @type {NodeJS.Signals[]} */
     const signals = ['SIGINT', 'SIGTERM'];
     const listeners = signals.map(signal => () => { child.kill(signal); });
     for (const [index, signal] of signals.entries()) process.on(signal, listeners[index]);

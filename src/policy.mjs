@@ -83,6 +83,7 @@ export function readiness(snapshot, scope, key, now, maxAgeMs) {
 const publicPrefix = /^(NEXT_PUBLIC_|VITE_|REACT_APP_|EXPO_PUBLIC_|NUXT_PUBLIC_|GATSBY_|PUBLIC_)/;
 
 export function doctor(scan, targets, snapshots, {maxAgeMs = defaultMaxAgeMs} = {}) {
+  /** @type {any[]} Callers append findings from other sources, which have their own fields. */
   const findings = [];
   const checks = [];
   for (const target of targets) {

@@ -1,6 +1,6 @@
 # Contributing
 
-Install Node 22 or newer and Git. Run `npm ci` and `npm test` before submitting changes.
+Install Node 22 or newer and Git. Run `npm ci`, `npm run typecheck`, and `npm test` before submitting changes.
 
 For a new source pattern, include a small fixture with its expected key and source location. Include a nearby negative example, such as a shadowed variable or a comment. Keep dynamic expressions unresolved unless the language semantics establish a literal key.
 

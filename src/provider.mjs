@@ -42,6 +42,7 @@ function kvUrl(config, token, key, endpoint = 'metadata') {
   return providerUrl(address, '/v1/' + mount + '/' + endpoint + '/' + prefix + (key ? '/' + key : ''));
 }
 
+/** @returns {RequestInit & {headers: Record<string, string>}} */
 function metadataRequest(token) {
   return {
     headers: {'X-Vault-Token': token, accept: 'application/json'},
@@ -178,6 +179,7 @@ export async function projectPolicyRequest({address, project, token, version, pa
     || (patch === undefined && version !== undefined)) throw new EnvSyncError('Invalid policy request.');
   const url = providerUrl(address, '/v1/projects/' + project + '/policy');
   const headers = {authorization: 'Bearer ' + token};
+  /** @type {RequestInit} */
   const options = {headers, redirect: 'error', signal: AbortSignal.timeout(10000)};
   if (patch !== undefined) {
     headers['if-match'] = '"' + version + '"';

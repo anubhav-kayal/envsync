@@ -114,7 +114,7 @@ export function application({store, projects, oidc, metricsToken, assets = new M
       if (!bearer && !maintainerRead && !browserAccess) return problem(response, 401, 'Authorization required');
       if (policy) return await servePolicy({request, response, project, store, reply, problem, parseBody});
       if (write) {
-        const scanId = request.headers['idempotency-key'];
+        const scanId = /** @type {string | undefined} */ (request.headers['idempotency-key']);
         if (!uuid.test(scanId ?? '')) return problem(response, 400, 'A UUID idempotency key is required');
         let report;
         try {
