@@ -1,11 +1,20 @@
 # EnvSync
 
-EnvSync connects JavaScript and TypeScript environment references to per-target configuration contracts and inventory evidence. It runs locally with Git and Node 22 or newer.
+EnvSync connects JavaScript, TypeScript, and Python environment references to per-target configuration contracts and inventory evidence. It runs locally with Git and Node 22 or newer.
 
 ```sh
 npm ci
 npm test
 node src/cli.mjs --help
+```
+
+Build and install the CLI from a checkout:
+
+```sh
+npm ci
+npm run pack:cli
+npm install --global ./artifacts/envsync-0.1.0.tgz
+envsync --help
 ```
 
 Run the CLI from the root of the repository being analyzed. If EnvSync lives in a separate checkout, use the absolute path to its `src/cli.mjs`.
@@ -14,7 +23,7 @@ Run the CLI from the root of the repository being analyzed. If EnvSync lives in 
 envsync init
 envsync trace DATABASE_URL
 envsync doctor --inventory inventory.json --json
-envsync validate --component app --environment development --env-file .env
+envsync validate --component app --environment development --dotenv .env
 envsync guard --base BASE_SHA --head HEAD_SHA --inventory inventory.json --block
 ```
 
@@ -42,3 +51,22 @@ Copy the [GitHub Actions Guard template](integrations/github/README.md) to run t
 The [self-hosting preview](docs/self-hosting.md) adds a PostgreSQL-backed report dashboard. The [OpenBao collector](docs/openbao.md) supplies key-presence observations without fetching values.
 
 Use [validated runtime injection](docs/runtime.md) to pass an explicit target's values directly to a child command.
+
+See [scanner coverage](docs/scanners.md) for supported source and deployment patterns.
+
+### First report
+
+Run these commands in the application repository after installing the CLI.
+
+```sh
+envsync doctor
+envsync init
+envsync trace DATABASE_URL
+envsync validate --component app --environment development --dotenv .env
+```
+
+Doctor can discover references before setup. Init drafts the schema and development target. Review the draft to decide which variables are required and which deployment environments to check. Drafts deliberately leave required choices to the application owner.
+
+For an immutable scan, pass `--ref HEAD`. JSON output is available for automation. Run any command with `--help` to see its flags.
+
+The dashboard is optional. A project can run local analysis and Guard without accounts or a server.

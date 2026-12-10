@@ -90,3 +90,25 @@ test('run validates stdin and passes only explicit configuration to the child', 
   const oversized = invoke('APPLICATION_KEY=' + 'a'.repeat(1024 * 1024));
   assert.equal(oversized.status, 2);
 });
+
+test('help works outside a project and explains command flags', () => {
+  const help = spawnSync(process.execPath, [cli, 'doctor', '--help'], {encoding: 'utf8'});
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /envsync doctor/);
+  assert.match(help.stdout, /--inventory FILE/);
+});
+
+test('Doctor discovers references before setup and init preserves existing files', t => {
+  const root = mkdtempSync(join(tmpdir(), 'envsync-setup-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  execFileSync('git', ['init', '-q'], {cwd: root});
+  writeFileSync(join(root, 'index.ts'), 'const port = process.env.PORT;');
+  const invoke = (...args) => spawnSync(process.execPath, [cli, ...args], {cwd: root, encoding: 'utf8'});
+  const discovered = invoke('doctor', '--json');
+  assert.equal(discovered.status, 0);
+  assert.equal(JSON.parse(discovered.stdout).references[0].key, 'PORT');
+  assert.match(discovered.stderr, /envsync init/);
+  assert.equal(invoke('init').status, 0);
+  assert.equal(invoke('init').status, 2);
+  assert.deepEqual(JSON.parse(invoke('doctor', '--json').stdout).findings, []);
+});

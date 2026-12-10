@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync, readSync, writeFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readSync, unlinkSync, writeFileSync, statSync } from 'node:fs';
+import {printHelp, knownCommand} from './usage.mjs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, publishScan} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
@@ -50,7 +51,7 @@ async function run(command, args) {
     scan: scans,
     trace: {...scans, component: filters.component},
     doctor: {...scans, ...filters, ...inventories},
-    validate: {...filters, 'env-file': {type: 'string'}},
+    validate: {...filters, dotenv: {type: 'string'}, 'env-file': {type: 'string'}},
     run: {...filters, dotenv: {type: 'string'}},
     diff: {from: {type: 'string'}, to: {type: 'string'}},
     guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, ...inventories},
@@ -145,10 +146,20 @@ async function run(command, args) {
 
   const tree = checkout(values.ref);
   if (command === 'init') {
+    if (existsSync('envsync.json') || existsSync('env.schema.json')) {
+      console.error('Setup files already exist. Open envsync.json to review the project targets.');
+      return 2;
+    }
     const properties = Object.fromEntries(scan(tree).references.filter(ref => ref.key).map(ref => [ref.key, {type: 'string'}]));
     const manifest = {targets: [{component: 'app', environment: 'development', root: '.', scope: 'development', schema: 'env.schema.json'}]};
     writeFileSync('env.schema.json', JSON.stringify({$schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties}, null, 2) + '\n', {flag: 'wx'});
-    writeFileSync('envsync.json', JSON.stringify(manifest, null, 2) + '\n', {flag: 'wx'});
+    try {
+      writeFileSync('envsync.json', JSON.stringify(manifest, null, 2) + '\n', {flag: 'wx'});
+    } catch (error) {
+      unlinkSync('env.schema.json');
+      throw error;
+    }
+    console.log('Created envsync.json and env.schema.json. Review the suggested variables, then run envsync doctor.');
     return 0;
   }
 
@@ -167,12 +178,19 @@ async function run(command, args) {
     return 0;
   }
 
+  if (command === 'doctor' && !tree.revision && !existsSync('envsync.json')) {
+    const facts = scan(tree);
+    report(facts);
+    console.error('No project contract found. Run envsync init to draft one from these references.');
+    return 0;
+  }
+
   const targets = contract(tree).filter(target => (!values.component || target.component === values.component)
     && (!values.environment || target.environment === values.environment));
   if (!targets.length) throw new Error('No matching targets.');
   if (command === 'validate') {
     if (targets.length !== 1) throw new Error('Select one target.');
-    const findings = validate(targets[0], parseDotenv(input(values['env-file'])));
+    const findings = validate(targets[0], parseDotenv(input(values.dotenv ?? values['env-file'])));
     report({findings});
     return findings.length ? 1 : 0;
   }
@@ -206,8 +224,10 @@ async function run(command, args) {
 }
 
 const [command, ...args] = process.argv.slice(2);
-if (!command || command === '--help') {
-  console.log('Usage: envsync <init|scan|trace|doctor|validate|diff|guard|inventory|publish|impact|graph|diagnose|history|run> [options]');
+if (!command || command === '--help' || command === '-h') {
+  printHelp();
+} else if (knownCommand(command) && args.length === 1 && ['--help', '-h'].includes(args[0])) {
+  printHelp(command);
 } else {
   try {
     process.exitCode = await run(command, args);

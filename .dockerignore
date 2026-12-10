@@ -4,3 +4,5 @@ node_modules
 .env.*
 deploy/projects.local.json
 *.tgz
+artifacts
+.playwright-mcp

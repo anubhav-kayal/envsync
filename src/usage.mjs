@@ -1,0 +1,33 @@
+const commands = {
+  init: ['', 'Draft a configuration contract from source references.'],
+  scan: ['[--ref SHA] [--json]', 'List recognized source references and scanner coverage.'],
+  trace: ['KEY [--component NAME] [--ref SHA] [--json]', 'Find source references to a variable.'],
+  doctor: ['[--environment NAME] [--component NAME] [--inventory FILE] [--ref SHA] [--json]', 'Review target readiness and show the evidence behind each finding.'],
+  validate: ['--component NAME --environment NAME --dotenv FILE [--json]', 'Validate values against the target contract without printing them.'],
+  run: ['--component NAME --environment NAME --dotenv FILE|- -- COMMAND [ARGS...]', 'Validate configuration and pass it directly to a child process.'],
+  diff: ['--from FILE --to FILE [--json]', 'Compare inventory observations.'],
+  guard: ['--base SHA --head SHA [--policy FILE] [--inventory FILE] [--block] [--json]', 'Review configuration changes between Git commits.'],
+  impact: ['KEY [--environment NAME] [--inventory FILE] [--json]', 'Inspect references and target checks for a variable.'],
+  graph: ['[--component NAME] [--environment NAME] [--inventory FILE]', 'Export configuration relationships as JSON.'],
+  inventory: ['--config FILE', 'Collect metadata from a supported provider.'],
+  publish: ['--address URL --project NAME --file REPORT [--id UUID]', 'Send a metadata report to a self-hosted instance.'],
+  diagnose: ['--log FILE [--environment NAME] [--inventory FILE] [--json]', 'Match sanitized logs against known configuration failure patterns.'],
+  history: ['--events FILE --deployment FILE [--json]', 'Link change events with deployment evidence.'],
+};
+
+export function printHelp(command) {
+  if (command) {
+    const [options, description] = commands[command];
+    console.log(('Usage: envsync ' + command + ' ' + options).trimEnd() + '\n\n' + description);
+    return;
+  }
+  console.log('Usage: envsync <command> [options]\n\nRun from the root of a Git repository.\n');
+  for (const [name, [, description]] of Object.entries(commands)) {
+    console.log('  ' + name.padEnd(11) + description);
+  }
+  console.log('\nRun envsync <command> --help for options.');
+}
+
+export function knownCommand(command) {
+  return Object.hasOwn(commands, command);
+}

@@ -10,12 +10,23 @@
     "envsync": "./src/cli.mjs"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "pack:cli": "node scripts/pack-cli.mjs",
+    "check:cli": "node scripts/check-cli-package.mjs"
   },
   "dependencies": {
     "jose": "6.3.0",
     "pg": "8.23.1",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
-  }
+  },
+  "files": [
+    "src",
+    "docs",
+    "integrations",
+    "examples",
+    "scripts",
+    "deploy",
+    "SECURITY.md"
+  ]
 }
