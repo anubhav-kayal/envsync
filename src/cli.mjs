@@ -8,6 +8,7 @@ import {compareInventories, driftPolicy} from './drift.mjs';
 import {compareContracts} from './contract-changes.mjs';
 import {awsInventory, rotateAwsSecret} from './aws-inventory.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
+import {formatSection} from './format.mjs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolicyRequest, projectInventoryRequest} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
@@ -112,14 +113,7 @@ async function run(command, args) {
       console.log(JSON.stringify({version: 1, ...result}, null, 2));
     } else {
       for (const [section, collection] of Object.entries(result)) {
-        if (!Array.isArray(collection)) continue;
-        console.log(section + ' (' + collection.length + ')');
-        for (const item of collection) {
-          const location = item.file && item.line ? item.file + ':' + item.line + ':' + item.column : item.file;
-          console.log('  ' + JSON.stringify([item.rule, item.key, item.target, item.status, item.confidence, location, item.reason, item.detector, item.remediation, item.occurredAt, item.changes?.join(', ')]
-            .filter(Boolean).join('  ')));
-          for (const ref of item.evidence ?? []) console.log('    ' + JSON.stringify(ref.file + ':' + ref.line + ':' + ref.column));
-        }
+        if (Array.isArray(collection)) console.log(formatSection(section, collection).join('\n'));
       }
     }
   };
