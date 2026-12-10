@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import {EnvSyncError, parseJson} from './errors.mjs';
 import { existsSync, readFileSync, readSync, unlinkSync, writeFileSync, statSync } from 'node:fs';
 import {manageAccess} from './access.mjs';
 import {cloudInventory} from './cloud-inventory.mjs';
@@ -15,30 +14,21 @@ import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {runtimeEnvironment, runChild} from './runtime.mjs';
 import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
+import {EnvSyncError, parseJson} from './errors.mjs';
 import { checkout, scan } from './scan.mjs';
 import { contract, doctor, guard, inventory, parseDotenv, readPolicy, suggestRule, validate } from './policy.mjs';
 
 function input(file) {
   if (!file) throw new EnvSyncError('A required file option is missing. Run the command with --help.');
-  let info;
-  try {
-    info = statSync(file);
-  } catch {
-    throw new EnvSyncError('Cannot read input file ' + JSON.stringify(file) + '.');
+  const info = statSync(file, {throwIfNoEntry: false});
+  if (!info?.isFile() || info.size > 1024 * 1024) {
+    throw new EnvSyncError('Cannot read input file ' + JSON.stringify(file) + '. Expected a regular file up to 1 MiB.');
   }
-  if (!info.isFile() || info.size > 1024 * 1024) {
-    throw new EnvSyncError('Expected a regular input file up to 1 MiB: ' + JSON.stringify(file) + '.');
-  }
-  try {
-    return readFileSync(file, 'utf8');
-  } catch {
-    throw new EnvSyncError('Cannot read input file ' + JSON.stringify(file) + '.');
-  }
+  return readFileSync(file, 'utf8');
 }
 
 function readJson(file) {
-  const contents = input(file);
-  return parseJson(contents, JSON.stringify(file));
+  return parseJson(input(file), JSON.stringify(file));
 }
 
 function inputStdin() {

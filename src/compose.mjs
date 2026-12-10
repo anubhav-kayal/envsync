@@ -1,5 +1,5 @@
-import {EnvSyncError} from './errors.mjs';
 import { parseDocument } from 'yaml';
+import {EnvSyncError} from './errors.mjs';
 import { keyPattern } from './scan.mjs';
 
 export function readWiring(tree, compose, service) {

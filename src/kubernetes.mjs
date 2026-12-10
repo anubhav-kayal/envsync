@@ -1,5 +1,5 @@
-import {EnvSyncError} from './errors.mjs';
 import {parseAllDocuments} from 'yaml';
+import {EnvSyncError} from './errors.mjs';
 import {keyPattern} from './scan.mjs';
 
 export function readKubernetesWiring(tree, config) {

@@ -1,6 +1,6 @@
-import {EnvSyncError} from './errors.mjs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
+import {EnvSyncError} from './errors.mjs';
 import {keyPattern} from './scan.mjs';
 
 const scopePattern = /^[A-Za-z0-9][\w.-]{1,100}$/;

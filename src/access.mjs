@@ -1,7 +1,7 @@
-import {EnvSyncError, parseJson} from './errors.mjs';
 import {closeSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {randomBytes} from 'node:crypto';
+import {EnvSyncError, parseJson} from './errors.mjs';
 import {readProjects} from './server/report.mjs';
 
 const groupPattern = /^[A-Za-z0-9][\w.-]{0,99}$/;

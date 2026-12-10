@@ -1,4 +1,3 @@
-import {EnvSyncError} from './errors.mjs';
 import {readGitBlobs} from './git-blobs.mjs';
 import {scanJavaScript} from './parsers/javascript.mjs';
 import {scanPrisma} from './parsers/prisma.mjs';
@@ -9,6 +8,7 @@ import {scanPython} from './parsers/python.mjs';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, realpathSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import {attempt, EnvSyncError} from './errors.mjs';
 
 const MAX_FILE = 1024 * 1024;
 const MAX_SCAN = 32 * MAX_FILE;
@@ -28,21 +28,13 @@ function unavailable(file) {
 }
 
 export function checkout(ref) {
-  let root;
-  try {
-    root = realpathSync(git(['rev-parse', '--show-toplevel']).trim());
-  } catch {
-    throw new EnvSyncError('Run from the Git repository root.');
-  }
-  if (root !== realpathSync('.')) throw new EnvSyncError('Run from the Git repository root.');
-  let revision = null;
-  if (ref) {
-    try {
-      revision = git(['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']).trim();
-    } catch {
-      throw new EnvSyncError('Unknown Git revision ' + JSON.stringify(ref) + '. Fetch the commit and check the ref.');
-    }
-  }
+  const notRoot = 'Run from the Git repository root.';
+  const root = attempt(() => realpathSync(git(['rev-parse', '--show-toplevel']).trim()), notRoot);
+  if (root !== realpathSync('.')) throw new EnvSyncError(notRoot);
+  const revision = ref ? attempt(
+    () => git(['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']).trim(),
+    'Unknown Git revision ' + JSON.stringify(ref) + '. Fetch the commit and check the ref.',
+  ) : null;
   const files = new Set();
   const blobs = new Map();
   const cache = new Map();
@@ -67,13 +59,8 @@ export function checkout(ref) {
       if (!blob || blob.size > MAX_FILE) throw unavailable(file);
       return cache.get(blob.id) ?? git(['cat-file', 'blob', blob.id], MAX_FILE + 1);
     }
-    let info;
-    try {
-      info = lstatSync(file);
-    } catch {
-      throw unavailable(file);
-    }
-    if (!info.isFile() || info.size > MAX_FILE || realpathSync(file) !== path.join(root, file)) {
+    const info = lstatSync(file, {throwIfNoEntry: false});
+    if (!info?.isFile() || info.size > MAX_FILE || realpathSync(file) !== path.join(root, file)) {
       throw unavailable(file);
     }
     return readFileSync(file, 'utf8');

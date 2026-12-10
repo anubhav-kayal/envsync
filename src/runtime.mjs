@@ -1,5 +1,5 @@
-import {EnvSyncError} from './errors.mjs';
 import {spawn} from 'node:child_process';
+import {EnvSyncError} from './errors.mjs';
 import {parseDotenv, validate} from './policy.mjs';
 
 const inherited = [

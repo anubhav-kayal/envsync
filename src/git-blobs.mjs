@@ -1,5 +1,5 @@
-import {EnvSyncError} from './errors.mjs';
 import {execFileSync} from 'node:child_process';
+import {EnvSyncError} from './errors.mjs';
 
 const maxBatchBytes = 4 * 1024 * 1024;
 

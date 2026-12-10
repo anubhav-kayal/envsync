@@ -2,11 +2,15 @@
 // and key names only, never from file contents or configuration values.
 export class EnvSyncError extends Error {}
 
-export function parseJson(text, label) {
+// Replaces a native error, whose text may quote sensitive input, with a printable one.
+export function attempt(action, message) {
   try {
-    return JSON.parse(text);
+    return action();
   } catch {
-    // The native parse error quotes its input, which may hold sensitive text.
-    throw new EnvSyncError(label + ' is not valid JSON.');
+    throw new EnvSyncError(message);
   }
+}
+
+export function parseJson(text, label) {
+  return attempt(() => JSON.parse(text), label + ' is not valid JSON.');
 }
