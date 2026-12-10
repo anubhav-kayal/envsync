@@ -24,3 +24,7 @@ Java scanning uses a local JDK 17 or later. Set `ENVSYNC_JAVA` to select a trust
 To test a new Java pattern, add a fixture with the expected key and a nearby unsupported expression.
 
 Java scanning reads only repository text passed through the scanner protocol.
+
+GitHub Actions workflow YAML recognizes exact `secrets`, `vars`, and `env` lookups and marks dynamic indexes unresolved. Those references are available to Trace and Graph without becoming application contract assertions. Supported workflow locations are `.github/workflows/*.yml` and `.github/workflows/*.yaml`.
+
+Prisma schemas recognize direct `env("KEY")` assignments in datasource and generator blocks. The scanner reports these as inferred from syntax and leaves runtime version differences to Prisma.

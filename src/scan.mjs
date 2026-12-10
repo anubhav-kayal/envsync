@@ -1,4 +1,6 @@
 import ts from 'typescript';
+import {scanPrisma} from './parsers/prisma.mjs';
+import {scanWorkflow} from './parsers/workflows.mjs';
 import {scanJava} from './parsers/java.mjs';
 import {scanGo} from './parsers/go.mjs';
 import {scanPython} from './parsers/python.mjs';
@@ -9,7 +11,8 @@ import path from 'node:path';
 const MAX_FILE = 1024 * 1024;
 const MAX_SCAN = 32 * MAX_FILE;
 export const keyPattern = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const sourcePattern = /\.(?:[cm]?[jt]sx?|py|go|java)$/;
+const workflowPattern = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+const sourcePattern = /\.(?:[cm]?[jt]sx?|py|go|java|prisma)$/;
 const ignored = /(^|\/)(node_modules|vendor|dist|build|coverage|\.next|\.git)(\/|$)/;
 
 function git(args, maxBuffer = MAX_FILE * 4) {
@@ -77,15 +80,23 @@ export function scan(tree) {
   const python = new Map();
   const go = new Map();
   const java = new Map();
+  let collected = 0;
   let bytes = 0;
   for (const file of tree.files) {
-    if (!sourcePattern.test(file) || ignored.test(file)) continue;
+    const workflow = workflowPattern.test(file);
+    if ((!workflow && !sourcePattern.test(file)) || ignored.test(file)) continue;
     try {
-      if (parsed.size + python.size + go.size + java.size >= 10000 || bytes >= MAX_SCAN) throw new Error();
+      if (collected >= 10000 || bytes >= MAX_SCAN) throw new Error();
+      collected++;
       const content = tree.read(file);
       bytes += Buffer.byteLength(content);
       if (bytes > MAX_SCAN || content.includes('\0')) throw new Error();
-      if (file.endsWith('.py')) python.set(file, content);
+      const prisma = file.endsWith('.prisma');
+      if (workflow || prisma) {
+        const facts = workflow ? scanWorkflow(file, content) : scanPrisma(file, content);
+        if (facts.reason) skipped.push({file, reason: facts.reason});
+        else for (const ref of facts.references) references.push(ref);
+      } else if (file.endsWith('.py')) python.set(file, content);
       else if (file.endsWith('.go')) go.set(file, content);
       else if (file.endsWith('.java')) java.set(file, content);
       else parsed.set(file, ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true));

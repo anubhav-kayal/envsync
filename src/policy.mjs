@@ -72,7 +72,7 @@ export function doctor(scan, targets, snapshots) {
   const findings = [];
   const checks = [];
   for (const target of targets) {
-    const references = scan.references.filter(ref => ref.key && (target.root === '.' || ref.file.startsWith(target.root + '/')));
+    const references = scan.references.filter(ref => ref.key && !ref.runtime?.startsWith('github-') && (target.root === '.' || ref.file.startsWith(target.root + '/')));
     const snapshot = snapshots.get(target.scope);
     for (const key of target.required) {
       const binding = wiringEvidence(target, key);
@@ -111,7 +111,8 @@ export function guard(base, head, before, after, references = []) {
       findings.push({rule: 'protected-mapping-change', target: target.id});
       continue;
     }
-    const scoped = references.filter(ref => next.root === '.' || ref.file.startsWith(next.root + '/'));
+    const scoped = references.filter(ref => !ref.runtime?.startsWith('github-')
+      && (next.root === '.' || ref.file.startsWith(next.root + '/')));
     findings.push(...contractChanges(target, next, scoped));
     for (const key of target.required) {
       if (!next.required.includes(key)) {
