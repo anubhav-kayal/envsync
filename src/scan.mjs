@@ -29,8 +29,8 @@ function unavailable(file) {
 
 export function checkout(ref) {
   const notRoot = 'Run from the Git repository root.';
-  const root = attempt(() => realpathSync(git(['rev-parse', '--show-toplevel']).trim()), notRoot);
-  if (root !== realpathSync('.')) throw new EnvSyncError(notRoot);
+  const root = attempt(() => realpathSync.native(git(['rev-parse', '--show-toplevel']).trim()), notRoot);
+  if (root !== realpathSync.native('.')) throw new EnvSyncError(notRoot);
   const revision = ref ? attempt(
     () => git(['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']).trim(),
     'Unknown Git revision ' + JSON.stringify(ref) + '. Fetch the commit and check the ref.',
@@ -60,7 +60,7 @@ export function checkout(ref) {
       return cache.get(blob.id) ?? git(['cat-file', 'blob', blob.id], MAX_FILE + 1);
     }
     const info = lstatSync(file, {throwIfNoEntry: false});
-    if (!info?.isFile() || info.size > MAX_FILE || realpathSync(file) !== path.join(root, file)) {
+    if (!info?.isFile() || info.size > MAX_FILE || realpathSync.native(file) !== path.join(root, file)) {
       throw unavailable(file);
     }
     return readFileSync(file, 'utf8');
