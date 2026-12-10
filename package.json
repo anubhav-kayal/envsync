@@ -13,7 +13,8 @@
     "test": "node --test",
     "pack:cli": "node scripts/pack-cli.mjs",
     "check:cli": "node scripts/check-cli-package.mjs",
-    "verify:cli": "node scripts/verify-package.mjs"
+    "verify:cli": "node scripts/verify-package.mjs",
+    "demo:cli": "node scripts/demo-cli.mjs"
   },
   "dependencies": {
     "jose": "6.3.0",

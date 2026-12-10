@@ -54,6 +54,10 @@ Use [validated runtime injection](docs/runtime.md) to pass an explicit target's 
 
 See [scanner coverage](docs/scanners.md) for supported source and deployment patterns.
 
+### Try the CLI
+
+Run `npm run demo:cli` from this checkout to see Guard block a configuration change and pass after the inventory is updated. The demo uses a temporary Git repository and synthetic metadata.
+
 ### First report
 
 Run these commands in the application repository after installing the CLI.
