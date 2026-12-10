@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, readSync, unlinkSync, writeFileSync, statSync } from 'node:fs';
 import {compareInventories, driftPolicy} from './drift.mjs';
 import {compareContracts} from './contract-changes.mjs';
-import {awsInventory} from './aws-inventory.mjs';
+import {awsInventory, rotateAwsSecret} from './aws-inventory.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, openBaoVersions, publishScan, rollbackKV} from './provider.mjs';
@@ -50,6 +50,7 @@ async function run(command, args) {
     diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
     history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
+    rotate: {'provider-config': {type: 'string'}, 'request-id': {type: 'string'}, apply: {type: 'boolean'}},
     rollback: {'provider-config': {type: 'string'}, version: {type: 'string'},
       'expect-current': {type: 'string'}, apply: {type: 'boolean'}},
     publish: {address: {type: 'string'}, project: {type: 'string'}, file: {type: 'string'}, id: {type: 'string'}},
@@ -66,7 +67,7 @@ async function run(command, args) {
   const childArgs = separator < 0 ? [] : args.slice(separator + 1);
   if (command === 'run' && !childArgs.length) throw new Error('Expected a command after --.');
   const {values, positionals} = parseArgs({
-    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback'].includes(command),
+    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate'].includes(command),
   });
   const snapshots = new Map();
   for (const file of values.inventory ?? []) {
@@ -91,6 +92,19 @@ async function run(command, args) {
       }
     }
   };
+
+  if (command === 'rotate') {
+    if (positionals.length !== 1) throw new Error('Select one provider key.');
+    const config = JSON.parse(input(values['provider-config']));
+    if (config.provider !== 'aws-secrets-manager') throw new Error('AWS Secrets Manager provider required.');
+    const result = rotateAwsSecret(config, {
+      key: positionals[0], apply: values.apply === true, requestId: values['request-id'],
+    });
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else if (result.status === 'requested') console.log(result.key + ' rotation requested. Request ID: ' + result.requestId);
+    else console.log('Plan: request configured rotation for ' + result.key + ' in ' + result.region + '. Apply with an explicit request ID.');
+    return 0;
+  }
 
   if (command === 'rollback') {
     if (positionals.length !== 1 || !/^[1-9]\d*$/.test(values.version ?? '')

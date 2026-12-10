@@ -21,3 +21,23 @@ Inventory is based on the returned listing, which can lag recent changes. A resp
 Use the underlying AWS provider for version operations and credential delivery. No AWS credentials are stored by EnvSync.
 
 For CI, run inventory collection only in a trusted job with the intended AWS workload identity. A separate repository analysis job can accept the key list when it is authorized to see it. The [GitLab integration](../integrations/gitlab/README.md) shows how to keep fork merge requests independent of production credentials.
+
+## Trigger an existing rotation
+
+Review the requested scope first:
+
+```sh
+envsync rotate DB_URL --provider-config aws-inventory.json
+```
+
+The plan calls `DescribeSecret` and verifies that rotation is already enabled. It does not change the secret or define a schedule. The target name is derived from the configured prefix and key.
+
+On a trusted operator workstation, explicitly apply with a unique UUID:
+
+```sh
+envsync rotate DB_URL --provider-config aws-inventory.json --apply --request-id 00fd15a5-7c83-4848-9f77-eb0ec21bd638
+```
+
+Use a separate operator identity with `secretsmanager:DescribeSecret` and `secretsmanager:RotateSecret` on the intended secret. Verify the AWS account, region, and profile before applying. AWS owns rotation, including any Lambda or managed-service work. EnvSync reports the request as accepted, not the credential as rotated. Check AWS events and stages for completion.
+
+Keep the request ID for reconciliation if the command fails to confirm a response. Do not submit a new rotation with a different ID while the prior request may still be in progress. Verify configuration and permissions in a disposable AWS test environment before enabling the command in operations workflows.

@@ -67,3 +67,43 @@ test('AWS collection honors a trusted executable override and never requests pay
     else process.env.ENVSYNC_AWS = previous;
   }
 });
+
+test('AWS rotation plans with metadata only and uses an explicit idempotency token when applied', async () => {
+  const {rotateAwsSecret} = await import('../src/aws-inventory.mjs');
+  const id = '00fd15a5-7c83-4848-9f77-eb0ec21bd638';
+  const name = 'billing/production/DB_URL';
+  const calls = [];
+  const execute = (_file, args) => {
+    const operation = args[1];
+    calls.push(operation);
+    assert.equal(args[args.indexOf('--secret-id') + 1], name);
+    if (operation === 'describe-secret') return JSON.stringify({Name: name, RotationEnabled: true});
+    assert.equal(operation, 'rotate-secret');
+    assert.equal(args[args.indexOf('--client-request-token') + 1], id);
+    return JSON.stringify({Name: name, VersionId: id, other: 'canary'});
+  };
+  assert.equal(rotateAwsSecret(config, {key: 'DB_URL'}, execute).status, 'planned');
+  assert.deepEqual(calls, ['describe-secret']);
+  const result = rotateAwsSecret(config, {key: 'DB_URL', apply: true, requestId: id}, execute);
+  assert.equal(result.status, 'requested');
+  assert.equal(result.requestId, id);
+  assert(!JSON.stringify(result).includes('canary'));
+  assert.deepEqual(calls, ['describe-secret', 'describe-secret', 'rotate-secret']);
+});
+
+test('AWS rotation rejects unscheduled or deleted secrets and requires explicit idempotency', async () => {
+  const {rotateAwsSecret} = await import('../src/aws-inventory.mjs');
+  const name = 'billing/production/DB_URL';
+  for (const providerResponse of [
+    {Name: name, RotationEnabled: false},
+    {Name: name, RotationEnabled: true, DeletedDate: '2026-12-10T07:00:00Z'},
+    {Name: 'different', RotationEnabled: true},
+  ]) {
+    assert.throws(() => rotateAwsSecret(config, {key: 'DB_URL'}, (_file, args) => {
+      assert.equal(args[1], 'describe-secret');
+      return JSON.stringify(providerResponse);
+    }), /Rotation must already be enabled/);
+  }
+  assert.throws(() => rotateAwsSecret(config, {key: 'DB_URL', apply: true}, () => assert.fail()),
+    /provide a UUID/);
+});

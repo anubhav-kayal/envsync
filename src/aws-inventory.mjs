@@ -7,7 +7,7 @@ const prefixPattern = /^(?:[A-Za-z0-9_-]+\/)+$/;
 const regionPattern = /^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/;
 const MAX_ITEMS = 5000;
 
-export function awsInventory(config, execute = execFileSync) {
+function awsTarget(config) {
   const {region, prefix, scope, profile} = config;
   if (typeof region !== 'string' || !regionPattern.test(region)
     || typeof prefix !== 'string' || !prefixPattern.test(prefix) || prefix.length > 256
@@ -16,16 +16,16 @@ export function awsInventory(config, execute = execFileSync) {
     throw new Error('Invalid AWS inventory configuration.');
   }
 
-  const observedAt = new Date().toISOString();
-  const args = [
-    'secretsmanager', 'list-secrets', '--region', region,
-    '--filters', JSON.stringify([{Key: 'name', Values: [prefix]}]),
-    '--max-items', String(MAX_ITEMS), '--output', 'json', '--no-cli-pager', '--no-cli-auto-prompt',
-    '--query', '{SecretList:SecretList[].Name,NextToken:NextToken}',
-  ];
-  if (profile) args.push('--profile', profile);
+  return {region, prefix, scope, profile};
+}
 
-  const raw = execute(process.env.ENVSYNC_AWS ?? 'aws', args, {
+function runSecretsManager(target, operation, args, execute) {
+  const command = [
+    'secretsmanager', operation, '--region', target.region,
+    '--output', 'json', '--no-cli-pager', '--no-cli-auto-prompt', ...args,
+  ];
+  if (target.profile) command.push('--profile', target.profile);
+  const raw = execute(process.env.ENVSYNC_AWS ?? 'aws', command, {
     cwd: tmpdir(),
     encoding: 'utf8',
     timeout: 30000,
@@ -34,7 +34,17 @@ export function awsInventory(config, execute = execFileSync) {
     stdio: ['ignore', 'pipe', 'ignore'],
     env: {...process.env, AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: 'true'},
   });
-  const output = JSON.parse(raw);
+  return JSON.parse(raw);
+}
+
+export function awsInventory(config, execute = execFileSync) {
+  const target = awsTarget(config);
+  const {prefix, scope} = target;
+  const observedAt = new Date().toISOString();
+  const output = runSecretsManager(target, 'list-secrets', [
+    '--filters', JSON.stringify([{Key: 'name', Values: [prefix]}]),
+    '--max-items', String(MAX_ITEMS), '--query', '{SecretList:SecretList[].Name,NextToken:NextToken}',
+  ], execute);
   if (!Array.isArray(output?.SecretList) || output.SecretList.length > MAX_ITEMS
     || output.SecretList.some(name => typeof name !== 'string')
     || (output.NextToken != null && (typeof output.NextToken !== 'string' || !output.NextToken))) {
@@ -48,4 +58,32 @@ export function awsInventory(config, execute = execFileSync) {
     else complete = false;
   }
   return {scope, observedAt, complete, keys: [...keys].sort()};
+}
+
+
+export function rotateAwsSecret(config, {key, apply, requestId}, execute = execFileSync) {
+  const target = awsTarget(config);
+  const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+  if (typeof key !== 'string' || !keyPattern.test(key) || key.length > 256
+    || (apply && !uuid.test(requestId ?? ''))) {
+    throw new Error('Select a secret key and provide a UUID when applying rotation.');
+  }
+  const name = target.prefix + key;
+  const description = runSecretsManager(target, 'describe-secret', [
+    '--secret-id', name, '--query', '{Name:Name,RotationEnabled:RotationEnabled,DeletedDate:DeletedDate}',
+  ], execute);
+  if (description?.Name !== name || description.RotationEnabled !== true || description.DeletedDate != null) {
+    throw new Error('Rotation must already be enabled for the selected secret.');
+  }
+  const plan = {scope: target.scope, key, region: target.region, status: 'planned'};
+  if (!apply) return plan;
+
+  const output = runSecretsManager(target, 'rotate-secret', [
+    '--secret-id', name, '--client-request-token', requestId,
+    '--query', '{Name:Name,VersionId:VersionId}',
+  ], execute);
+  if (output?.Name !== name || output.VersionId !== requestId) {
+    throw new Error('Rotation could not be confirmed. Inspect provider events before retrying.');
+  }
+  return {...plan, status: 'requested', requestId};
 }

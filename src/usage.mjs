@@ -12,6 +12,7 @@ const commands = {
   inventory: ['--config FILE', 'Collect metadata from a supported provider.'],
   publish: ['--address URL --project NAME --file REPORT [--id UUID]', 'Send a metadata report to a self-hosted instance.'],
   diagnose: ['--log FILE [--environment NAME] [--inventory FILE] [--json]', 'Match sanitized logs against known configuration failure patterns.'],
+  rotate: ['KEY --provider-config FILE [--apply --request-id UUID] [--json]', 'Plan or trigger an existing AWS Secrets Manager rotation.'],
   rollback: ['KEY --provider-config FILE --version N --expect-current N [--apply] [--json]', 'Plan or apply a KV v2 rollback using check-and-set.'],
   history: ['(--events FILE --deployment FILE | KEY --provider-config FILE) [--json]', 'Review provider versions or correlate deployment events.'],
 };
