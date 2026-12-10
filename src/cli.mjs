@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readSync, unlinkSync, writeFileSync, statSync } from 'node:fs';
 import {compareInventories, driftPolicy} from './drift.mjs';
 import {compareContracts} from './contract-changes.mjs';
+import {awsInventory} from './aws-inventory.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, openBaoVersions, publishScan} from './provider.mjs';
@@ -93,6 +94,7 @@ async function run(command, args) {
     if (values['provider-config']) {
       if (positionals.length !== 1 || values.events || values.deployment) throw new Error('Select one provider key.');
       const config = JSON.parse(input(values['provider-config']));
+      if (!['openbao', 'vault'].includes(config.provider ?? 'openbao')) throw new Error('Provider history is unavailable.');
       const history = await openBaoVersions(config, process.env.ENVSYNC_PROVIDER_TOKEN, positionals[0]);
       if (values.json) console.log(JSON.stringify({version: 1, ...history}, null, 2));
       else {
@@ -109,7 +111,12 @@ async function run(command, args) {
   }
 
   if (command === 'inventory') {
-    const result = await openBaoInventory(JSON.parse(input(values.config)), process.env.ENVSYNC_PROVIDER_TOKEN);
+    const config = JSON.parse(input(values.config));
+    const provider = config.provider ?? 'openbao';
+    if (!['openbao', 'vault', 'aws-secrets-manager'].includes(provider)) throw new Error('Unknown inventory provider.');
+    const result = provider === 'aws-secrets-manager'
+      ? awsInventory(config)
+      : await openBaoInventory(config, process.env.ENVSYNC_PROVIDER_TOKEN);
     console.log(JSON.stringify(result, null, 2));
     return 0;
   }

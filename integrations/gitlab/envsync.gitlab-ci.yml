@@ -1,0 +1,27 @@
+envsync_guard:
+  image: node:22-bookworm
+  stage: test
+  variables:
+    GIT_DEPTH: "0"
+    GIT_SUBMODULE_STRATEGY: none
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - |
+      node --input-type=module -e '
+        const url = new URL(process.env.ENVSYNC_REPOSITORY);
+        if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
+            !/^[a-f0-9]{40}$/.test(process.env.ENVSYNC_REVISION ?? "") ||
+            !/^[a-f0-9]{40}$/.test(process.env.CI_MERGE_REQUEST_DIFF_BASE_SHA ?? "")) {
+          throw new Error("Set the EnvSync repository and locked revision.");
+        }
+      '
+    - tool_dir="$(mktemp -d)"
+    - git clone --no-checkout -- "$ENVSYNC_REPOSITORY" "$tool_dir"
+    - git -C "$tool_dir" checkout --detach "$ENVSYNC_REVISION"
+    - npm --prefix "$tool_dir" ci --ignore-scripts
+    - |
+      node "$tool_dir/src/cli.mjs" guard \
+        --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
+        --head "$CI_COMMIT_SHA" \
+        --policy envsync.policy.json

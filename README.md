@@ -72,3 +72,5 @@ For an immutable scan, pass `--ref HEAD`. JSON output is available for automatio
 The dashboard is optional. A project can run local analysis and Guard without accounts or a server.
 
 Use [inventory drift review](docs/drift.md) to compare metadata snapshots and document intentional differences.
+
+Use [AWS Secrets Manager inventory](docs/aws.md) or [OpenBao and Vault inventory](docs/openbao.md) to supply metadata from an existing provider.

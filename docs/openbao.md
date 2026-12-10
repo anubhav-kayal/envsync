@@ -59,3 +59,5 @@ node scripts/smoke-openbao.mjs collector.json DB_URL
 ```
 
 The smoke test takes `ENVSYNC_PROVIDER_TOKEN` for inventory and optional `ENVSYNC_HISTORY_TOKEN` for version metadata. It verifies the positive metadata capabilities and the negative permission boundary on value retrieval. Use the provider's trusted HTTPS certificate, or set `NODE_EXTRA_CA_CERTS` to its local CA certificate during a test.
+
+For HashiCorp Vault KV v2, set `"provider": "vault"` and configure the same metadata endpoints and scoped permissions. The adapter uses the shared KV v2 HTTP interface. Provider-specific namespace headers and enterprise policies require separate integration testing.
