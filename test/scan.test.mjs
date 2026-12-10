@@ -41,3 +41,29 @@ test('accepts ECMAScript and CommonJS module extensions', () => {
   });
   assert.deepEqual(result.references.map(ref => ref.key), ['SERVER_PORT', 'SERVER_PORT']);
 });
+
+const keys = source => scan({files: ['a.ts'], read: () => source}).references.map(ref => ref.key);
+
+test('follows const aliases of the environment object', () => {
+  assert.deepEqual(keys('const env = process.env; env.A; env["B"]; const {C} = env;'), ['A', 'B', 'C']);
+  assert.deepEqual(keys('const {env} = process; env.A;'), ['A']);
+  assert.deepEqual(keys('const {env: e} = process; const f = e; f.A;'), ['A']);
+  assert.deepEqual(keys('const {env: {A, B: renamed}} = process;'), ['A', 'B']);
+});
+
+test('reports an alias as unresolved when its keys cannot be followed', () => {
+  for (const source of [
+    'const env = process.env; send(env);',
+    'const env = process.env; const wrapper = {env};',
+    'const env = process.env; export {env as config};',
+    'export const env = process.env;',
+    'let env = process.env;',
+    'let {env} = process;',
+  ]) assert.deepEqual(keys(source), [undefined], source);
+});
+
+test('ignores shadowed and unrelated names that look like aliases', () => {
+  assert.deepEqual(keys('const env = process.env; function f(env) { return env.NO; }'), []);
+  assert.deepEqual(keys('function f(process) { const {env} = process; return env.NO; }'), []);
+  assert.deepEqual(keys('const env = {}; env.NO;'), []);
+});

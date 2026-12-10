@@ -11,7 +11,7 @@ async function start() {
   const port = Number(PORT);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error();
   const projects = readProjects(await readFile(ENVSYNC_PROJECTS_FILE, 'utf8'));
-  const pool = new pg.Pool({connectionString: process.argv[2] === 'migrate' ? (ADMIN_DATABASE_URL ?? DATABASE_URL) : DATABASE_URL, max: 10, statement_timeout: 5000});
+  const pool = new pg.Pool({connectionString: process.argv[2] === 'migrate' ? (ADMIN_DATABASE_URL || DATABASE_URL) : DATABASE_URL, max: 10, statement_timeout: 5000});
   if (process.argv[2] === 'migrate') {
     try {
       await pool.query(schema + isolation);
@@ -36,9 +36,10 @@ async function start() {
     ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
     ['/styles.css', 'styles.css', 'text/css; charset=utf-8'],
   ];
-  const assets = new Map(await Promise.all(files.map(async ([path, file, type]) => [
-    path, {type, body: await readFile(new URL('./web/' + file, import.meta.url))},
-  ])));
+  const assets = new Map(await Promise.all(files.map(async ([path, file, type]) => {
+    const body = await readFile(new URL('./web/' + file, import.meta.url));
+    return /** @type {const} */ ([path, {type, body}]);
+  })));
   const oidc = process.env.ENVSYNC_OIDC_FILE && createOIDC(
     JSON.parse(await readFile(process.env.ENVSYNC_OIDC_FILE, 'utf8')),
     process.env.ENVSYNC_OIDC_SECRET,

@@ -4,7 +4,7 @@
 
 | Source | Supported patterns |
 | --- | --- |
-| JavaScript and TypeScript | Literal `process.env` and `import.meta.env` reads, including supported destructuring |
+| JavaScript and TypeScript | Literal `process.env` and `import.meta.env` reads, including supported destructuring and `const` aliases such as `const env = process.env` or `const {env} = process` within one file |
 | Python | `os.getenv`, `os.environ.get`, and `os.environ[...]`, including explicit top-level import aliases |
 | Go | Literal and dynamic calls to imported `os.Getenv` and `os.LookupEnv` |
 | Java and Spring | Explicit `System.getenv` calls and simple Spring `@Value` environment placeholders |

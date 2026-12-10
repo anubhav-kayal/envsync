@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 
-export function parseSources(files, {binary, args, language, timeout, env, serialize = JSON.stringify}) {
+export function parseSources(files, {binary, args, language, timeout, env = undefined, serialize = JSON.stringify}) {
   if (!files.size) return {references: [], skipped: []};
   const entries = [...files];
   const result = spawnSync(binary, args, {
@@ -13,7 +13,7 @@ export function parseSources(files, {binary, args, language, timeout, env, seria
     return {references: [], skipped: entries.map(([file]) => ({file, reason}))};
   }
   if (result.status !== 0) {
-    return incomplete(language + (result.error?.code === 'ENOENT' ? '-unavailable' : '-parser-failed'));
+    return incomplete(language + (/** @type {NodeJS.ErrnoException | undefined} */ (result.error)?.code === 'ENOENT' ? '-unavailable' : '-parser-failed'));
   }
   try {
     const parsed = JSON.parse(result.stdout);

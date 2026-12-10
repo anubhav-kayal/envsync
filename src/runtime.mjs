@@ -1,4 +1,5 @@
 import {spawn} from 'node:child_process';
+import {EnvSyncError} from './errors.mjs';
 import {parseDotenv, validate} from './policy.mjs';
 
 const inherited = [
@@ -32,9 +33,10 @@ export function runtimeEnvironment(target, contents, parent = process.env) {
 
 export function runChild(argv, env, start = spawn) {
   const [file, ...args] = argv;
-  if (!file) throw new Error('Expected a command after --.');
+  if (!file) throw new EnvSyncError('Expected a command after --.');
   return new Promise((resolve, reject) => {
     const child = start(file, args, {env, stdio: 'inherit', shell: false});
+    /** @type {NodeJS.Signals[]} */
     const signals = ['SIGINT', 'SIGTERM'];
     const listeners = signals.map(signal => () => { child.kill(signal); });
     for (const [index, signal] of signals.entries()) process.on(signal, listeners[index]);

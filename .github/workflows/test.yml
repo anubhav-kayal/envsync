@@ -24,6 +24,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
+      - run: npm run typecheck
       - run: npm test
       - run: npm run demo:cli
       - run: npm run pack:cli

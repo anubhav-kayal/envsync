@@ -27,7 +27,7 @@ envsync validate --component app --environment development --dotenv .env
 envsync guard --base BASE_SHA --head HEAD_SHA --inventory inventory.json --block
 ```
 
-`init` drafts `envsync.json` and `env.schema.json`. Review required keys and define separate targets for each deployment. Each target declares a component, environment, repository-relative source root, schema path, and inventory scope. The current validator supports object schemas with string, integer, and boolean properties, required keys, string length/URI validation, and integer bounds.
+`init` drafts `envsync.json` and `env.schema.json`, guessing types from variable names. Review the types and required keys and define separate targets for each deployment. Each target declares a component, environment, repository-relative source root, schema path, and inventory scope. The current validator supports object schemas with string, integer, and boolean properties, required keys, string length/URI validation, and integer bounds.
 
 An inventory contains only a scope, ISO timestamp, completeness flag, and key names. Generate one in a trusted job or provide one explicitly for local analysis.
 
@@ -40,7 +40,7 @@ An inventory contains only a scope, ISO timestamp, completeness flag, and key na
 }
 ```
 
-Use a fresh observation timestamp. Missing scopes, stale snapshots, and partial inventories without the requested key produce unknown readiness. `diff` compares captured snapshots as historical observations.
+Use a fresh observation timestamp. Missing scopes, stale snapshots, and partial inventories without the requested key produce unknown readiness, and the report names the reason. Snapshots older than 24 hours are stale. Pass `--max-age HOURS` to change that limit. `diff` compares captured snapshots as historical observations.
 
 For PR checks, fetch both commits and invoke a pinned EnvSync executable from a trusted location. Treat the revisions as data. Do not install or run code from a PR in a job with secrets. Share key inventories only with authorized readers. Run deployment enforcement from a trusted workflow. Guard blocks newly missing required keys and changes to protected target mappings or requirements when explicitly enabled. Undeclared references and potential public exposure remain advisory.
 

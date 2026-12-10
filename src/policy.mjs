@@ -1,23 +1,24 @@
+import {EnvSyncError, parseJson} from './errors.mjs';
 import {contractChanges} from './contract-changes.mjs';
 import {readKubernetesWiring} from './kubernetes.mjs';
 import {readWiring, wiringEvidence} from './compose.mjs';
 import { keyPattern } from './scan.mjs';
 
 export function contract(tree) {
-  const {targets} = JSON.parse(tree.read('envsync.json'));
-  if (!Array.isArray(targets) || targets.length === 0 || targets.length > 100) throw new Error('Invalid targets.');
+  const {targets} = parseJson(tree.read('envsync.json'), 'envsync.json');
+  if (!Array.isArray(targets) || targets.length === 0 || targets.length > 100) throw new EnvSyncError('Invalid targets.');
   const seen = new Set();
   return targets.map(target => {
     const {component, environment, root, scope, schema, compose, service} = target;
     const id = component + '/' + environment;
     if (![component, environment, scope].every(value => typeof value === 'string' && /^[\w.-]+$/.test(value))
       || typeof root !== 'string' || (root !== '.' && root.split('/').some(part => !/^[\w.-]+$/.test(part) || part === '..' || part === '.'))
-      || seen.has(id)) throw new Error('Invalid target mapping.');
+      || seen.has(id)) throw new EnvSyncError('Invalid target mapping.');
     seen.add(id);
-    const definition = JSON.parse(tree.read(schema));
-    if (definition.type !== 'object' || !definition.properties || Array.isArray(definition.properties)) throw new Error('Invalid contract schema.');
+    const definition = parseJson(tree.read(schema), 'The contract schema ' + JSON.stringify(schema));
+    if (definition.type !== 'object' || !definition.properties || Array.isArray(definition.properties)) throw new EnvSyncError('Invalid contract schema.');
     const required = definition.required ?? [];
-    if (!Array.isArray(required) || required.some(key => !Object.hasOwn(definition.properties, key))) throw new Error('Invalid required keys.');
+    if (!Array.isArray(required) || required.some(key => !Object.hasOwn(definition.properties, key))) throw new EnvSyncError('Invalid required keys.');
     const keys = Object.keys(definition.properties);
     for (const key of keys) {
       const rule = definition.properties[key];
@@ -26,20 +27,20 @@ export function contract(tree) {
         || (rule.format !== undefined && (rule.format !== 'uri' || rule.type !== 'string'))
         || (rule.minLength !== undefined && (rule.type !== 'string' || !Number.isSafeInteger(rule.minLength) || rule.minLength < 0))
         || ['minimum', 'maximum'].some(keyword => rule[keyword] !== undefined && (rule.type !== 'integer' || !Number.isSafeInteger(rule[keyword])))) {
-        throw new Error('Unsupported contract property.');
+        throw new EnvSyncError('Unsupported contract property ' + JSON.stringify(key) + ' in ' + JSON.stringify(schema) + '.');
       }
     }
     if (Object.keys(definition).some(key => !['$schema', 'type', 'properties', 'required', 'title', 'description'].includes(key))) {
-      throw new Error('Unsupported contract keyword.');
+      throw new EnvSyncError('Unsupported contract keyword.');
     }
     if ((compose === undefined) !== (service === undefined)
       || (service !== undefined && (typeof service !== 'string' || !/^[\w.-]+$/.test(service)))) {
-      throw new Error('Compose requires a file and a service.');
+      throw new EnvSyncError('Compose requires a file and a service.');
     }
     if (target.kubernetes !== undefined && (!target.kubernetes || Array.isArray(target.kubernetes)
       || typeof target.kubernetes !== 'object' || compose !== undefined
       || Object.keys(target.kubernetes).some(key => !['file', 'workload', 'container'].includes(key)))) {
-      throw new Error('Invalid Kubernetes target.');
+      throw new EnvSyncError('Invalid Kubernetes target.');
     }
     const wiring = target.kubernetes ? readKubernetesWiring(tree, target.kubernetes)
       : compose !== undefined ? readWiring(tree, compose, service) : new Map();
@@ -51,24 +52,32 @@ export function inventory(input) {
   if (!input || typeof input.scope !== 'string' || typeof input.complete !== 'boolean'
     || typeof input.observedAt !== 'string' || !Number.isFinite(Date.parse(input.observedAt))
     || !Array.isArray(input.keys) || !input.keys.every(key => typeof key === 'string' && keyPattern.test(key))) {
-    throw new Error('Invalid inventory.');
+    throw new EnvSyncError('Invalid inventory.');
   }
   if (input.coveredKeys !== undefined && (!Array.isArray(input.coveredKeys)
     || !input.coveredKeys.every(key => typeof key === 'string' && keyPattern.test(key)))) {
-    throw new Error('Invalid inventory coverage.');
+    throw new EnvSyncError('Invalid inventory coverage.');
   }
   return input;
 }
 
-export function readiness(snapshot, scope, key, now = Date.now()) {
-  if (!snapshot || snapshot.scope !== scope) return 'unknown';
+export function readiness(snapshot, scope, key, now = Date.now(), maxAgeMs = 24 * 60 * 60 * 1000) {
+  const unknown = reason => ({status: 'unknown', reason});
+  if (!snapshot || snapshot.scope !== scope) return unknown('no-inventory-for-scope');
   const age = now - Date.parse(snapshot.observedAt);
-  if (age < 0 || age > 86400000) return 'unknown';
-  if (snapshot.keys.includes(key)) return 'present';
-  return snapshot.complete && (!snapshot.coveredKeys || snapshot.coveredKeys.includes(key)) ? 'absent' : 'unknown';
+  if (age < 0) return unknown('inventory-dated-in-future');
+  if (age > maxAgeMs) return unknown('stale-inventory');
+  if (snapshot.keys.includes(key)) return {status: 'present'};
+  if (!snapshot.complete) return unknown('partial-inventory');
+  if (snapshot.coveredKeys && !snapshot.coveredKeys.includes(key)) return unknown('key-not-covered');
+  return {status: 'absent'};
 }
 
-export function doctor(scan, targets, snapshots) {
+// Prefixes that common bundlers inline into code shipped to the browser or app.
+const publicPrefix = /^(NEXT_PUBLIC_|VITE_|REACT_APP_|EXPO_PUBLIC_|NUXT_PUBLIC_|GATSBY_|PUBLIC_)/;
+
+export function doctor(scan, targets, snapshots, {maxAgeMs = undefined} = {}) {
+  /** @type {any[]} Callers append findings from other sources, which have their own fields. */
   const findings = [];
   const checks = [];
   for (const target of targets) {
@@ -76,16 +85,18 @@ export function doctor(scan, targets, snapshots) {
     const snapshot = snapshots.get(target.scope);
     for (const key of target.required) {
       const binding = wiringEvidence(target, key);
-      const status = binding.kind === 'inventory' ? readiness(snapshot, target.scope, binding.key) : 'unknown';
+      const {status, reason} = binding.kind === 'inventory'
+        ? readiness(snapshot, target.scope, binding.key, Date.now(), maxAgeMs)
+        : {status: 'unknown', reason: 'binding-not-checkable'};
       const evidence = references.filter(ref => ref.key === key);
-      checks.push({target: target.id, key, status, observedAt: snapshot?.observedAt, evidence, binding});
+      checks.push({target: target.id, key, status, ...(reason && {reason}), observedAt: snapshot?.observedAt, evidence, binding});
       if (status === 'absent') findings.push({rule: 'missing-required', target: target.id, key, evidence, binding});
     }
     for (const ref of references) {
       if (!Object.hasOwn(target.properties, ref.key)) {
         findings.push({rule: 'undeclared-reference', target: target.id, key: ref.key, evidence: [ref]});
       } else if (target.properties[ref.key]['x-envsync-sensitive'] === true
-        && /^(NEXT_PUBLIC_|VITE_)/.test(ref.key)) {
+        && publicPrefix.test(ref.key)) {
         findings.push({rule: 'potential-public-sensitive-key', target: target.id, key: ref.key, evidence: [ref]});
       }
     }
@@ -130,6 +141,27 @@ export function guard(base, head, before, after, references = []) {
   return findings;
 }
 
+const interpolation = /\$[{(A-Za-z_]/;
+const escapes = {'"': '"', '\\': '\\', $: '$', n: '\n', r: '\r', t: '\t'};
+
+// Returns undefined for syntax whose value would depend on the shell or loader.
+function dotenvValue(raw) {
+  if (raw.startsWith("'")) return /^'([^']*)'(?:\s*#.*)?$/.exec(raw)?.[1];
+  if (raw.startsWith('"')) {
+    const quoted = /^"((?:[^"\\]|\\.)*)"(?:\s*#.*)?$/.exec(raw);
+    if (!quoted) return;
+    let supported = true;
+    const value = quoted[1].replace(/\\(.)|\$(?=[{(A-Za-z_])/g, (match, escaped) => {
+      if (escaped !== undefined && Object.hasOwn(escapes, escaped)) return escapes[escaped];
+      supported = false;
+      return match;
+    });
+    return supported ? value : undefined;
+  }
+  const bare = /^([^"'#`]*?)(?:\s*#.*)?$/.exec(raw)?.[1];
+  return bare === undefined || interpolation.test(bare) ? undefined : bare.trim();
+}
+
 export function parseDotenv(text) {
   const values = new Map();
   const findings = [];
@@ -137,21 +169,28 @@ export function parseDotenv(text) {
   for (const [index, line] of lines.entries()) {
     if (!line.trim() || /^\s*#/.test(line)) continue;
     const match = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/.exec(line);
-    const parsed = match && /^(?:"([^"\\]*)"|'([^']*)'|([^"'#`]*?))(?:\s*#.*)?$/.exec(match[2]);
-    if (!parsed || /\$\{|\$[A-Za-z_]|\$\(/.test(match[2])) {
-      findings.push({rule: 'unsupported-dotenv-line', line: index + 1});
+    const value = match ? dotenvValue(match[2]) : undefined;
+    if (value === undefined) {
+      findings.push({rule: 'unsupported-dotenv-line', ...(match && {key: match[1]}), line: index + 1});
       continue;
     }
     const key = match[1];
     if (values.has(key)) findings.push({rule: 'duplicate-key', key, line: index + 1});
-    values.set(key, parsed[1] ?? parsed[2] ?? parsed[3].trim());
+    values.set(key, value);
   }
   return {values, findings};
 }
 
 export function validate(target, {values, findings}) {
+  const rejected = new Set();
+  for (const finding of findings) {
+    if (finding.rule !== 'unsupported-dotenv-line' || finding.key === undefined) continue;
+    // A rejected line can be part of a multiline secret, so only echo declared names.
+    if (Object.hasOwn(target.properties, finding.key)) rejected.add(finding.key);
+    else delete finding.key;
+  }
   for (const key of target.required) {
-    if (!values.has(key)) findings.push({rule: 'missing-required', key});
+    if (!values.has(key) && !rejected.has(key)) findings.push({rule: 'missing-required', key});
   }
   for (const [key, value] of values) {
     if (!Object.hasOwn(target.properties, key)) continue;
@@ -171,6 +210,14 @@ export function validate(target, {values, findings}) {
   return findings;
 }
 
+// A starting point for the owner to review, guessed from the name alone.
+export function suggestRule(key) {
+  if (/(^|_)PORT$/.test(key)) return {type: 'integer', minimum: 1, maximum: 65535};
+  if (/(^|_)(URL|URI)$/.test(key)) return {type: 'string', format: 'uri'};
+  if (/^(ENABLE|DISABLE)_|_(ENABLED|DISABLED)$/.test(key)) return {type: 'boolean'};
+  return {type: 'string'};
+}
+
 const defaultBlockingRules = [
   'missing-required', 'protected-mapping-change', 'required-key-removed', 'protected-binding-changed',
   'contract-tightened', 'referenced-key-removed',
@@ -178,15 +225,15 @@ const defaultBlockingRules = [
 const configurableRules = new Set([...defaultBlockingRules, 'undeclared-reference', 'potential-public-sensitive-key', 'possible-secret-exposure']);
 
 export function readPolicy(text) {
-  const value = JSON.parse(text);
+  const value = parseJson(text, 'The guard policy');
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Object.keys(value).some(key => !['mode', 'blockingRules', 'requireFreshInventory'].includes(key))) {
-    throw new Error('Invalid guard policy.');
+    throw new EnvSyncError('Invalid guard policy.');
   }
   const {mode = 'advisory', blockingRules = defaultBlockingRules, requireFreshInventory = false} = value;
   if (!['advisory', 'blocking'].includes(mode) || typeof requireFreshInventory !== 'boolean'
     || !Array.isArray(blockingRules) || blockingRules.some(rule => !configurableRules.has(rule))) {
-    throw new Error('Invalid guard policy.');
+    throw new EnvSyncError('Invalid guard policy.');
   }
   return {
     mode,

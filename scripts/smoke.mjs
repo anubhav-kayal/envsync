@@ -24,7 +24,7 @@ const example = {
   unrecognized: 'synthetic-redaction-canary',
 };
 
-function send(path, {token, body, method = 'GET'} = {}) {
+function send(path, {token = undefined, body = undefined, method = 'GET'} = {}) {
   return fetch(new URL(path, address), {
     method, redirect: 'error',
     signal: AbortSignal.timeout(10000),

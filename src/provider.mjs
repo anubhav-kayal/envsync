@@ -1,3 +1,4 @@
+import {EnvSyncError} from './errors.mjs';
 import {keyPattern} from './scan.mjs';
 
 const segmentPattern = /^[A-Za-z0-9_.-]+$/;
@@ -6,7 +7,7 @@ const maxResponse = 1024 * 1024;
 function providerUrl(address, route) {
   const url = new URL(address);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-    throw new Error('HTTPS provider address required.');
+    throw new EnvSyncError('HTTPS provider address required.');
   }
   url.pathname = url.pathname.replace(/\/$/, '') + route;
   return url;
@@ -21,7 +22,7 @@ async function jsonBody(response) {
       const {done, value} = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxResponse) throw new Error('Provider response limit exceeded.');
+      if (size > maxResponse) throw new EnvSyncError('Provider response limit exceeded.');
       chunks.push(value);
     }
   } finally {
@@ -36,11 +37,12 @@ function kvUrl(config, token, key, endpoint = 'metadata') {
   if (!token || !validSegment(mount) || !validSegment(scope)
     || typeof prefix !== 'string' || !prefix.split('/').every(validSegment)
     || (key !== undefined && (typeof key !== 'string' || !keyPattern.test(key)))) {
-    throw new Error('Invalid provider configuration.');
+    throw new EnvSyncError('Invalid provider configuration.');
   }
   return providerUrl(address, '/v1/' + mount + '/' + endpoint + '/' + prefix + (key ? '/' + key : ''));
 }
 
+/** @returns {RequestInit & {headers: Record<string, string>}} */
 function metadataRequest(token) {
   return {
     headers: {'X-Vault-Token': token, accept: 'application/json'},
@@ -61,11 +63,11 @@ export async function openBaoInventory(config, token, request = fetch) {
   }
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error('Could not read provider metadata.');
+    throw new EnvSyncError('Could not read provider metadata.');
   }
   const result = await jsonBody(response);
   const entries = result?.data?.keys;
-  if (!Array.isArray(entries) || entries.some(key => typeof key !== 'string')) throw new Error('Invalid metadata response.');
+  if (!Array.isArray(entries) || entries.some(key => typeof key !== 'string')) throw new EnvSyncError('Invalid metadata response.');
   const keys = [...new Set(entries.filter(key => keyPattern.test(key)))].sort();
   return {scope, observedAt: observationStartedAt, complete: entries.every(key => keyPattern.test(key)), keys};
 }
@@ -76,17 +78,17 @@ function isoTimestamp(value) {
 }
 
 export async function openBaoVersions(config, token, key, request = fetch) {
-  if (!key) throw new Error('Select a key.');
+  if (!key) throw new EnvSyncError('Select a key.');
   const url = kvUrl(config, token, key);
   const response = await request(url, metadataRequest(token));
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error('Could not read version metadata.');
+    throw new EnvSyncError('Could not read version metadata.');
   }
   const {data} = await jsonBody(response);
   if (!data?.versions || Array.isArray(data.versions) || typeof data.versions !== 'object'
     || !Number.isSafeInteger(data.current_version) || data.current_version < 0) {
-    throw new Error('Invalid version metadata.');
+    throw new EnvSyncError('Invalid version metadata.');
   }
   const versions = Object.entries(data.versions).map(([label, metadata]) => {
     const version = Number(label);
@@ -94,7 +96,7 @@ export async function openBaoVersions(config, token, key, request = fetch) {
     const deletedAt = isoTimestamp(metadata?.deletion_time);
     if (!/^[1-9]\d*$/.test(label) || !Number.isSafeInteger(version)
       || !createdAt || typeof metadata.destroyed !== 'boolean') {
-      throw new Error('Invalid version metadata.');
+      throw new EnvSyncError('Invalid version metadata.');
     }
     return {
       version, createdAt,
@@ -113,12 +115,12 @@ function validVersion(value) {
 
 export async function rollbackKV(config, token, {key, version, expectedCurrent, apply}, request = fetch) {
   if (!validVersion(version) || !validVersion(expectedCurrent) || version >= expectedCurrent) {
-    throw new Error('Select a historical version and the expected current version.');
+    throw new EnvSyncError('Select a historical version and the expected current version.');
   }
   const history = await openBaoVersions(config, token, key, request);
   const candidate = history.versions.find(item => item.version === version);
   if (history.currentVersion !== expectedCurrent || !candidate || !['available', 'scheduled'].includes(candidate.state)) {
-    throw new Error('Rollback preconditions failed.');
+    throw new EnvSyncError('Rollback preconditions failed.');
   }
   const plan = {scope: config.scope, key, sourceVersion: version, expectedCurrent};
   if (!apply) return {...plan, status: 'planned'};
@@ -129,12 +131,12 @@ export async function rollbackKV(config, token, {key, version, expectedCurrent, 
   const previous = await request(versionUrl, metadataRequest(token));
   if (!previous.ok) {
     await previous.body?.cancel();
-    throw new Error('Could not read the selected version.');
+    throw new EnvSyncError('Could not read the selected version.');
   }
   const {data: source} = await jsonBody(previous);
   if (source?.metadata?.version !== version || source.metadata.destroyed !== false
       || !source.data || typeof source.data !== 'object' || Array.isArray(source.data)) {
-    throw new Error('Source version is unavailable.');
+    throw new EnvSyncError('Source version is unavailable.');
   }
 
   const response = await request(dataUrl, {
@@ -144,19 +146,19 @@ export async function rollbackKV(config, token, {key, version, expectedCurrent, 
   });
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error('Write was rejected. Check provider history before retrying.');
+    throw new EnvSyncError('Write was rejected. Check provider history before retrying.');
   }
   const {data: written} = await jsonBody(response);
   if (written?.version !== expectedCurrent + 1) {
-    throw new Error('Provider did not confirm the new version. Check history before retrying.');
+    throw new EnvSyncError('Provider did not confirm the new version. Check history before retrying.');
   }
   return {...plan, status: 'applied', newVersion: written.version};
 }
 
 export async function publishScan({address, project, token, id, report, kind = 'scan'}, request = fetch) {
-  if (!token || !segmentPattern.test(project ?? '') || project === '.' || project === '..') throw new Error('Invalid publisher configuration.');
+  if (!token || !segmentPattern.test(project ?? '') || project === '.' || project === '..') throw new EnvSyncError('Invalid publisher configuration.');
   const routes = {scan: 'scans', inventory: 'inventory-snapshots', deployment: 'deployments'};
-  if (!Object.hasOwn(routes, kind)) throw new Error('Invalid report kind.');
+  if (!Object.hasOwn(routes, kind)) throw new EnvSyncError('Invalid report kind.');
   const url = providerUrl(address, '/v1/projects/' + project + '/' + routes[kind]);
   const response = await request(url, {
     method: 'POST',
@@ -166,7 +168,7 @@ export async function publishScan({address, project, token, id, report, kind = '
     body: JSON.stringify(report),
   });
   await response.body?.cancel();
-  if (response.status !== 201) throw new Error('Report was not accepted.');
+  if (response.status !== 201) throw new EnvSyncError('Report was not accepted.');
   return {id};
 }
 
@@ -174,9 +176,10 @@ export async function projectPolicyRequest({address, project, token, version, pa
   if (!token || typeof project !== 'string' || !segmentPattern.test(project)
     || project === '.' || project === '..'
     || (patch !== undefined && !/^\d+$/.test(version ?? ''))
-    || (patch === undefined && version !== undefined)) throw new Error('Invalid policy request.');
+    || (patch === undefined && version !== undefined)) throw new EnvSyncError('Invalid policy request.');
   const url = providerUrl(address, '/v1/projects/' + project + '/policy');
   const headers = {authorization: 'Bearer ' + token};
+  /** @type {RequestInit} */
   const options = {headers, redirect: 'error', signal: AbortSignal.timeout(10000)};
   if (patch !== undefined) {
     headers['if-match'] = '"' + version + '"';
@@ -187,7 +190,7 @@ export async function projectPolicyRequest({address, project, token, version, pa
   const response = await request(url, options);
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error('Project policy request failed.');
+    throw new EnvSyncError('Project policy request failed.');
   }
   return jsonBody(response);
 }
@@ -195,10 +198,10 @@ export async function projectPolicyRequest({address, project, token, version, pa
 export async function projectInventoryRequest({address, project, token, id, kind = 'inventory'}, request = fetch) {
   if (!token || typeof project !== 'string' || !segmentPattern.test(project) || ['.', '..'].includes(project)
     || (id !== undefined && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))) {
-    throw new Error('Invalid inventory request.');
+    throw new EnvSyncError('Invalid inventory request.');
   }
   if (!['deployment', 'inventory'].includes(kind) || kind === 'deployment' && id !== undefined) {
-    throw new Error('Invalid project metadata request.');
+    throw new EnvSyncError('Invalid project metadata request.');
   }
   const route = '/v1/projects/' + project + '/' + (kind === 'deployment' ? 'deployments' : 'inventory-snapshots')
     + (id ? '/' + id : '');
@@ -207,7 +210,7 @@ export async function projectInventoryRequest({address, project, token, id, kind
   });
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error('Could not retrieve inventory metadata.');
+    throw new EnvSyncError('Could not retrieve inventory metadata.');
   }
   return jsonBody(response);
 }

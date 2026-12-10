@@ -7,20 +7,28 @@ import {compareInventories, driftPolicy} from './drift.mjs';
 import {compareContracts} from './contract-changes.mjs';
 import {awsInventory, rotateAwsSecret} from './aws-inventory.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
+import {formatSection} from './format.mjs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolicyRequest, projectInventoryRequest} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {runtimeEnvironment, runChild} from './runtime.mjs';
 import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
+import {EnvSyncError, parseJson} from './errors.mjs';
 import { checkout, scan } from './scan.mjs';
-import { contract, doctor, guard, inventory, parseDotenv, readPolicy, validate } from './policy.mjs';
+import { contract, doctor, guard, inventory, parseDotenv, readPolicy, suggestRule, validate } from './policy.mjs';
 
 function input(file) {
-  if (!file || !statSync(file).isFile() || statSync(file).size > 1024 * 1024) {
-    throw new Error('Expected a regular input file up to 1 MiB.');
+  if (!file) throw new EnvSyncError('A required file option is missing. Run the command with --help.');
+  const info = statSync(file, {throwIfNoEntry: false});
+  if (!info?.isFile() || info.size > 1024 * 1024) {
+    throw new EnvSyncError('Cannot read input file ' + JSON.stringify(file) + '. Expected a regular file up to 1 MiB.');
   }
   return readFileSync(file, 'utf8');
+}
+
+function readJson(file) {
+  return parseJson(input(file), JSON.stringify(file));
 }
 
 function inputStdin() {
@@ -31,21 +39,21 @@ function inputStdin() {
     const count = readSync(0, buffer, 0, buffer.length, null);
     if (count === 0) break;
     length += count;
-    if (length > 1024 * 1024) throw new Error('Input exceeds 1 MiB.');
+    if (length > 1024 * 1024) throw new EnvSyncError('Input exceeds 1 MiB.');
     chunks.push(Buffer.from(buffer.subarray(0, count)));
   }
   return Buffer.concat(chunks).toString('utf8');
 }
 
 function readInventory(file) {
-  return inventory(JSON.parse(input(file)));
+  return inventory(readJson(file));
 }
 
 async function run(command, args) {
   const common = {json: {type: 'boolean'}};
   const scans = {ref: {type: 'string'}};
   const filters = {component: {type: 'string'}, environment: {type: 'string'}};
-  const inventories = {inventory: {type: 'string', multiple: true}};
+  const inventories = {inventory: {type: 'string', multiple: true}, 'max-age': {type: 'string'}};
   const options = {
     init: {},
     access: {projects: {type: 'string'}, oidc: {type: 'string'}, subject: {type: 'string'},
@@ -71,17 +79,25 @@ async function run(command, args) {
     diff: {from: {type: 'string'}, to: {type: 'string'}, exceptions: {type: 'string'}, 'base-ref': {type: 'string'}, 'head-ref': {type: 'string'}, ...filters},
     guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, 'base-gitleaks': {type: 'string'}, 'head-gitleaks': {type: 'string'}, ...inventories},
   };
-  if (!Object.hasOwn(options, command)) throw new Error('Unknown command.');
+  if (!Object.hasOwn(options, command)) throw new EnvSyncError('Unknown command. Run envsync --help.');
   const separator = command === 'run' ? args.indexOf('--') : -1;
   const childArgs = separator < 0 ? [] : args.slice(separator + 1);
-  if (command === 'run' && !childArgs.length) throw new Error('Expected a command after --.');
-  const {values, positionals} = parseArgs({
+  if (command === 'run' && !childArgs.length) throw new EnvSyncError('Expected a command after --.');
+  const parsedArgs = parseArgs({
     args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access'].includes(command),
   });
+  // The option set depends on the command, so the parser cannot infer a type for the values.
+  const values = /** @type {Record<string, any>} */ (parsedArgs.values);
+  const {positionals} = parsedArgs;
+  const maxAge = values['max-age'];
+  if (maxAge !== undefined && !/^[1-9]\d{0,3}$/.test(maxAge)) {
+    throw new EnvSyncError('--max-age takes a whole number of hours from 1 to 9999.');
+  }
+  const freshness = {maxAgeMs: maxAge && Number(maxAge) * 60 * 60 * 1000};
   const snapshots = new Map();
   for (const file of values.inventory ?? []) {
     const snapshot = readInventory(file);
-    if (snapshots.has(snapshot.scope)) throw new Error('Duplicate inventory scope.');
+    if (snapshots.has(snapshot.scope)) throw new EnvSyncError('Duplicate inventory scope.');
     snapshots.set(snapshot.scope, snapshot);
   }
 
@@ -90,22 +106,15 @@ async function run(command, args) {
       console.log(JSON.stringify({version: 1, ...result}, null, 2));
     } else {
       for (const [section, collection] of Object.entries(result)) {
-        if (!Array.isArray(collection)) continue;
-        console.log(section + ' (' + collection.length + ')');
-        for (const item of collection) {
-          const location = item.file && item.line ? item.file + ':' + item.line + ':' + item.column : item.file;
-          console.log('  ' + JSON.stringify([item.rule, item.key, item.target, item.status, item.confidence, location, item.reason, item.detector, item.remediation, item.occurredAt, item.changes?.join(', ')]
-            .filter(Boolean).join('  ')));
-          for (const ref of item.evidence ?? []) console.log('    ' + JSON.stringify(ref.file + ':' + ref.line + ':' + ref.column));
-        }
+        if (Array.isArray(collection)) console.log(formatSection(section, collection).join('\n'));
       }
     }
   };
 
   if (command === 'rotate') {
-    if (positionals.length !== 1) throw new Error('Select one provider key.');
-    const config = JSON.parse(input(values['provider-config']));
-    if (config.provider !== 'aws-secrets-manager') throw new Error('AWS Secrets Manager provider required.');
+    if (positionals.length !== 1) throw new EnvSyncError('Select one provider key.');
+    const config = readJson(values['provider-config']);
+    if (config.provider !== 'aws-secrets-manager') throw new EnvSyncError('AWS Secrets Manager provider required.');
     const result = rotateAwsSecret(config, {
       key: positionals[0], apply: values.apply === true, requestId: values['request-id'],
     });
@@ -116,32 +125,32 @@ async function run(command, args) {
   }
 
   if (command === 'access') {
-    if (positionals.length !== 1 || !values.projects) throw new Error('Select an access action and projects file.');
+    if (positionals.length !== 1 || !values.projects) throw new EnvSyncError('Select an access action and projects file.');
     console.log(JSON.stringify(manageAccess(positionals[0], values), null, 2));
     return 0;
   }
 
   if (command === 'rollback') {
     if (positionals.length !== 1 || !/^[1-9]\d*$/.test(values.version ?? '')
-      || !/^[1-9]\d*$/.test(values['expect-current'] ?? '')) throw new Error('Invalid rollback arguments.');
-    const config = JSON.parse(input(values['provider-config']));
-    if (!['openbao', 'vault'].includes(config.provider ?? 'openbao')) throw new Error('KV v2 provider required.');
+      || !/^[1-9]\d*$/.test(values['expect-current'] ?? '')) throw new EnvSyncError('Invalid rollback arguments.');
+    const config = readJson(values['provider-config']);
+    if (!['openbao', 'vault'].includes(config.provider ?? 'openbao')) throw new EnvSyncError('KV v2 provider required.');
     const apply = values.apply === true;
     const token = apply ? process.env.ENVSYNC_OPERATION_TOKEN : process.env.ENVSYNC_PROVIDER_TOKEN;
     const result = await rollbackKV(config, token, {
       key: positionals[0], version: Number(values.version), expectedCurrent: Number(values['expect-current']), apply,
     });
     if (values.json) console.log(JSON.stringify(result, null, 2));
-    else if (apply) console.log(result.key + ' restored as version ' + result.newVersion);
+    else if ('newVersion' in result) console.log(result.key + ' restored as version ' + result.newVersion);
     else console.log('Plan: restore ' + result.key + ' from version ' + result.sourceVersion + ' using check-and-set. Add --apply to write.');
     return 0;
   }
 
   if (command === 'history') {
     if (values['provider-config']) {
-      if (positionals.length !== 1 || values.events || values.deployment) throw new Error('Select one provider key.');
-      const config = JSON.parse(input(values['provider-config']));
-      if (!['openbao', 'vault'].includes(config.provider ?? 'openbao')) throw new Error('Provider history is unavailable.');
+      if (positionals.length !== 1 || values.events || values.deployment) throw new EnvSyncError('Select one provider key.');
+      const config = readJson(values['provider-config']);
+      if (!['openbao', 'vault'].includes(config.provider ?? 'openbao')) throw new EnvSyncError('Provider history is unavailable.');
       const history = await openBaoVersions(config, process.env.ENVSYNC_PROVIDER_TOKEN, positionals[0]);
       if (values.json) console.log(JSON.stringify({version: 1, ...history}, null, 2));
       else {
@@ -150,9 +159,9 @@ async function run(command, args) {
       }
       return 0;
     }
-    if (positionals.length) throw new Error('Provider history requires a provider config.');
-    const events = JSON.parse(input(values.events));
-    const deployment = JSON.parse(input(values.deployment));
+    if (positionals.length) throw new EnvSyncError('Provider history requires a provider config.');
+    const events = readJson(values.events);
+    const deployment = readJson(values.deployment);
     report({events: correlate(events, deployment)});
     return 0;
   }
@@ -167,19 +176,19 @@ async function run(command, args) {
   }
 
   if (command === 'inventory') {
-    const config = JSON.parse(input(values.config));
+    const config = readJson(values.config);
     const provider = config.provider ?? 'openbao';
     let result;
     if (provider === 'aws-secrets-manager') result = awsInventory(config);
     else if (['gcp-secret-manager', 'azure-key-vault'].includes(provider)) result = cloudInventory(config);
     else if (['openbao', 'vault'].includes(provider)) result = await openBaoInventory(config, process.env.ENVSYNC_PROVIDER_TOKEN);
-    else throw new Error('Unknown inventory provider.');
+    else throw new EnvSyncError('Unknown inventory provider.');
     console.log(JSON.stringify(result, null, 2));
     return 0;
   }
 
   if (command === 'policy') {
-    const patch = values.patch === undefined ? undefined : JSON.parse(input(values.patch));
+    const patch = values.patch === undefined ? undefined : readJson(values.patch);
     const result = await projectPolicyRequest({
       address: values.address, project: values.project,
       token: process.env.ENVSYNC_PROJECT_TOKEN, version: values['if-version'], patch,
@@ -191,8 +200,8 @@ async function run(command, args) {
   if (command === 'publish') {
     const kind = values.kind ?? 'scan';
     const validators = {scan: safeReport, inventory: safeInventory, deployment: safeDeployment};
-    if (!Object.hasOwn(validators, kind)) throw new Error('Invalid report kind.');
-    const parsed = JSON.parse(input(values.file));
+    if (!Object.hasOwn(validators, kind)) throw new EnvSyncError('Invalid report kind.');
+    const parsed = readJson(values.file);
     const result = await publishScan({
       address: values.address, project: values.project, token: process.env.ENVSYNC_PUBLISH_TOKEN, kind,
       id: values.id ?? randomUUID(), report: validators[kind](parsed),
@@ -203,13 +212,13 @@ async function run(command, args) {
 
   if (command === 'diff' && (values['base-ref'] || values['head-ref'])) {
     if (!values['base-ref'] || !values['head-ref'] || !values.component || !values.environment || values.from || values.to || values.exceptions) {
-      throw new Error('Select both ref revisions and one contract target.');
+      throw new EnvSyncError('Select both ref revisions and one contract target.');
     }
     const id = values.component + '/' + values.environment;
     const select = ref => contract(checkout(ref)).find(target => target.id === id);
     const previous = select(values['base-ref']);
     const next = select(values['head-ref']);
-    if (!previous || !next) throw new Error('Contract target must be present in both revisions.');
+    if (!previous || !next) throw new EnvSyncError('Contract target must be present in both revisions.');
     report({checks: compareContracts(previous, next)});
     return 0;
   }
@@ -223,7 +232,7 @@ async function run(command, args) {
   }
 
   if (command === 'guard') {
-    if (!values.base || !values.head) throw new Error('Guard requires base and head commits.');
+    if (!values.base || !values.head) throw new EnvSyncError('Guard requires base and head commits.');
     const baseTree = checkout(values.base);
     const headTree = checkout(values.head);
     const policy = values.policy ? readPolicy(baseTree.read(values.policy)) : readPolicy('{}');
@@ -231,14 +240,14 @@ async function run(command, args) {
     const headTargets = contract(headTree);
     const baseScopes = new Set(baseTargets.map(target => target.scope));
     const trusted = new Map([...snapshots].filter(([scope]) => baseScopes.has(scope)));
-    const before = doctor(scan(baseTree), baseTargets, trusted);
+    const before = doctor(scan(baseTree), baseTargets, trusted, freshness);
     const facts = scan(headTree);
-    const after = doctor(facts, headTargets, trusted);
+    const after = doctor(facts, headTargets, trusted, freshness);
     const findings = guard(baseTargets, headTargets, before, after, facts.references);
     const requireLeakReports = (values.block || policy.mode === 'blocking')
       && policy.blockingRules.includes('possible-secret-exposure');
     if (requireLeakReports || values['base-gitleaks'] || values['head-gitleaks']) {
-      if (!values['base-gitleaks'] || !values['head-gitleaks']) throw new Error('Provide both base and head reports.');
+      if (!values['base-gitleaks'] || !values['head-gitleaks']) throw new EnvSyncError('Provide both base and head reports.');
       const previous = leakFindings(importGitleaks(input(values['base-gitleaks'])), baseTargets);
       const proposed = leakFindings(importGitleaks(input(values['head-gitleaks'])), headTargets);
       findings.push(...newLeaks(previous, proposed));
@@ -259,7 +268,7 @@ async function run(command, args) {
       console.error('Setup files already exist. Open envsync.json to review the project targets.');
       return 2;
     }
-    const properties = Object.fromEntries(scan(tree).references.filter(ref => ref.key).map(ref => [ref.key, {type: 'string'}]));
+    const properties = Object.fromEntries(scan(tree).references.filter(ref => ref.key).map(ref => [ref.key, suggestRule(ref.key)]));
     const manifest = {targets: [{component: 'app', environment: 'development', root: '.', scope: 'development', schema: 'env.schema.json'}]};
     writeFileSync('env.schema.json', JSON.stringify({$schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties}, null, 2) + '\n', {flag: 'wx'});
     try {
@@ -268,18 +277,18 @@ async function run(command, args) {
       unlinkSync('env.schema.json');
       throw error;
     }
-    console.log('Created envsync.json and env.schema.json. Review the suggested variables, then run envsync doctor.');
+    console.log('Created envsync.json and env.schema.json. Types are guessed from variable names. Review them, then run envsync doctor.');
     return 0;
   }
 
   if (command === 'scan' || command === 'trace') {
     const facts = scan(tree);
     if (command === 'trace') {
-      if (positionals.length !== 1) throw new Error('Trace requires one key.');
+      if (positionals.length !== 1) throw new EnvSyncError('Trace requires one key.');
       const roots = values.component
         ? contract(tree).filter(target => target.component === values.component).map(target => target.root)
         : ['.'];
-      if (!roots.length) throw new Error('Unknown component.');
+      if (!roots.length) throw new EnvSyncError('Unknown component.');
       facts.references = facts.references.filter(ref => (!ref.key || ref.key === positionals[0])
         && roots.some(root => root === '.' || ref.file.startsWith(root + '/')));
     }
@@ -296,15 +305,15 @@ async function run(command, args) {
 
   const targets = contract(tree).filter(target => (!values.component || target.component === values.component)
     && (!values.environment || target.environment === values.environment));
-  if (!targets.length) throw new Error('No matching targets.');
+  if (!targets.length) throw new EnvSyncError('No matching targets.');
   if (command === 'validate') {
-    if (targets.length !== 1) throw new Error('Select one target.');
+    if (targets.length !== 1) throw new EnvSyncError('Select one target.');
     const findings = validate(targets[0], parseDotenv(input(values.dotenv ?? values['env-file'])));
     report({findings});
     return findings.length ? 1 : 0;
   }
   if (command === 'run') {
-    if (targets.length !== 1 || !values.component || !values.environment) throw new Error('Select one explicit target.');
+    if (targets.length !== 1 || !values.component || !values.environment) throw new EnvSyncError('Select one explicit target.');
     const contents = values.dotenv === '-' ? inputStdin() : input(values.dotenv);
     const {env, findings} = runtimeEnvironment(targets[0], contents);
     if (findings.length) {
@@ -314,10 +323,10 @@ async function run(command, args) {
     return runChild(childArgs, env);
   }
   const facts = scan(tree);
-  const result = doctor(facts, targets, snapshots);
+  const result = doctor(facts, targets, snapshots, freshness);
   if (values.gitleaks) result.findings.push(...leakFindings(importGitleaks(input(values.gitleaks)), targets));
   if (command === 'impact') {
-    if (positionals.length !== 1) throw new Error('Impact requires one key.');
+    if (positionals.length !== 1) throw new EnvSyncError('Impact requires one key.');
     const references = facts.references.filter(ref =>
       targets.some(target => target.root === '.' || ref.file.startsWith(target.root + '/')));
     report(impact({...facts, references, checks: result.checks}, positionals[0]));
@@ -341,8 +350,15 @@ if (!command || command === '--help' || command === '-h') {
 } else {
   try {
     process.exitCode = await run(command, args);
-  } catch {
-    console.error('EnvSync could not complete the command. Check the arguments, Git root, and input formats.');
+  } catch (error) {
+    if (error instanceof EnvSyncError) {
+      console.error('EnvSync: ' + error.message);
+    } else if (error?.code?.startsWith?.('ERR_PARSE_ARGS_')) {
+      console.error('EnvSync: Unrecognized or incomplete option. Run envsync ' + command + ' --help.');
+    } else {
+      // Unexpected errors can quote input, so their text stays hidden.
+      console.error('EnvSync could not complete the command. Check the arguments, Git root, and input formats.');
+    }
     process.exitCode = 2;
   }
 }
