@@ -16,7 +16,7 @@ import {runtimeEnvironment, runChild} from './runtime.mjs';
 import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import { checkout, scan } from './scan.mjs';
-import { contract, doctor, guard, inventory, parseDotenv, readPolicy, validate } from './policy.mjs';
+import { contract, doctor, guard, inventory, parseDotenv, readPolicy, suggestRule, validate } from './policy.mjs';
 
 function input(file) {
   if (!file) throw new EnvSyncError('A required file option is missing. Run the command with --help.');
@@ -275,7 +275,7 @@ async function run(command, args) {
       console.error('Setup files already exist. Open envsync.json to review the project targets.');
       return 2;
     }
-    const properties = Object.fromEntries(scan(tree).references.filter(ref => ref.key).map(ref => [ref.key, {type: 'string'}]));
+    const properties = Object.fromEntries(scan(tree).references.filter(ref => ref.key).map(ref => [ref.key, suggestRule(ref.key)]));
     const manifest = {targets: [{component: 'app', environment: 'development', root: '.', scope: 'development', schema: 'env.schema.json'}]};
     writeFileSync('env.schema.json', JSON.stringify({$schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties}, null, 2) + '\n', {flag: 'wx'});
     try {
@@ -284,7 +284,7 @@ async function run(command, args) {
       unlinkSync('env.schema.json');
       throw error;
     }
-    console.log('Created envsync.json and env.schema.json. Review the suggested variables, then run envsync doctor.');
+    console.log('Created envsync.json and env.schema.json. Types are guessed from variable names. Review them, then run envsync doctor.');
     return 0;
   }
 

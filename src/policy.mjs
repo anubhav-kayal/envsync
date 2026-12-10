@@ -215,6 +215,14 @@ export function validate(target, {values, findings}) {
   return findings;
 }
 
+// A starting point for the owner to review, guessed from the name alone.
+export function suggestRule(key) {
+  if (/(^|_)PORT$/.test(key)) return {type: 'integer', minimum: 1, maximum: 65535};
+  if (/(^|_)(URL|URI)$/.test(key)) return {type: 'string', format: 'uri'};
+  if (/^(ENABLE|DISABLE)_|_(ENABLED|DISABLED)$/.test(key)) return {type: 'boolean'};
+  return {type: 'string'};
+}
+
 const defaultBlockingRules = [
   'missing-required', 'protected-mapping-change', 'required-key-removed', 'protected-binding-changed',
   'contract-tightened', 'referenced-key-removed',

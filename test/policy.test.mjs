@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {doctor, guard, inventory, parseDotenv, readiness, readPolicy, validate} from '../src/policy.mjs';
+import {doctor, guard, inventory, parseDotenv, readiness, readPolicy, suggestRule, validate} from '../src/policy.mjs';
 
 const target = {
   id: 'app/prod', root: '.', scope: 'prod', required: ['TOKEN'],
@@ -90,4 +90,11 @@ test('sensitive keys are flagged under each public bundler prefix', () => {
   const references = [...keys, 'SERVER_A'].map(key => ({key, file: 'a.js', line: 1, column: 1}));
   const report = doctor({references, skipped: []}, [exposed], new Map());
   assert.deepEqual(report.findings.map(finding => finding.key), keys);
+});
+
+test('init suggestions follow common variable names', () => {
+  assert.equal(suggestRule('PORT').type, 'integer');
+  assert.equal(suggestRule('DATABASE_URL').format, 'uri');
+  assert.equal(suggestRule('CACHE_ENABLED').type, 'boolean');
+  assert.deepEqual(suggestRule('PASSPORT'), {type: 'string'});
 });
