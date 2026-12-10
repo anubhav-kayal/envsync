@@ -11,11 +11,11 @@ test('absence requires fresh and complete evidence within the target scope', () 
   const observedAt = '2026-12-09T00:00:00Z';
   const now = Date.parse(observedAt) + 1000;
   const snapshot = inventory({observedAt, scope: 'prod', complete: true, keys: ['PORT']});
-  assert.equal(readiness(snapshot, 'prod', 'PORT', now), 'present');
-  assert.equal(readiness(snapshot, 'prod', 'TOKEN', now), 'absent');
-  assert.equal(readiness(snapshot, 'staging', 'TOKEN', now), 'unknown');
-  assert.equal(readiness({...snapshot, complete: false}, 'prod', 'TOKEN', now), 'unknown');
-  assert.equal(readiness(snapshot, 'prod', 'TOKEN', now + 86400000), 'unknown');
+  assert.equal(readiness(snapshot, 'prod', 'PORT', now).status, 'present');
+  assert.equal(readiness(snapshot, 'prod', 'TOKEN', now).status, 'absent');
+  assert.equal(readiness(snapshot, 'staging', 'TOKEN', now).status, 'unknown');
+  assert.equal(readiness({...snapshot, complete: false}, 'prod', 'TOKEN', now).status, 'unknown');
+  assert.equal(readiness(snapshot, 'prod', 'TOKEN', now + 86400000).status, 'unknown');
 });
 
 test('validation reports duplicates and constraints without values', () => {

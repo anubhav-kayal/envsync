@@ -93,7 +93,7 @@ async function run(command, args) {
   if (maxAge !== undefined && !/^[1-9]\d{0,3}$/.test(maxAge)) {
     throw new EnvSyncError('--max-age takes a whole number of hours from 1 to 9999.');
   }
-  const freshness = maxAge === undefined ? {} : {maxAgeMs: Number(maxAge) * 60 * 60 * 1000};
+  const freshness = {maxAgeMs: maxAge && Number(maxAge) * 60 * 60 * 1000};
   const snapshots = new Map();
   for (const file of values.inventory ?? []) {
     const snapshot = readInventory(file);

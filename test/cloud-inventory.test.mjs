@@ -17,8 +17,8 @@ test('Google Cloud inventory scopes absence to mapped names', () => {
     ]);
   }));
   assert.deepEqual(snapshot.keys, ['DATABASE_URL']);
-  assert.equal(readiness(snapshot, 'production', 'MISSING'), 'absent');
-  assert.equal(readiness(snapshot, 'production', 'UNMAPPED'), 'unknown');
+  assert.equal(readiness(snapshot, 'production', 'MISSING').status, 'absent');
+  assert.equal(readiness(snapshot, 'production', 'UNMAPPED').status, 'unknown');
   assert(!JSON.stringify(snapshot).includes('canary'));
 });
 
@@ -36,7 +36,7 @@ test('Azure maps case-insensitive names and excludes disabled metadata from cove
   });
   assert.deepEqual(snapshot.keys, ['DATABASE_URL']);
   assert.deepEqual(snapshot.coveredKeys, ['DATABASE_URL', 'MISSING']);
-  assert.equal(readiness(snapshot, 'production', 'DISABLED'), 'unknown');
+  assert.equal(readiness(snapshot, 'production', 'DISABLED').status, 'unknown');
 });
 
 test('cloud inventory rejects ambiguous mappings and marks malformed listings incomplete', () => {
