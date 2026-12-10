@@ -45,3 +45,21 @@ Provide an operator-owned JSON file via `ENVSYNC_OIDC_FILE` and supply the clien
 ```
 
 Members are mapped by issuer subject. Sessions last one hour, are revoked at sign-out, and clear on process restart. Configure HTTPS at the proxy so the browser can use secure cookies. OIDC sessions grant report access only. A separate project writer identity is still required to publish.
+
+## Verify a deployment
+
+For a disposable project with a reader and writer configuration, run the live smoke test from a trusted machine.
+
+```sh
+node scripts/smoke.mjs http://127.0.0.1:8080 deploy/projects.local.json
+```
+
+The script publishes a synthetic scan to the first configured project. If a second project is present, it also tests that its reader cannot access the first project's data. A retry with the same ID and report succeeds without a duplicate event. A retry with changed content fails.
+
+The smoke test checks dashboard assets, reader and writer permissions, redaction, persistence, and graph retrieval. It leaves its synthetic scan in the selected project, which is why a disposable project is recommended.
+
+## Publication history
+
+The dashboard shows scan publication events. API clients can read the latest 50 events at `GET /v1/projects/{id}/audit-events` with the project's reader authorization.
+
+A publication and its audit event are stored in the same database statement. Events contain the scan ID and publication timestamp. The shared writer token identifies the project-scoped capability rather than a person. These events describe report publication only. Check the provider's audit trail for secret lifecycle events.

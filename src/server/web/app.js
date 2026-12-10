@@ -6,7 +6,7 @@ let operation;
 
 async function get(path, signal) {
   const {project, token} = connection;
-  const response = await fetch('/v1/projects/' + encodeURIComponent(project) + '/scans' + path, {
+  const response = await fetch('/v1/projects/' + encodeURIComponent(project) + path, {
     headers: token ? {authorization: 'Bearer ' + token} : {},
     cache: 'no-store',
     signal,
@@ -38,7 +38,7 @@ function list(id, items, empty) {
 async function showReport(signal) {
   const scan = picker.value;
   byId('trace').hidden = true;
-  const report = await get('/' + scan, signal);
+  const report = await get('/scans/' + scan, signal);
   if (signal.aborted) return;
   const rows = report.checks.map(check => {
     const row = document.createElement('tr');
@@ -47,7 +47,7 @@ async function showReport(signal) {
     trace.type = 'button';
     trace.className = 'key';
     trace.addEventListener('click', () => execute(async signal => {
-      const graph = await get('/' + scan + '/graph?key=' + encodeURIComponent(check.key), signal);
+      const graph = await get('/scans/' + scan + '/graph?key=' + encodeURIComponent(check.key), signal);
       if (signal.aborted) return;
       byId('trace-title').textContent = graph.key;
       list('targets', graph.targets, 'No targets recorded');
@@ -72,7 +72,14 @@ byId('connect').addEventListener('submit', event => {
   byId('token').value = '';
   byId('reports').hidden = true;
   execute(async signal => {
-    const {items} = await get('', signal);
+    const [{items}, audit] = await Promise.all([
+      get('/scans', signal), get('/audit-events', signal),
+    ]);
+    if (!signal.aborted) {
+      list('audit', audit.items.map(event =>
+        new Date(event.occurredAt).toLocaleString() + ' · Scan ' + event.scanId.slice(0, 8) + ' published'),
+      'No publication events');
+    }
     if (signal.aborted) return;
     if (!items.length) {
       status.textContent = 'No reports have been published for this project.';

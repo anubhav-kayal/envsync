@@ -31,3 +31,35 @@ test('scan ingestion enforces project role and stores only declared metadata', a
   assert.equal(await post(writer), 201);
   assert.deepEqual(stored.report, {version: 1, revision: 'a'.repeat(40), findings: [], checks: []});
 });
+
+test('audit history is a read-only project resource', async () => {
+  const reader = 'r'.repeat(32);
+  const writer = 'w'.repeat(32);
+  const ids = [];
+  const server = application({
+    projects: new Map([['billing', {reader, writer}]]),
+    store: {
+      async audit(project) {
+        ids.push(project);
+        return [{scanId: 'scan', action: 'scan.published'}];
+      },
+    },
+  });
+  const get = (method, token, project) => new Promise(resolve => {
+    server.emit('request', {
+      method,
+      url: '/v1/projects/' + project + '/audit-events',
+      headers: {authorization: 'Bearer ' + token},
+    }, {
+      writeHead(status) { this.status = status; },
+      end(body) { resolve({status: this.status, body: JSON.parse(body)}); },
+    });
+  });
+  assert.equal((await get('GET', writer, 'billing')).status, 401);
+  assert.equal((await get('GET', reader, 'another-project')).status, 401);
+  assert.equal((await get('POST', writer, 'billing')).status, 405);
+  const {status, body} = await get('GET', reader, 'billing');
+  assert.equal(status, 200);
+  assert.deepEqual(body.items, [{scanId: 'scan', action: 'scan.published'}]);
+  assert.deepEqual(ids, ['billing']);
+});

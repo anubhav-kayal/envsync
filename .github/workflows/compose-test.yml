@@ -1,0 +1,36 @@
+name: Compose smoke test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Create synthetic test credentials
+        run: |
+          node --input-type=module <<'JS'
+          import {writeFileSync} from 'node:fs';
+          const projects = ['billing', 'other'].map((id, index) => ({
+            id, reader: String(index * 2).repeat(32), writer: String(index * 2 + 1).repeat(32),
+          }));
+          writeFileSync('deploy/projects.local.json', JSON.stringify(projects));
+          JS
+      - name: Start and test the disposable stack
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+          DATABASE_URL: postgresql://envsync:local-ci-only@db/envsync
+        run: |
+          docker compose -f deploy/compose.yaml up --build -d --wait
+          node scripts/smoke.mjs http://127.0.0.1:8080 deploy/projects.local.json

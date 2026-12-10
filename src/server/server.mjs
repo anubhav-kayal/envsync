@@ -49,9 +49,10 @@ export function application({store, projects, oidc, assets = new Map()}) {
         return;
       }
       const match = /^\/v1\/projects\/([\w.-]+)\/scans(?:\/([a-f0-9-]+)(\/graph)?)?$/.exec(url.pathname);
-      if (!match) return problem(response, 404, 'Resource not found');
-      const [, project, id, graphPath] = match;
-      const write = request.method === 'POST' && !id;
+      const audit = /^\/v1\/projects\/([\w.-]+)\/audit-events$/.exec(url.pathname);
+      if (!match && !audit) return problem(response, 404, 'Resource not found');
+      const [, project, id, graphPath] = match ?? audit;
+      const write = request.method === 'POST' && !id && !audit;
       if (!write && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
       const credentials = auth.get(project);
       const token = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
@@ -73,6 +74,7 @@ export function application({store, projects, oidc, assets = new Map()}) {
         if (!saved) return problem(response, 409, 'Idempotency key already used');
         return reply(response, 201, saved);
       }
+      if (audit) return reply(response, 200, {items: await store.audit(project)});
       if (!id) return reply(response, 200, {items: await store.list(project)});
       if (!uuid.test(id)) return problem(response, 404, 'Scan not found');
       const report = await store.get(project, id);
