@@ -35,6 +35,10 @@ class Element {
 
   scrollIntoView() {}
 
+  requestSubmit() {
+    this.trigger('submit');
+  }
+
   trigger(name) {
     this.handlers.get(name)({preventDefault() {}});
   }
@@ -105,4 +109,24 @@ test('a connected project replaces the sample and the token is cleared from the 
   get('sample').trigger('click');
   assert.equal(get('checks').children.length, 4);
   assert.equal(get('history').hidden, true);
+});
+
+test('signed-in users can open a project without pasting a connection token', async () => {
+  const get = launch(async (path, options) => {
+    if (path === '/v1/auth/methods') return Response.json({oidc: true});
+    if (path === '/v1/me/projects') return Response.json({items: [{project: 'billing', role: 'viewer'}]});
+    assert.equal(options.headers.authorization, undefined);
+    if (path.endsWith('/audit-events')) return Response.json({items: []});
+    if (path.endsWith('/scans')) {
+      return Response.json({items: [{id: 'scan', revision: 'a'.repeat(40), receivedAt: '2026-12-10T00:00:00Z'}]});
+    }
+    return Response.json({checks: [], findings: []});
+  });
+  await flush();
+  assert.equal(get('assigned').hidden, false);
+  const first = get('memberships').children[0].children[0];
+  assert.equal(first.textContent, 'billing');
+  first.trigger('click');
+  await flush();
+  assert.equal(get('scope').textContent, 'Connected project / billing');
 });

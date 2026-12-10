@@ -157,9 +157,30 @@ byId('connect').addEventListener('submit', event => {
 picker.addEventListener('change', () => execute(showReport));
 byId('sample').addEventListener('click', showSample);
 showSample();
-fetch('/v1/auth/methods').then(response => response.json()).then(({oidc}) => {
-  if (oidc) {
-    byId('sso').hidden = false;
-    byId('token').required = false;
-  }
-}).catch(() => {});
+async function sessionProjects() {
+  const methods = await fetch('/v1/auth/methods');
+  if (!methods.ok || !(await methods.json()).oidc) return;
+  byId('sso').hidden = false;
+  byId('token').required = false;
+  const membership = await fetch('/v1/me/projects', {cache: 'no-store'});
+  if (!membership.ok) return;
+  const {items} = await membership.json();
+  if (!items.length) return;
+  const choices = items.map(({project, role}) => {
+    const item = document.createElement('li');
+    const button = element('button', project);
+    button.type = 'button';
+    button.className = 'secondary';
+    button.addEventListener('click', () => {
+      byId('project').value = project;
+      byId('token').value = '';
+      byId('connect').requestSubmit();
+    });
+    item.append(button, element('span', ' · ' + role));
+    return item;
+  });
+  byId('memberships').replaceChildren(...choices);
+  byId('assigned').hidden = false;
+}
+
+sessionProjects().catch(() => {});

@@ -27,16 +27,26 @@ function redirect(response, location, cookies) {
 }
 
 export function createOIDC(config, clientSecret, projects, request = fetch, verify = jwtVerify) {
-  const issuer = https(config.issuer);
+  https(config.issuer);
   const authorization = https(config.authorizationEndpoint);
   const tokenEndpoint = https(config.tokenEndpoint);
   const jwks = createRemoteJWKSet(https(config.jwksUri));
   const origin = https(config.origin);
   if (!config.clientId || !clientSecret || origin.href !== origin.origin + '/') throw new Error();
   const callback = new URL('/auth/callback', origin).href;
-  const members = new Map(Object.entries(config.members));
-  for (const entries of members.values()) {
-    if (!Array.isArray(entries) || entries.some(project => !projects.has(project))) throw new Error();
+  const members = new Map();
+  for (const [subject, entries] of Object.entries(config.members)) {
+    if (!subject || !Array.isArray(entries)) throw new Error('Invalid project memberships.');
+    const roles = new Map();
+    for (const entry of entries) {
+      const project = typeof entry === 'string' ? entry : entry?.project;
+      const role = typeof entry === 'string' ? 'viewer' : entry?.role;
+      if (!projects.has(project) || !['viewer', 'maintainer'].includes(role) || roles.has(project)) {
+        throw new Error('Invalid project membership.');
+      }
+      roles.set(project, role);
+    }
+    members.set(subject, roles);
   }
 
   const flows = new Map();
@@ -51,10 +61,25 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
     map.set(key, {...value, expires: now + duration * 1000});
   }
 
+  function memberships(request) {
+    const session = sessions.get(cookie(request, cookieName));
+    if (!session || session.expires <= Date.now()) return null;
+    return members.get(session.subject);
+  }
+
   return {
     canRead(req, project) {
-      const session = sessions.get(cookie(req, cookieName));
-      return Boolean(session && session.expires > Date.now() && members.get(session.subject)?.includes(project));
+      return Boolean(memberships(req)?.has(project));
+    },
+
+    canEditPolicy(req, project) {
+      return req.headers.origin === origin.origin && memberships(req)?.get(project) === 'maintainer';
+    },
+
+    projects(req) {
+      const roles = memberships(req);
+      if (!roles) return null;
+      return [...roles].map(([project, role]) => ({project, role}));
     },
 
     async route(req, res, url) {

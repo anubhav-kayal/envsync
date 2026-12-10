@@ -44,7 +44,7 @@ Provide an operator-owned JSON file via `ENVSYNC_OIDC_FILE` and supply the clien
 }
 ```
 
-Members are mapped by issuer subject. Sessions last one hour, are revoked at sign-out, and clear on process restart. Configure HTTPS at the proxy so the browser can use secure cookies. OIDC sessions grant report access only. A separate project writer identity is still required to publish.
+Members are mapped by issuer subject. Sessions last one hour, are revoked at sign-out, and clear on process restart. Configure HTTPS at the proxy so the browser can use secure cookies. OIDC sessions grant access according to explicit project memberships. A separate project writer identity is still required to publish.
 
 ## Verify a deployment
 
@@ -119,3 +119,18 @@ envsync diff --from staging.json --to production.json
 Downloading an observation does not refresh it. Doctor and Guard continue to use the original collection timestamp.
 
 See the [OpenAPI interface](openapi.yaml) for project report, inventory, audit, and policy endpoints.
+
+## OIDC project access
+
+Each identity-provider subject can have a list of project IDs or explicit role assignments. The string format continues to mean viewer.
+
+```json
+{
+  "members": {
+    "reviewer-subject": ["billing"],
+    "release-engineer-subject": [{"project": "billing", "role": "maintainer"}]
+  }
+}
+```
+
+The signed-in dashboard lists the projects the session can access. Project maintainers can update shared policy through the API from the configured origin. For browser sessions, updates require that origin and a valid version precondition. Project membership mappings are operator-managed and require reload or restart after configuration changes. Write an incident procedure for removing access and rotating operator credentials.

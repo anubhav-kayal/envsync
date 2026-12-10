@@ -11,7 +11,7 @@ test('OIDC requires a one-use browser flow and scopes the resulting read session
     tokenEndpoint: 'https://login.example.invalid/token',
     jwksUri: 'https://login.example.invalid/jwks',
     clientId: 'envsync',
-    members: {alice: ['billing']},
+    members: {alice: ['billing', {project: 'other', role: 'maintainer'}]},
   };
   const oidc = createOIDC(config, 'secret', new Map([['billing', {}], ['other', {}]]),
     async (_url, request) => {
@@ -40,7 +40,17 @@ test('OIDC requires a one-use browser flow and scopes the resulting read session
   const sessionCookie = session.headers['set-cookie'][1].split(';')[0];
   const request = {headers: {cookie: sessionCookie}};
   assert.equal(oidc.canRead(request, 'billing'), true);
-  assert.equal(oidc.canRead(request, 'other'), false);
+  assert.deepEqual(oidc.projects(request), [
+    {project: 'billing', role: 'viewer'}, {project: 'other', role: 'maintainer'},
+  ]);
+  assert.equal(oidc.canRead(request, 'other'), true);
+  assert.equal(oidc.canRead(request, 'unassigned'), false);
+  assert.equal(oidc.canEditPolicy(request, 'other'), false);
+  assert.equal(oidc.canEditPolicy({headers: {...request.headers, origin: 'https://unauthorized.invalid'}}, 'other'), false);
+  const sameOrigin = {headers: {...request.headers, origin: config.origin}};
+  assert.equal(oidc.canEditPolicy(sameOrigin, 'billing'), false);
+  assert.equal(oidc.canEditPolicy(sameOrigin, 'other'), true);
   await route('/auth/logout', {...request.headers, origin: config.origin}, 'POST');
   assert.equal(oidc.canRead(request, 'billing'), false);
+  assert.equal(oidc.projects(request), null);
 });

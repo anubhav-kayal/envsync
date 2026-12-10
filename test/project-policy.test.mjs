@@ -51,3 +51,46 @@ test('CLI policy transport requires a version for updates and refuses redirects'
   });
   assert.equal(result.version, 1);
 });
+
+test('browser policy changes use membership and origin rather than publisher permission', async () => {
+  const api = application({
+    projects: new Map(),
+    oidc: {
+      route: async () => false,
+      canRead: request => request.headers.cookie === 'session',
+      canEditPolicy: (request, project) => project === 'billing'
+        && request.headers.cookie === 'session' && request.headers.origin === 'https://envsync.example.invalid',
+    },
+    store: {
+      getPolicy: async () => null,
+      updatePolicy: async (_project, _version, policy) => ({version: 1, policy}),
+    },
+  });
+  const send = origin => new Promise(resolve => {
+    api.emit('request', Object.assign(Readable.from([Buffer.from('{"mode":"blocking"}')]), {
+      method: 'PATCH', url: '/v1/projects/billing/policy',
+      headers: {cookie: 'session', origin, 'content-type': 'application/merge-patch+json', 'if-match': '"0"'},
+    }), {
+      writeHead(status) { this.status = status; },
+      end() { resolve(this.status); },
+    });
+  });
+  assert.equal(await send('https://other.example.invalid'), 401);
+  assert.equal(await send('https://envsync.example.invalid'), 200);
+});
+
+test('membership endpoint omits anonymous project information', async () => {
+  const items = [{project: 'billing', role: 'viewer'}];
+  const api = application({store: {}, projects: new Map(), oidc: {
+    route: async () => false,
+    projects: req => req.headers.cookie === 'session' ? items : null,
+  }});
+  const send = cookie => new Promise(resolve => api.emit('request', {
+    method: 'GET', url: '/v1/me/projects', headers: {cookie},
+  }, {
+    writeHead(status) { this.status = status; },
+    end(body) { resolve({status: this.status, body: JSON.parse(body)}); },
+  }));
+  assert.equal((await send('')).status, 401);
+  assert.deepEqual((await send('session')).body, {items});
+});

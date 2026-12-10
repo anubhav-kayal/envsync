@@ -6,6 +6,28 @@ info:
 security:
   - bearerAuth: []
 paths:
+  /v1/me/projects:
+    get:
+      summary: List projects assigned to the current signed-in browser session
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: Authorized project memberships
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        project: {type: string}
+                        role: {enum: [viewer, maintainer]}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/projects/{project}/scans:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -162,6 +184,10 @@ paths:
           description: Missing If-Match precondition
 components:
   securitySchemes:
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: __Host-envsync
     bearerAuth:
       type: http
       scheme: bearer

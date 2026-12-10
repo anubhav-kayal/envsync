@@ -53,6 +53,11 @@ export function application({store, projects, oidc, assets = new Map()}) {
       if (request.method === 'GET' && url.pathname === '/v1/auth/methods') {
         return reply(response, 200, {oidc: Boolean(oidc)});
       }
+      if (request.method === 'GET' && url.pathname === '/v1/me/projects') {
+        const memberships = oidc?.projects(request);
+        if (!memberships) return problem(response, 401, 'Sign in to list your projects');
+        return reply(response, 200, {items: memberships});
+      }
       const asset = request.method === 'GET' && assets.get(url.pathname);
       if (asset) {
         response.writeHead(200, {
@@ -79,9 +84,9 @@ export function application({store, projects, oidc, assets = new Map()}) {
       const bearer = credentials?.[role] && tokenDigest && timingSafeEqual(tokenDigest, credentials[role]);
       const maintainerRead = policy && !editPolicy && credentials?.maintainer && tokenDigest
         && timingSafeEqual(tokenDigest, credentials.maintainer);
-      if (!bearer && !maintainerRead && (write || editPolicy || !oidc?.canRead(request, project))) {
-        return problem(response, 401, 'Authorization required');
-      }
+      const browserAccess = editPolicy ? oidc?.canEditPolicy(request, project)
+        : !write && oidc?.canRead(request, project);
+      if (!bearer && !maintainerRead && !browserAccess) return problem(response, 401, 'Authorization required');
       if (policy) return await servePolicy({request, response, project, store, reply, problem, parseBody});
       if (write) {
         const scanId = request.headers['idempotency-key'];
