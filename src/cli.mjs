@@ -5,7 +5,7 @@ import {compareContracts} from './contract-changes.mjs';
 import {awsInventory} from './aws-inventory.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
 import {randomUUID} from 'node:crypto';
-import {openBaoInventory, openBaoVersions, publishScan} from './provider.mjs';
+import {openBaoInventory, openBaoVersions, publishScan, rollbackKV} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {runtimeEnvironment, runChild} from './runtime.mjs';
 import {safeReport} from './server/report.mjs';
@@ -50,6 +50,8 @@ async function run(command, args) {
     diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
     history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
+    rollback: {'provider-config': {type: 'string'}, version: {type: 'string'},
+      'expect-current': {type: 'string'}, apply: {type: 'boolean'}},
     publish: {address: {type: 'string'}, project: {type: 'string'}, file: {type: 'string'}, id: {type: 'string'}},
     scan: scans,
     trace: {...scans, component: filters.component},
@@ -64,7 +66,7 @@ async function run(command, args) {
   const childArgs = separator < 0 ? [] : args.slice(separator + 1);
   if (command === 'run' && !childArgs.length) throw new Error('Expected a command after --.');
   const {values, positionals} = parseArgs({
-    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history'].includes(command),
+    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback'].includes(command),
   });
   const snapshots = new Map();
   for (const file of values.inventory ?? []) {
@@ -89,6 +91,22 @@ async function run(command, args) {
       }
     }
   };
+
+  if (command === 'rollback') {
+    if (positionals.length !== 1 || !/^[1-9]\d*$/.test(values.version ?? '')
+      || !/^[1-9]\d*$/.test(values['expect-current'] ?? '')) throw new Error('Invalid rollback arguments.');
+    const config = JSON.parse(input(values['provider-config']));
+    if (!['openbao', 'vault'].includes(config.provider ?? 'openbao')) throw new Error('KV v2 provider required.');
+    const apply = values.apply === true;
+    const token = apply ? process.env.ENVSYNC_OPERATION_TOKEN : process.env.ENVSYNC_PROVIDER_TOKEN;
+    const result = await rollbackKV(config, token, {
+      key: positionals[0], version: Number(values.version), expectedCurrent: Number(values['expect-current']), apply,
+    });
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else if (apply) console.log(result.key + ' restored as version ' + result.newVersion);
+    else console.log('Plan: restore ' + result.key + ' from version ' + result.sourceVersion + ' using check-and-set. Add --apply to write.');
+    return 0;
+  }
 
   if (command === 'history') {
     if (values['provider-config']) {

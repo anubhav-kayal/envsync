@@ -30,7 +30,7 @@ async function jsonBody(response) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function openBaoMetadata(config, token, key) {
+function kvUrl(config, token, key, endpoint = 'metadata') {
   const {address, mount, prefix, scope} = config;
   const validSegment = value => typeof value === 'string' && segmentPattern.test(value) && !['.', '..'].includes(value);
   if (!token || !validSegment(mount) || !validSegment(scope)
@@ -38,7 +38,7 @@ function openBaoMetadata(config, token, key) {
     || (key !== undefined && (typeof key !== 'string' || !keyPattern.test(key)))) {
     throw new Error('Invalid provider configuration.');
   }
-  return providerUrl(address, '/v1/' + mount + '/metadata/' + prefix + (key ? '/' + key : ''));
+  return providerUrl(address, '/v1/' + mount + '/' + endpoint + '/' + prefix + (key ? '/' + key : ''));
 }
 
 function metadataRequest(token) {
@@ -50,7 +50,7 @@ function metadataRequest(token) {
 }
 
 export async function openBaoInventory(config, token, request = fetch) {
-  const url = openBaoMetadata(config, token);
+  const url = kvUrl(config, token);
   const {scope} = config;
   url.searchParams.set('list', 'true');
   const observationStartedAt = new Date().toISOString();
@@ -77,7 +77,7 @@ function isoTimestamp(value) {
 
 export async function openBaoVersions(config, token, key, request = fetch) {
   if (!key) throw new Error('Select a key.');
-  const url = openBaoMetadata(config, token, key);
+  const url = kvUrl(config, token, key);
   const response = await request(url, metadataRequest(token));
   if (!response.ok) {
     await response.body?.cancel();
@@ -98,11 +98,59 @@ export async function openBaoVersions(config, token, key, request = fetch) {
     }
     return {
       version, createdAt,
-      state: metadata.destroyed ? 'destroyed' : deletedAt ? 'deleted' : 'available',
+      state: metadata.destroyed ? 'destroyed'
+        : deletedAt && Date.parse(deletedAt) <= Date.now() ? 'deleted'
+        : deletedAt ? 'scheduled' : 'available',
       ...(deletedAt ? {deletedAt} : {}),
     };
   }).sort((a, b) => b.version - a.version);
   return {key, scope: config.scope, currentVersion: data.current_version, versions};
+}
+
+function validVersion(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+export async function rollbackKV(config, token, {key, version, expectedCurrent, apply}, request = fetch) {
+  if (!validVersion(version) || !validVersion(expectedCurrent) || version >= expectedCurrent) {
+    throw new Error('Select a historical version and the expected current version.');
+  }
+  const history = await openBaoVersions(config, token, key, request);
+  const candidate = history.versions.find(item => item.version === version);
+  if (history.currentVersion !== expectedCurrent || !candidate || !['available', 'scheduled'].includes(candidate.state)) {
+    throw new Error('Rollback preconditions failed.');
+  }
+  const plan = {scope: config.scope, key, sourceVersion: version, expectedCurrent};
+  if (!apply) return {...plan, status: 'planned'};
+
+  const dataUrl = kvUrl(config, token, key, 'data');
+  const versionUrl = new URL(dataUrl);
+  versionUrl.searchParams.set('version', String(version));
+  const previous = await request(versionUrl, metadataRequest(token));
+  if (!previous.ok) {
+    await previous.body?.cancel();
+    throw new Error('Could not read the selected version.');
+  }
+  const {data: source} = await jsonBody(previous);
+  if (source?.metadata?.version !== version || source.metadata.destroyed !== false
+      || !source.data || typeof source.data !== 'object' || Array.isArray(source.data)) {
+    throw new Error('Source version is unavailable.');
+  }
+
+  const response = await request(dataUrl, {
+    ...metadataRequest(token), method: 'POST',
+    headers: {...metadataRequest(token).headers, 'content-type': 'application/json'},
+    body: JSON.stringify({options: {cas: expectedCurrent}, data: source.data}),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error('Write was rejected. Check provider history before retrying.');
+  }
+  const {data: written} = await jsonBody(response);
+  if (written?.version !== expectedCurrent + 1) {
+    throw new Error('Provider did not confirm the new version. Check history before retrying.');
+  }
+  return {...plan, status: 'applied', newVersion: written.version};
 }
 
 export async function publishScan({address, project, token, id, report}, request = fetch) {

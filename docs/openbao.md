@@ -61,3 +61,29 @@ node scripts/smoke-openbao.mjs collector.json DB_URL
 The smoke test takes `ENVSYNC_PROVIDER_TOKEN` for inventory and optional `ENVSYNC_HISTORY_TOKEN` for version metadata. It verifies the positive metadata capabilities and the negative permission boundary on value retrieval. Use the provider's trusted HTTPS certificate, or set `NODE_EXTRA_CA_CERTS` to its local CA certificate during a test.
 
 For HashiCorp Vault KV v2, set `"provider": "vault"` and configure the same metadata endpoints and scoped permissions. The adapter uses the shared KV v2 HTTP interface. Provider-specific namespace headers and enterprise policies require separate integration testing.
+
+## Restore a previous version
+
+Run a metadata-only plan with the exact expected current version:
+
+```sh
+envsync rollback DB_URL --provider-config collector.json --version 1 --expect-current 2
+```
+
+The plan uses the same metadata read capability as version history. Explicitly add `--apply` and supply `ENVSYNC_OPERATION_TOKEN` to restore version 1 as a new version. The token needs metadata read and data read and update for the selected key. Keep this token separate from the inventory and history credentials.
+
+EnvSync sends the historical payload directly to the provider as a check-and-set write. If another write changes the version first, the provider rejects the operation. EnvSync does not retry automatically. After a timeout or ambiguous response, inspect provider history before deciding whether to retry.
+
+Applying a rollback brings values into the local CLI process temporarily. Run it on a trusted operator workstation or protected runner and keep provider audit enabled. Restoring a stored version does not undo upstream credential revocation. Use the CLI workflow in a controlled preview until it has received independent security review.
+
+### Verify rollback in a disposable mount
+
+Create two versions of a synthetic key. Set the metadata and operation credentials, then pass the first and second version numbers as arguments.
+
+```sh
+node scripts/smoke-rollback.mjs collector.json DB_URL 1 2
+```
+
+This check writes one new version and then attempts a stale retry, which must fail. Use a disposable key. The smoke test confirms readback of version metadata and never prints payloads.
+
+A rollback affects the stored value only. Rotate or reissue the upstream credential using its owning integration when that is required.
