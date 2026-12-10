@@ -1,3 +1,4 @@
+import {EnvSyncError} from './errors.mjs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {keyPattern} from './scan.mjs';
@@ -12,10 +13,10 @@ const resourcePatterns = {
 function providerCommand(config) {
   if (config.provider === 'gcp-secret-manager') {
     if (typeof config.project !== 'string' || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(config.project)) {
-      throw new Error('Invalid Google Cloud project ID.');
+      throw new EnvSyncError('Invalid Google Cloud project ID.');
     }
     if (config.location !== undefined && (typeof config.location !== 'string'
-      || !/^[a-z][a-z0-9-]{1,39}$/.test(config.location))) throw new Error('Invalid Google Cloud location.');
+      || !/^[a-z][a-z0-9-]{1,39}$/.test(config.location))) throw new EnvSyncError('Invalid Google Cloud location.');
     return {
       executable: process.env.ENVSYNC_GCLOUD ?? 'gcloud',
       args: ['secrets', 'list', '--project=' + config.project, '--format=json(name)',
@@ -31,7 +32,7 @@ function providerCommand(config) {
     || !/^[a-z][a-z0-9-]{1,22}[a-z0-9]$/i.test(config.vault)
     || (config.subscription !== undefined && (typeof config.subscription !== 'string'
       || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(config.subscription)))) {
-    throw new Error('Invalid Azure Key Vault configuration.');
+    throw new EnvSyncError('Invalid Azure Key Vault configuration.');
   }
   return {
     executable: process.env.ENVSYNC_AZ ?? (process.platform === 'win32' ? 'az.exe' : 'az'),
@@ -54,15 +55,15 @@ export function cloudInventory(config, execute = execFileSync) {
   const pattern = resourcePatterns[provider];
   if (!Object.hasOwn(resourcePatterns, provider) || typeof scope !== 'string' || !scopePattern.test(scope)
     || !mapping || typeof mapping !== 'object' || Array.isArray(mapping)) {
-    throw new Error('Invalid cloud inventory configuration.');
+    throw new EnvSyncError('Invalid cloud inventory configuration.');
   }
   const entries = Object.entries(mapping);
   const names = new Map();
-  if (!entries.length || entries.length > maxResources) throw new Error('Invalid cloud key mapping.');
+  if (!entries.length || entries.length > maxResources) throw new EnvSyncError('Invalid cloud key mapping.');
   for (const [key, raw] of entries) {
-    if (!keyPattern.test(key) || typeof raw !== 'string' || !pattern.test(raw)) throw new Error('Invalid cloud key mapping.');
+    if (!keyPattern.test(key) || typeof raw !== 'string' || !pattern.test(raw)) throw new EnvSyncError('Invalid cloud key mapping.');
     const name = provider === 'azure-key-vault' ? raw.toLowerCase() : raw;
-    if (names.has(name)) throw new Error('Duplicate cloud key mapping.');
+    if (names.has(name)) throw new EnvSyncError('Duplicate cloud key mapping.');
     names.set(name, key);
   }
 
@@ -73,7 +74,7 @@ export function cloudInventory(config, execute = execFileSync) {
     windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
     env: {...process.env, AZURE_EXTENSION_USE_DYNAMIC_INSTALL: 'no'},
   }));
-  if (!Array.isArray(response)) throw new Error('Invalid cloud inventory response.');
+  if (!Array.isArray(response)) throw new EnvSyncError('Invalid cloud inventory response.');
   const keys = new Set();
   const coveredKeys = new Set(names.values());
   let complete = response.length <= maxResources;

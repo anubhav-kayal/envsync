@@ -1,3 +1,4 @@
+import {EnvSyncError} from './errors.mjs';
 import {spawn} from 'node:child_process';
 import {parseDotenv, validate} from './policy.mjs';
 
@@ -32,7 +33,7 @@ export function runtimeEnvironment(target, contents, parent = process.env) {
 
 export function runChild(argv, env, start = spawn) {
   const [file, ...args] = argv;
-  if (!file) throw new Error('Expected a command after --.');
+  if (!file) throw new EnvSyncError('Expected a command after --.');
   return new Promise((resolve, reject) => {
     const child = start(file, args, {env, stdio: 'inherit', shell: false});
     const signals = ['SIGINT', 'SIGTERM'];

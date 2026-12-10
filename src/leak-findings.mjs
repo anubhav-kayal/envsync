@@ -1,25 +1,26 @@
+import {EnvSyncError, parseJson} from './errors.mjs';
 const detectorPattern = /^[a-zA-Z0-9_.-]{1,96}$/;
 
 function position(finding) {
   const file = finding?.File;
   if (typeof file !== 'string' || file.length > 512 || /[\\\x00-\x1f]/.test(file)
       || file.split('/').some(part => !part || part === '.' || part === '..')) {
-    throw new Error('Invalid finding path.');
+    throw new EnvSyncError('Invalid finding path.');
   }
   const line = finding.StartLine;
   const column = finding.StartColumn ?? 1;
   if (![line, column].every(value => Number.isSafeInteger(value) && value >= 1)) {
-    throw new Error('Invalid finding location.');
+    throw new EnvSyncError('Invalid finding location.');
   }
   return {file, line, column};
 }
 
 export function importGitleaks(raw) {
-  const findings = JSON.parse(raw) ?? [];
-  if (!Array.isArray(findings) || findings.length > 5000) throw new Error('Invalid leak report.');
+  const findings = parseJson(raw, 'The Gitleaks report') ?? [];
+  if (!Array.isArray(findings) || findings.length > 5000) throw new EnvSyncError('Invalid leak report.');
   return findings.map(finding => {
     if (typeof finding?.RuleID !== 'string' || !detectorPattern.test(finding.RuleID)) {
-      throw new Error('Invalid detector rule.');
+      throw new EnvSyncError('Invalid detector rule.');
     }
     const evidence = position(finding);
     return {tool: 'gitleaks', detector: finding.RuleID, evidence};

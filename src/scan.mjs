@@ -1,3 +1,4 @@
+import {EnvSyncError} from './errors.mjs';
 import ts from 'typescript';
 import {readGitBlobs} from './git-blobs.mjs';
 import {scanPrisma} from './parsers/prisma.mjs';
@@ -22,10 +23,26 @@ function git(args, maxBuffer = MAX_FILE * 4) {
   }).toString('utf8');
 }
 
+function unavailable(file) {
+  return new EnvSyncError('Repository file ' + JSON.stringify(file) + ' is missing, oversized, or not a regular file.');
+}
+
 export function checkout(ref) {
-  const root = realpathSync(git(['rev-parse', '--show-toplevel']).trim());
-  if (root !== realpathSync('.')) throw new Error('Run from the Git repository root.');
-  const revision = ref ? git(['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']).trim() : null;
+  let root;
+  try {
+    root = realpathSync(git(['rev-parse', '--show-toplevel']).trim());
+  } catch {
+    throw new EnvSyncError('Run from the Git repository root.');
+  }
+  if (root !== realpathSync('.')) throw new EnvSyncError('Run from the Git repository root.');
+  let revision = null;
+  if (ref) {
+    try {
+      revision = git(['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']).trim();
+    } catch {
+      throw new EnvSyncError('Unknown Git revision ' + JSON.stringify(ref) + '. Fetch the commit and check the ref.');
+    }
+  }
   const files = new Set();
   const blobs = new Map();
   const cache = new Map();
@@ -43,16 +60,21 @@ export function checkout(ref) {
 
   function read(file) {
     if (typeof file !== 'string' || file.includes('\\') || file.split('/').some(part => !part || part === '..' || part === '.')) {
-      throw new Error('Invalid repository path.');
+      throw new EnvSyncError('Invalid repository path.');
     }
     if (revision) {
       const blob = blobs.get(file);
-      if (!blob || blob.size > MAX_FILE) throw new Error('Unavailable or oversized file.');
+      if (!blob || blob.size > MAX_FILE) throw unavailable(file);
       return cache.get(blob.id) ?? git(['cat-file', 'blob', blob.id], MAX_FILE + 1);
     }
-    const info = lstatSync(file);
+    let info;
+    try {
+      info = lstatSync(file);
+    } catch {
+      throw unavailable(file);
+    }
     if (!info.isFile() || info.size > MAX_FILE || realpathSync(file) !== path.join(root, file)) {
-      throw new Error('Unavailable or oversized file.');
+      throw unavailable(file);
     }
     return readFileSync(file, 'utf8');
   }

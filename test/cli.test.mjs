@@ -224,3 +224,21 @@ test('access commands work outside application repositories without printing cre
   assert.equal(revoke.status, 0, revoke.stderr);
   assert.equal(JSON.parse(revoke.stdout).status, 'revoked');
 });
+
+test('CLI explains expected failures without quoting file contents', t => {
+  const root = mkdtempSync(join(tmpdir(), 'envsync-errors-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  execFileSync('git', ['init', '-q'], {cwd: root});
+  writeFileSync(join(root, 'bad.json'), '{synthetic-canary');
+  const invoke = (...args) => {
+    const result = spawnSync(process.execPath, [cli, ...args], {cwd: root, encoding: 'utf8'});
+    assert.equal(result.status, 2);
+    return result.stderr;
+  };
+  assert.match(invoke('doctor', '--inventory', 'absent.json'), /Cannot read input file "absent.json"/);
+  const malformed = invoke('doctor', '--inventory', 'bad.json');
+  assert.match(malformed, /"bad.json" is not valid JSON/);
+  assert.equal(malformed.includes('synthetic-canary'), false);
+  assert.match(invoke('validate'), /envsync\.json/);
+  assert.match(invoke('scan', '--ref', 'no-such-ref'), /Unknown Git revision/);
+});

@@ -1,23 +1,24 @@
+import {EnvSyncError, parseJson} from './errors.mjs';
 import {contractChanges} from './contract-changes.mjs';
 import {readKubernetesWiring} from './kubernetes.mjs';
 import {readWiring, wiringEvidence} from './compose.mjs';
 import { keyPattern } from './scan.mjs';
 
 export function contract(tree) {
-  const {targets} = JSON.parse(tree.read('envsync.json'));
-  if (!Array.isArray(targets) || targets.length === 0 || targets.length > 100) throw new Error('Invalid targets.');
+  const {targets} = parseJson(tree.read('envsync.json'), 'envsync.json');
+  if (!Array.isArray(targets) || targets.length === 0 || targets.length > 100) throw new EnvSyncError('Invalid targets.');
   const seen = new Set();
   return targets.map(target => {
     const {component, environment, root, scope, schema, compose, service} = target;
     const id = component + '/' + environment;
     if (![component, environment, scope].every(value => typeof value === 'string' && /^[\w.-]+$/.test(value))
       || typeof root !== 'string' || (root !== '.' && root.split('/').some(part => !/^[\w.-]+$/.test(part) || part === '..' || part === '.'))
-      || seen.has(id)) throw new Error('Invalid target mapping.');
+      || seen.has(id)) throw new EnvSyncError('Invalid target mapping.');
     seen.add(id);
-    const definition = JSON.parse(tree.read(schema));
-    if (definition.type !== 'object' || !definition.properties || Array.isArray(definition.properties)) throw new Error('Invalid contract schema.');
+    const definition = parseJson(tree.read(schema), 'The contract schema ' + JSON.stringify(schema));
+    if (definition.type !== 'object' || !definition.properties || Array.isArray(definition.properties)) throw new EnvSyncError('Invalid contract schema.');
     const required = definition.required ?? [];
-    if (!Array.isArray(required) || required.some(key => !Object.hasOwn(definition.properties, key))) throw new Error('Invalid required keys.');
+    if (!Array.isArray(required) || required.some(key => !Object.hasOwn(definition.properties, key))) throw new EnvSyncError('Invalid required keys.');
     const keys = Object.keys(definition.properties);
     for (const key of keys) {
       const rule = definition.properties[key];
@@ -26,20 +27,20 @@ export function contract(tree) {
         || (rule.format !== undefined && (rule.format !== 'uri' || rule.type !== 'string'))
         || (rule.minLength !== undefined && (rule.type !== 'string' || !Number.isSafeInteger(rule.minLength) || rule.minLength < 0))
         || ['minimum', 'maximum'].some(keyword => rule[keyword] !== undefined && (rule.type !== 'integer' || !Number.isSafeInteger(rule[keyword])))) {
-        throw new Error('Unsupported contract property.');
+        throw new EnvSyncError('Unsupported contract property ' + JSON.stringify(key) + ' in ' + JSON.stringify(schema) + '.');
       }
     }
     if (Object.keys(definition).some(key => !['$schema', 'type', 'properties', 'required', 'title', 'description'].includes(key))) {
-      throw new Error('Unsupported contract keyword.');
+      throw new EnvSyncError('Unsupported contract keyword.');
     }
     if ((compose === undefined) !== (service === undefined)
       || (service !== undefined && (typeof service !== 'string' || !/^[\w.-]+$/.test(service)))) {
-      throw new Error('Compose requires a file and a service.');
+      throw new EnvSyncError('Compose requires a file and a service.');
     }
     if (target.kubernetes !== undefined && (!target.kubernetes || Array.isArray(target.kubernetes)
       || typeof target.kubernetes !== 'object' || compose !== undefined
       || Object.keys(target.kubernetes).some(key => !['file', 'workload', 'container'].includes(key)))) {
-      throw new Error('Invalid Kubernetes target.');
+      throw new EnvSyncError('Invalid Kubernetes target.');
     }
     const wiring = target.kubernetes ? readKubernetesWiring(tree, target.kubernetes)
       : compose !== undefined ? readWiring(tree, compose, service) : new Map();
@@ -51,11 +52,11 @@ export function inventory(input) {
   if (!input || typeof input.scope !== 'string' || typeof input.complete !== 'boolean'
     || typeof input.observedAt !== 'string' || !Number.isFinite(Date.parse(input.observedAt))
     || !Array.isArray(input.keys) || !input.keys.every(key => typeof key === 'string' && keyPattern.test(key))) {
-    throw new Error('Invalid inventory.');
+    throw new EnvSyncError('Invalid inventory.');
   }
   if (input.coveredKeys !== undefined && (!Array.isArray(input.coveredKeys)
     || !input.coveredKeys.every(key => typeof key === 'string' && keyPattern.test(key)))) {
-    throw new Error('Invalid inventory coverage.');
+    throw new EnvSyncError('Invalid inventory coverage.');
   }
   return input;
 }
@@ -178,15 +179,15 @@ const defaultBlockingRules = [
 const configurableRules = new Set([...defaultBlockingRules, 'undeclared-reference', 'potential-public-sensitive-key', 'possible-secret-exposure']);
 
 export function readPolicy(text) {
-  const value = JSON.parse(text);
+  const value = parseJson(text, 'The guard policy');
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Object.keys(value).some(key => !['mode', 'blockingRules', 'requireFreshInventory'].includes(key))) {
-    throw new Error('Invalid guard policy.');
+    throw new EnvSyncError('Invalid guard policy.');
   }
   const {mode = 'advisory', blockingRules = defaultBlockingRules, requireFreshInventory = false} = value;
   if (!['advisory', 'blocking'].includes(mode) || typeof requireFreshInventory !== 'boolean'
     || !Array.isArray(blockingRules) || blockingRules.some(rule => !configurableRules.has(rule))) {
-    throw new Error('Invalid guard policy.');
+    throw new EnvSyncError('Invalid guard policy.');
   }
   return {
     mode,

@@ -1,7 +1,8 @@
+import {EnvSyncError} from './errors.mjs';
 import {keyPattern} from './scan.mjs';
 
 export function impact(report, key) {
-  if (!keyPattern.test(key ?? '')) throw new Error('Invalid key.');
+  if (!keyPattern.test(key ?? '')) throw new EnvSyncError('Invalid key.');
   const references = report.references.filter(ref => ref.key === key);
   const targets = report.checks.filter(check => check.key === key);
   return {
@@ -54,7 +55,7 @@ export function diagnose(log, checks) {
 
 export function correlate(events, deployment, windowMs = 30 * 60 * 1000) {
   const time = Date.parse(deployment.occurredAt);
-  if (!Number.isFinite(time) || !Number.isSafeInteger(windowMs) || windowMs <= 0) throw new Error('Invalid deployment time.');
+  if (!Number.isFinite(time) || !Number.isSafeInteger(windowMs) || windowMs <= 0) throw new EnvSyncError('Invalid deployment time.');
   return events.flatMap(event => {
     const eventTime = Date.parse(event.occurredAt);
     if (!Number.isFinite(eventTime) || !keyPattern.test(event.key ?? '')) return [];

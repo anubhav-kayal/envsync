@@ -1,3 +1,4 @@
+import {EnvSyncError} from './errors.mjs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {keyPattern} from './scan.mjs';
@@ -13,7 +14,7 @@ function awsTarget(config) {
     || typeof prefix !== 'string' || !prefixPattern.test(prefix) || prefix.length > 256
     || typeof scope !== 'string' || !scopePattern.test(scope)
     || (profile !== undefined && (typeof profile !== 'string' || !scopePattern.test(profile)))) {
-    throw new Error('Invalid AWS inventory configuration.');
+    throw new EnvSyncError('Invalid AWS inventory configuration.');
   }
 
   return {region, prefix, scope, profile};
@@ -48,7 +49,7 @@ export function awsInventory(config, execute = execFileSync) {
   if (!Array.isArray(output?.SecretList) || output.SecretList.length > MAX_ITEMS
     || output.SecretList.some(name => typeof name !== 'string')
     || (output.NextToken != null && (typeof output.NextToken !== 'string' || !output.NextToken))) {
-    throw new Error('Invalid AWS inventory response.');
+    throw new EnvSyncError('Invalid AWS inventory response.');
   }
   const keys = new Set();
   let complete = output.NextToken == null;
@@ -66,14 +67,14 @@ export function rotateAwsSecret(config, {key, apply, requestId}, execute = execF
   const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
   if (typeof key !== 'string' || !keyPattern.test(key) || key.length > 256
     || (apply && !uuid.test(requestId ?? ''))) {
-    throw new Error('Select a secret key and provide a UUID when applying rotation.');
+    throw new EnvSyncError('Select a secret key and provide a UUID when applying rotation.');
   }
   const name = target.prefix + key;
   const description = runSecretsManager(target, 'describe-secret', [
     '--secret-id', name, '--query', '{Name:Name,RotationEnabled:RotationEnabled,DeletedDate:DeletedDate}',
   ], execute);
   if (description?.Name !== name || description.RotationEnabled !== true || description.DeletedDate != null) {
-    throw new Error('Rotation must already be enabled for the selected secret.');
+    throw new EnvSyncError('Rotation must already be enabled for the selected secret.');
   }
   const plan = {scope: target.scope, key, region: target.region, status: 'planned'};
   if (!apply) return plan;
@@ -83,7 +84,7 @@ export function rotateAwsSecret(config, {key, apply, requestId}, execute = execF
     '--query', '{Name:Name,VersionId:VersionId}',
   ], execute);
   if (output?.Name !== name || output.VersionId !== requestId) {
-    throw new Error('Rotation could not be confirmed. Inspect provider events before retrying.');
+    throw new EnvSyncError('Rotation could not be confirmed. Inspect provider events before retrying.');
   }
   return {...plan, status: 'requested', requestId};
 }

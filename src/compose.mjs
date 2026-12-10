@@ -1,21 +1,22 @@
+import {EnvSyncError} from './errors.mjs';
 import { parseDocument } from 'yaml';
 import { keyPattern } from './scan.mjs';
 
 export function readWiring(tree, compose, service) {
   const document = parseDocument(tree.read(compose), {prettyErrors: false, merge: false});
-  if (document.errors.length || document.warnings.length) throw new Error('Invalid Compose document.');
+  if (document.errors.length || document.warnings.length) throw new EnvSyncError('Invalid Compose document.');
   const config = document.toJS({maxAliasCount: 0, mapAsMap: true});
   const services = config instanceof Map && config.get('services');
   const definition = services instanceof Map && services.get(service);
-  if (!(definition instanceof Map)) throw new Error('Compose service is unavailable.');
+  if (!(definition instanceof Map)) throw new EnvSyncError('Compose service is unavailable.');
   const environment = definition.get('environment');
   if (environment == null) return new Map();
 
-  if (!(environment instanceof Map) && !Array.isArray(environment)) throw new Error('Invalid Compose environment.');
+  if (!(environment instanceof Map) && !Array.isArray(environment)) throw new EnvSyncError('Invalid Compose environment.');
   const entries = environment instanceof Map
     ? environment
     : environment.map(entry => {
-      if (typeof entry !== 'string') throw new Error('Invalid Compose environment entry.');
+      if (typeof entry !== 'string') throw new EnvSyncError('Invalid Compose environment entry.');
       const separator = entry.indexOf('=');
       return separator === -1 ? [entry, null] : [entry.slice(0, separator), entry.slice(separator + 1)];
     });
@@ -23,7 +24,7 @@ export function readWiring(tree, compose, service) {
   const wiring = new Map();
   for (const [key, value] of entries) {
     if (typeof key !== 'string' || !keyPattern.test(key) || wiring.has(key)) {
-      throw new Error('Invalid or duplicate Compose environment key.');
+      throw new EnvSyncError('Invalid or duplicate Compose environment key.');
     }
     if (value === null) {
       wiring.set(key, {kind: 'inventory', key});
