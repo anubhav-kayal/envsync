@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {doctor, guard, inventory, parseDotenv, readiness, validate} from '../src/policy.mjs';
+import {doctor, guard, inventory, parseDotenv, readiness, readPolicy, validate} from '../src/policy.mjs';
 
 const target = {
   id: 'app/prod', root: '.', scope: 'prod', required: ['TOKEN'],
@@ -35,4 +35,12 @@ test('guard catches deleted requirements and ignores an unchanged finding', () =
   assert.deepEqual(guard([target], [head], report, doctor(facts, [head], new Map())), [
     {rule: 'required-key-removed', target: target.id, key: 'TOKEN'},
   ]);
+});
+
+test('Guard policy defaults to advisory and rejects unknown options and rules', () => {
+  assert.equal(readPolicy('{}').mode, 'advisory');
+  assert.throws(() => readPolicy('{"enabled":false}'));
+  assert.throws(() => readPolicy('{"blockingRules":["made-up-rule"]}'));
+  const policy = readPolicy('{"mode":"blocking","blockingRules":[],"requireFreshInventory":true}');
+  assert.deepEqual(policy.blockingRules, ['required-inventory-unknown']);
 });

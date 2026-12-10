@@ -1,0 +1,5 @@
+services:
+  billing:
+    image: billing-example
+    environment:
+      DB_URL: ${BILLING_DATABASE}

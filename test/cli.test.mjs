@@ -27,9 +27,13 @@ test('Guard checks immutable base and head commits against inventory', t => {
     targets: [{component: 'service', environment: 'production', root: '.', scope: 'prod', schema: 'schema.json'}],
   }));
   put('schema.json', JSON.stringify({type: 'object', properties: {}}));
+  put('envsync.policy.json', JSON.stringify({
+    mode: 'blocking', requireFreshInventory: true,
+  }));
   const base = commit('base');
   put('schema.json', JSON.stringify({type: 'object', properties: {TOKEN: {type: 'string'}}, required: ['TOKEN']}));
   put('index.js', 'const token = process.env.TOKEN;');
+  put('envsync.policy.json', JSON.stringify({mode: 'advisory'}));
   const head = commit('head');
   put('index.js', 'const token = process.env.UNRELATED;');
   put('inventory.json', JSON.stringify({scope: 'prod', complete: true, keys: [], observedAt: new Date().toISOString()}));
@@ -43,6 +47,14 @@ test('Guard checks immutable base and head commits against inventory', t => {
   assert.equal(report.findings[0].evidence[0].file, 'index.js');
   assert.equal(report.findings[0].evidence[0].key, 'TOKEN');
   assert.equal(result.stdout.includes('UNRELATED'), false);
+
+  const protectedPolicy = spawnSync(process.execPath, [
+    cli, 'guard', '--base', base, '--head', head, '--policy', 'envsync.policy.json', '--json',
+  ], {cwd: root, encoding: 'utf8'});
+  assert.equal(protectedPolicy.status, 1);
+  const protectedReport = JSON.parse(protectedPolicy.stdout);
+  assert.equal(protectedReport.checks[0].status, 'unknown');
+  assert.deepEqual(protectedReport.findings.map(finding => finding.rule), ['required-inventory-unknown']);
 });
 
 test('malformed input returns a safe CLI error', () => {

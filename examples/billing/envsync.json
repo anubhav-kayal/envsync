@@ -1,0 +1,13 @@
+{
+  "targets": [
+    {
+      "component": "billing",
+      "environment": "production",
+      "root": ".",
+      "schema": "env.schema.json",
+      "scope": "production",
+      "compose": "compose.yaml",
+      "service": "billing"
+    }
+  ]
+}

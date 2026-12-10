@@ -146,3 +146,26 @@ export function validate(target, {values, findings}) {
   }
   return findings;
 }
+
+const defaultBlockingRules = [
+  'missing-required', 'protected-mapping-change', 'required-key-removed', 'protected-binding-changed',
+];
+const configurableRules = new Set([...defaultBlockingRules, 'undeclared-reference', 'potential-public-sensitive-key']);
+
+export function readPolicy(text) {
+  const value = JSON.parse(text);
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || Object.keys(value).some(key => !['mode', 'blockingRules', 'requireFreshInventory'].includes(key))) {
+    throw new Error('Invalid guard policy.');
+  }
+  const {mode = 'advisory', blockingRules = defaultBlockingRules, requireFreshInventory = false} = value;
+  if (!['advisory', 'blocking'].includes(mode) || typeof requireFreshInventory !== 'boolean'
+    || !Array.isArray(blockingRules) || blockingRules.some(rule => !configurableRules.has(rule))) {
+    throw new Error('Invalid guard policy.');
+  }
+  return {
+    mode,
+    requireFreshInventory,
+    blockingRules: requireFreshInventory ? [...blockingRules, 'required-inventory-unknown'] : blockingRules,
+  };
+}

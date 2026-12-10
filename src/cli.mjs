@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { checkout, scan } from './scan.mjs';
-import { contract, doctor, guard, inventory, parseDotenv, validate } from './policy.mjs';
+import { contract, doctor, guard, inventory, parseDotenv, readPolicy, validate } from './policy.mjs';
 
 function input(file) {
   if (!file || !statSync(file).isFile() || statSync(file).size > 1024 * 1024) {
@@ -27,7 +27,7 @@ function run(command, args) {
     doctor: {...scans, ...filters, ...inventories},
     validate: {...filters, 'env-file': {type: 'string'}},
     diff: {from: {type: 'string'}, to: {type: 'string'}},
-    guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, ...inventories},
+    guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, ...inventories},
   };
   if (!Object.hasOwn(options, command)) throw new Error('Unknown command.');
   const {values, positionals} = parseArgs({
@@ -74,6 +74,7 @@ function run(command, args) {
     if (!values.base || !values.head) throw new Error('Guard requires base and head commits.');
     const baseTree = checkout(values.base);
     const headTree = checkout(values.head);
+    const policy = values.policy ? readPolicy(baseTree.read(values.policy)) : readPolicy('{}');
     const baseTargets = contract(baseTree);
     const headTargets = contract(headTree);
     const baseScopes = new Set(baseTargets.map(target => target.scope));
@@ -81,9 +82,14 @@ function run(command, args) {
     const before = doctor(scan(baseTree), baseTargets, trusted);
     const after = doctor(scan(headTree), headTargets, trusted);
     const findings = guard(baseTargets, headTargets, before, after);
+    if (policy.requireFreshInventory) {
+      for (const check of after.checks.filter(check => check.status === 'unknown')) {
+        findings.push({rule: 'required-inventory-unknown', target: check.target, key: check.key, evidence: check.evidence});
+      }
+    }
+    const blocking = new Set(policy.blockingRules);
     report({findings, checks: after.checks, skipped: after.skipped});
-    const advisory = new Set(['undeclared-reference', 'potential-public-sensitive-key']);
-    return values.block && findings.some(finding => !advisory.has(finding.rule)) ? 1 : 0;
+    return (values.block || policy.mode === 'blocking') && findings.some(finding => blocking.has(finding.rule)) ? 1 : 0;
   }
 
   const tree = checkout(values.ref);
