@@ -1,11 +1,11 @@
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 
-export function parseSources(files, {binary, args, language, timeout, env}) {
+export function parseSources(files, {binary, args, language, timeout, env, serialize = JSON.stringify}) {
   if (!files.size) return {references: [], skipped: []};
   const entries = [...files];
   const result = spawnSync(binary, args, {
-    input: JSON.stringify(entries.map(([, source]) => source)),
+    input: serialize(entries.map(([, source]) => source)),
     cwd: tmpdir(), timeout, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8',
     windowsHide: true, env,
   });

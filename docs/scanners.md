@@ -7,6 +7,7 @@
 | JavaScript and TypeScript | Literal `process.env` and `import.meta.env` reads, including supported destructuring |
 | Python | `os.getenv`, `os.environ.get`, and `os.environ[...]`, including explicit top-level import aliases |
 | Go | Literal and dynamic calls to imported `os.Getenv` and `os.LookupEnv` |
+| Java and Spring | Explicit `System.getenv` calls and simple Spring `@Value` environment placeholders |
 | Docker Compose | Explicit service environment bindings when the target declares a Compose file and service |
 | Kubernetes | Explicit Deployment container references to Secrets and ConfigMaps |
 
@@ -17,3 +18,9 @@ Python results are inferred from syntax. The parser does not import application 
 Review skipped files and unresolved references alongside findings. A source reference establishes where a key is read. Application execution and deployment readiness need additional evidence.
 
 The Go scanner uses the installed Go toolchain to compile EnvSync's own standard-library parser. The input repository is sent as text and is never built. Use `ENVSYNC_GO_PARSER` to point at a prebuilt parser when toolchain startup is undesirable. The first run can take longer while Go builds its standard-library cache. Go source columns are measured in UTF-8 bytes. Cross-package bindings and runtime assignments are beyond the current scanner.
+
+Java scanning uses a local JDK 17 or later. Set `ENVSYNC_JAVA` to select a trusted executable. The scanner parses syntax without resolving application dependencies or invoking annotation processors. Results are inferred, including the Spring placeholder namespace where property precedence may differ at runtime.
+
+To test a new Java pattern, add a fixture with the expected key and a nearby unsupported expression.
+
+Java scanning reads only repository text passed through the scanner protocol.

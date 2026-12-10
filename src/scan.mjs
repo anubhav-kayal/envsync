@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import {scanJava} from './parsers/java.mjs';
 import {scanGo} from './parsers/go.mjs';
 import {scanPython} from './parsers/python.mjs';
 import { execFileSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import path from 'node:path';
 const MAX_FILE = 1024 * 1024;
 const MAX_SCAN = 32 * MAX_FILE;
 export const keyPattern = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const sourcePattern = /\.(?:[cm]?[jt]sx?|py|go)$/;
+const sourcePattern = /\.(?:[cm]?[jt]sx?|py|go|java)$/;
 const ignored = /(^|\/)(node_modules|vendor|dist|build|coverage|\.next|\.git)(\/|$)/;
 
 function git(args, maxBuffer = MAX_FILE * 4) {
@@ -75,16 +76,18 @@ export function scan(tree) {
   const parsed = new Map();
   const python = new Map();
   const go = new Map();
+  const java = new Map();
   let bytes = 0;
   for (const file of tree.files) {
     if (!sourcePattern.test(file) || ignored.test(file)) continue;
     try {
-      if (parsed.size + python.size + go.size >= 10000 || bytes >= MAX_SCAN) throw new Error();
+      if (parsed.size + python.size + go.size + java.size >= 10000 || bytes >= MAX_SCAN) throw new Error();
       const content = tree.read(file);
       bytes += Buffer.byteLength(content);
       if (bytes > MAX_SCAN || content.includes('\0')) throw new Error();
       if (file.endsWith('.py')) python.set(file, content);
       else if (file.endsWith('.go')) go.set(file, content);
+      else if (file.endsWith('.java')) java.set(file, content);
       else parsed.set(file, ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true));
     } catch {
       skipped.push({file, reason: 'unavailable-or-input-limit'});
@@ -139,7 +142,7 @@ export function scan(tree) {
       ts.forEachChild(node, child => { stack.push(child); });
     }
   }
-  for (const facts of [scanPython(python), scanGo(go)]) {
+  for (const facts of [scanPython(python), scanGo(go), scanJava(java)]) {
     for (const ref of facts.references) references.push(ref);
     for (const skip of facts.skipped) skipped.push(skip);
   }

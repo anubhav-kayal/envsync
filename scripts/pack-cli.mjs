@@ -12,7 +12,7 @@ const listing = execFileSync(process.execPath, [cli, 'pack', '--ignore-scripts',
   encoding: 'utf8',
 });
 const [{filename, files}] = JSON.parse(listing);
-for (const expected of ['src/cli.mjs', 'src/parsers/python.py', 'src/parsers/go.go']) {
+for (const expected of ['src/cli.mjs', 'src/parsers/python.py', 'src/parsers/go.go', 'src/parsers/JavaEnv.java']) {
   if (!files.some(item => item.path === expected)) throw new Error('CLI package is missing ' + expected);
 }
 const hash = createHash('sha256').update(readFileSync(resolve(output, filename))).digest('hex');
