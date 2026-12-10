@@ -40,6 +40,15 @@ export function application({store, projects, oidc, assets = new Map()}) {
   return createServer({requestTimeout: 10000, headersTimeout: 5000}, async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
+      if (request.method === 'GET' && url.pathname === '/healthz') return reply(response, 200, {status: 'ok'});
+      if (request.method === 'GET' && url.pathname === '/readyz') {
+        try {
+          await store.ready();
+          return reply(response, 200, {status: 'ready'});
+        } catch {
+          return problem(response, 503, 'Metadata storage is unavailable');
+        }
+      }
       if (oidc && await oidc.route(request, response, url)) return;
       if (request.method === 'GET' && url.pathname === '/v1/auth/methods') {
         return reply(response, 200, {oidc: Boolean(oidc)});

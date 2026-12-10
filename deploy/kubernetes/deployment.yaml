@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: envsync
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: envsync
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: envsync
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: envsync-image:local
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: HOST
+              value: 0.0.0.0
+            - name: ENVSYNC_REQUIRE_RLS
+              value: "true"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: envsync-runtime
+                  key: database-url
+            - name: ENVSYNC_PROJECTS_FILE
+              value: /config/projects.json
+          volumeMounts:
+            - mountPath: /config
+              name: project-credentials
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: project-credentials
+          secret:
+            secretName: envsync-projects

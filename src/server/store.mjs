@@ -102,6 +102,9 @@ export function postgresStore(pool) {
     }
   }
   return {
+    async ready() {
+      await pool.query('SELECT 1');
+    },
     async insert(project, id, report) {
       const {rows} = await scoped(project, `
         WITH saved AS (

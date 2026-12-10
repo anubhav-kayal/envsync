@@ -87,3 +87,20 @@ test('inventory snapshots keep only covered names and metadata', async () => {
   assert(!Object.hasOwn(report, 'value'));
   assert.throws(() => safeInventory({...report, keys: Array(5001).fill('PORT')}));
 });
+
+test('readiness reports database outage without leaking database errors', async () => {
+  const server = application({
+    projects: new Map(),
+    store: {ready: async () => { throw new Error('synthetic-private-host'); }},
+  });
+  const get = path => new Promise(resolve => server.emit('request', {
+    method: 'GET', url: path, headers: {},
+  }, {
+    writeHead(status) { this.status = status; },
+    end(body) { resolve({status: this.status, body}); },
+  }));
+  assert.equal((await get('/healthz')).status, 200);
+  const result = await get('/readyz');
+  assert.equal(result.status, 503);
+  assert(!result.body.includes('synthetic-private-host'));
+});
