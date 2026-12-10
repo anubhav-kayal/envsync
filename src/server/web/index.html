@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EnvSync · Configuration Review</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="brand">EnvSync</p>
+      <h1>Configuration review</h1>
+    </header>
+    <form id="connect">
+      <label>Project <input id="project" required autocomplete="off"></label>
+      <label>Read token <input id="token" type="password" required autocomplete="off"></label>
+      <button>Load reports</button>
+    </form>
+    <p id="status" role="status"></p>
+    <section id="reports" hidden>
+      <label>Scan <select id="scan"></select></label>
+      <h2>Required configuration</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Variable</th><th scope="col">Target</th><th scope="col">Readiness</th></tr></thead>
+          <tbody id="checks"></tbody>
+        </table>
+      </div>
+      <h2>Findings</h2>
+      <ul id="findings"></ul>
+      <section id="trace" hidden>
+        <h2 id="trace-title"></h2>
+        <h3>Targets</h3>
+        <ul id="targets"></ul>
+        <h3>Source files</h3>
+        <ul id="files"></ul>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

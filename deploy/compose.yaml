@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: envsync
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U envsync"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["migrate"]
+    environment: &application
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      ENVSYNC_PROJECTS_FILE: /config/projects.json
+    volumes: &credentials
+      - ./projects.local.json:/config/projects.json:ro
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment: *application
+    volumes: *credentials
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+volumes:
+  database:

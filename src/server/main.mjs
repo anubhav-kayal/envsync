@@ -27,7 +27,15 @@ async function start() {
     store.prune().catch(() => console.error('EnvSync retention job failed.'));
   }, 3600000);
   retention.unref();
-  const server = application({store, projects});
+  const files = [
+    ['/', 'index.html', 'text/html; charset=utf-8'],
+    ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
+    ['/styles.css', 'styles.css', 'text/css; charset=utf-8'],
+  ];
+  const assets = new Map(await Promise.all(files.map(async ([path, file, type]) => [
+    path, {type, body: await readFile(new URL('./web/' + file, import.meta.url))},
+  ])));
+  const server = application({store, projects, assets});
   server.on('error', () => {
     console.error('EnvSync could not start listening.');
     process.exit(1);
