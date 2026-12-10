@@ -117,3 +117,5 @@ envsync diff --from staging.json --to production.json
 ```
 
 Downloading an observation does not refresh it. Doctor and Guard continue to use the original collection timestamp.
+
+See the [OpenAPI interface](openapi.yaml) for project report, inventory, audit, and policy endpoints.

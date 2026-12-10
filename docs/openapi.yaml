@@ -1,0 +1,219 @@
+openapi: 3.1.0
+info:
+  title: EnvSync metadata API
+  version: 0.1.0
+  description: Project-scoped scan reports, inventory snapshots, publication audit, and shared policy.
+security:
+  - bearerAuth: []
+paths:
+  /v1/projects/{project}/scans:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: List recent scan reports with reader credentials
+      responses:
+        '200':
+          description: Latest 50 scans, newest first
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Publish a scan using project writer credentials
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Report'
+      responses:
+        '201':
+          $ref: '#/components/responses/Created'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/projects/{project}/scans/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      summary: Retrieve an immutable scan report
+      responses:
+        '200':
+          description: Stored report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/projects/{project}/scans/{id}/graph:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      summary: Retrieve observed targets and files for a key
+      parameters:
+        - in: query
+          name: key
+          schema: {type: string}
+      responses:
+        '200':
+          description: Key, files, and targets
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/projects/{project}/inventory-snapshots:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: List recent inventory observations
+      responses:
+        '200':
+          description: Latest 50 snapshots, newest first
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Publish a key inventory using project writer credentials
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Inventory'
+      responses:
+        '201':
+          $ref: '#/components/responses/Created'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/projects/{project}/inventory-snapshots/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      summary: Read an inventory observation
+      responses:
+        '200':
+          description: Stored observation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inventory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/projects/{project}/audit-events:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: List scan publication audit events
+      responses:
+        '200':
+          description: Latest 50 publication events
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/projects/{project}/policy:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: Read the versioned shared policy draft
+      responses:
+        '200':
+          $ref: '#/components/responses/Policy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      summary: Update policy using distinct project maintainer credentials
+      parameters:
+        - in: header
+          name: If-Match
+          required: true
+          schema: {type: string, example: '"0"'}
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {type: object}
+      responses:
+        '200':
+          $ref: '#/components/responses/Policy'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '412':
+          description: Policy version changed
+        '415':
+          description: Expected JSON merge patch media type
+        '428':
+          description: Missing If-Match precondition
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    Project: {in: path, name: project, required: true, schema: {type: string}}
+    ResourceId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    IdempotencyKey: {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+  schemas:
+    Report:
+      type: object
+      required: [version, revision, findings, checks]
+      properties:
+        version: {const: 1}
+        revision: {type: string, pattern: '^[a-f0-9]{40}([a-f0-9]{24})?$'}
+        findings: {type: array, maxItems: 5000, items: {type: object}}
+        checks: {type: array, maxItems: 5000, items: {type: object}}
+    Inventory:
+      type: object
+      required: [scope, observedAt, complete, keys]
+      properties:
+        scope: {type: string}
+        observedAt: {type: string, format: date-time}
+        complete: {type: boolean}
+        keys: {type: array, maxItems: 5000, items: {type: string}}
+        coveredKeys: {type: array, maxItems: 5000, items: {type: string}}
+  responses:
+    Unauthorized:
+      description: Project authorization required
+    Invalid:
+      description: Invalid envelope or unsupported fields
+    NotFound:
+      description: Resource not found within the authorized project
+    Conflict:
+      description: Idempotency key reused with different metadata
+    Created:
+      description: Report creation or identical idempotent replay
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              id: {type: string, format: uuid}
+              receivedAt: {type: string, format: date-time}
+    Policy:
+      description: Policy version and explicit options
+      headers:
+        ETag:
+          schema: {type: string}
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              version: {type: integer, minimum: 0}
+              policy: {type: object}
