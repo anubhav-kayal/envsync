@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, publishScan} from './provider.mjs';
+import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import { checkout, scan } from './scan.mjs';
@@ -25,6 +26,10 @@ async function run(command, args) {
   const inventories = {inventory: {type: 'string', multiple: true}};
   const options = {
     init: {},
+    impact: {...scans, ...filters, ...inventories},
+    graph: {...scans, ...filters, ...inventories},
+    diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
+    history: {events: {type: 'string'}, deployment: {type: 'string'}},
     inventory: {config: {type: 'string'}},
     publish: {address: {type: 'string'}, project: {type: 'string'}, file: {type: 'string'}, id: {type: 'string'}},
     scan: scans,
@@ -36,7 +41,7 @@ async function run(command, args) {
   };
   if (!Object.hasOwn(options, command)) throw new Error('Unknown command.');
   const {values, positionals} = parseArgs({
-    args, options: {...common, ...options[command]}, allowPositionals: command === 'trace',
+    args, options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact'].includes(command),
   });
   const snapshots = new Map();
   for (const file of values.inventory ?? []) {
@@ -54,13 +59,20 @@ async function run(command, args) {
         console.log(section + ' (' + collection.length + ')');
         for (const item of collection) {
           const location = item.file && item.line ? item.file + ':' + item.line + ':' + item.column : item.file;
-          console.log('  ' + JSON.stringify([item.rule, item.key, item.target, item.status, item.confidence, location, item.reason]
+          console.log('  ' + JSON.stringify([item.rule, item.key, item.target, item.status, item.confidence, location, item.reason, item.remediation, item.occurredAt]
             .filter(Boolean).join('  ')));
           for (const ref of item.evidence ?? []) console.log('    ' + JSON.stringify(ref.file + ':' + ref.line + ':' + ref.column));
         }
       }
     }
   };
+
+  if (command === 'history') {
+    const events = JSON.parse(input(values.events));
+    const deployment = JSON.parse(input(values.deployment));
+    report({events: correlate(events, deployment)});
+    return 0;
+  }
 
   if (command === 'inventory') {
     const result = await openBaoInventory(JSON.parse(input(values.config)), process.env.ENVSYNC_PROVIDER_TOKEN);
@@ -145,13 +157,28 @@ async function run(command, args) {
     report({findings});
     return findings.length ? 1 : 0;
   }
-  report({revision: tree.revision, ...doctor(scan(tree), targets, snapshots)});
+  const facts = scan(tree);
+  const result = doctor(facts, targets, snapshots);
+  if (command === 'impact') {
+    if (positionals.length !== 1) throw new Error('Impact requires one key.');
+    const references = facts.references.filter(ref =>
+      targets.some(target => target.root === '.' || ref.file.startsWith(target.root + '/')));
+    report(impact({...facts, references, checks: result.checks}, positionals[0]));
+  } else if (command === 'graph') {
+    const references = facts.references.filter(ref =>
+      targets.some(target => target.root === '.' || ref.file.startsWith(target.root + '/')));
+    console.log(JSON.stringify({version: 1, ...dependencyGraph(references, result.checks)}, null, 2));
+  } else if (command === 'diagnose') {
+    report({findings: diagnose(input(values.log), result.checks), skipped: facts.skipped});
+  } else {
+    report({revision: tree.revision, ...result});
+  }
   return 0;
 }
 
 const [command, ...args] = process.argv.slice(2);
 if (!command || command === '--help') {
-  console.log('Usage: envsync <init|scan|trace|doctor|validate|diff|guard|inventory|publish> [options]');
+  console.log('Usage: envsync <init|scan|trace|doctor|validate|diff|guard|inventory|publish|impact|graph|diagnose|history> [options]');
 } else {
   try {
     process.exitCode = await run(command, args);
