@@ -38,3 +38,5 @@ For PR checks, fetch both commits and invoke a pinned EnvSync executable from a 
 This is an alpha for the local and CI workflow. The current scanner supports common literal `process.env` and `import.meta.env` patterns and basic destructuring. Dynamic accesses are reported as unresolved. Explicit [Compose deployment mappings](docs/compose.md) are supported. Provider connectors and dashboard functionality are future increments.
 
 Copy the [GitHub Actions Guard template](integrations/github/README.md) to run the check using a separately pinned EnvSync checkout and base-branch policy.
+
+The [self-hosting preview](docs/self-hosting.md) adds a PostgreSQL-backed report dashboard. The [OpenBao collector](docs/openbao.md) supplies key-presence observations without fetching values.

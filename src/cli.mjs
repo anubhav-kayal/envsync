@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {openBaoInventory, publishScan} from './provider.mjs';
+import {safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import { checkout, scan } from './scan.mjs';
 import { contract, doctor, guard, inventory, parseDotenv, readPolicy, validate } from './policy.mjs';
@@ -15,13 +18,15 @@ function readInventory(file) {
   return inventory(JSON.parse(input(file)));
 }
 
-function run(command, args) {
+async function run(command, args) {
   const common = {json: {type: 'boolean'}};
   const scans = {ref: {type: 'string'}};
   const filters = {component: {type: 'string'}, environment: {type: 'string'}};
   const inventories = {inventory: {type: 'string', multiple: true}};
   const options = {
     init: {},
+    inventory: {config: {type: 'string'}},
+    publish: {address: {type: 'string'}, project: {type: 'string'}, file: {type: 'string'}, id: {type: 'string'}},
     scan: scans,
     trace: {...scans, component: filters.component},
     doctor: {...scans, ...filters, ...inventories},
@@ -57,6 +62,21 @@ function run(command, args) {
     }
   };
 
+  if (command === 'inventory') {
+    const result = await openBaoInventory(JSON.parse(input(values.config)), process.env.ENVSYNC_PROVIDER_TOKEN);
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+
+  if (command === 'publish') {
+    const result = await publishScan({
+      address: values.address, project: values.project, token: process.env.ENVSYNC_PUBLISH_TOKEN,
+      id: values.id ?? randomUUID(), report: safeReport(JSON.parse(input(values.file))),
+    });
+    console.log(JSON.stringify(result));
+    return 0;
+  }
+
   if (command === 'diff') {
     const left = readInventory(values.from);
     const right = readInventory(values.to);
@@ -88,7 +108,7 @@ function run(command, args) {
       }
     }
     const blocking = new Set(policy.blockingRules);
-    report({findings, checks: after.checks, skipped: after.skipped});
+    report({revision: headTree.revision, findings, checks: after.checks, skipped: after.skipped});
     return (values.block || policy.mode === 'blocking') && findings.some(finding => blocking.has(finding.rule)) ? 1 : 0;
   }
 
@@ -125,16 +145,16 @@ function run(command, args) {
     report({findings});
     return findings.length ? 1 : 0;
   }
-  report(doctor(scan(tree), targets, snapshots));
+  report({revision: tree.revision, ...doctor(scan(tree), targets, snapshots)});
   return 0;
 }
 
 const [command, ...args] = process.argv.slice(2);
 if (!command || command === '--help') {
-  console.log('Usage: envsync <init|scan|trace|doctor|validate|diff|guard> [options]');
+  console.log('Usage: envsync <init|scan|trace|doctor|validate|diff|guard|inventory|publish> [options]');
 } else {
   try {
-    process.exitCode = run(command, args);
+    process.exitCode = await run(command, args);
   } catch {
     console.error('EnvSync could not complete the command. Check the arguments, Git root, and input formats.');
     process.exitCode = 2;
