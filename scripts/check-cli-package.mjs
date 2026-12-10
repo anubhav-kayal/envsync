@@ -4,8 +4,10 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import process from 'node:process';
+import {verifyPackage} from './verify-package.mjs';
 
 const archive = resolve(process.argv[2] ?? 'artifacts/envsync-0.1.0.tgz');
+await verifyPackage(archive);
 const cli = process.env.npm_execpath;
 if (!cli) throw new Error('Run this check with npm run check:cli.');
 const root = mkdtempSync(join(tmpdir(), 'envsync-package-'));

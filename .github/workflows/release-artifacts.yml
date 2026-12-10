@@ -1,0 +1,44 @@
+name: Build CLI release artifact
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Test source and installed CLI
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm run pack:cli
+          npm run check:cli
+      - name: Generate dependency inventory
+        run: |
+          npm sbom --sbom-format=spdx --omit=dev > artifacts/envsync.spdx.json
+          node scripts/verify-sbom.mjs
+      - name: Sign build provenance
+        uses: actions/attest@e59cbc1ad1ac2d59339667419eb8cdde6eb61e3d
+        with:
+          subject-path: artifacts/*
+      - name: Upload verified package and metadata
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: envsync-cli-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error
