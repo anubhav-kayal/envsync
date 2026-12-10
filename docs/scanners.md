@@ -28,3 +28,21 @@ Java scanning reads only repository text passed through the scanner protocol.
 GitHub Actions workflow YAML recognizes exact `secrets`, `vars`, and `env` lookups and marks dynamic indexes unresolved. Those references are available to Trace and Graph without becoming application contract assertions. Supported workflow locations are `.github/workflows/*.yml` and `.github/workflows/*.yaml`.
 
 Prisma schemas recognize direct `env("KEY")` assignments in datasource and generator blocks. The scanner reports these as inferred from syntax and leaves runtime version differences to Prisma.
+
+## Measure immutable revision scanning
+
+Run a reproducible synthetic benchmark against the CLI in this checkout:
+
+```sh
+node scripts/benchmark-scan.mjs 5000
+```
+
+The benchmark commits a temporary repository with unique TypeScript source files, scans the commit, and checks every expected reference. It reports total subprocess time, platform, architecture, and Node version. It excludes fixture creation and does not require a service or an installed provider CLI.
+
+The fixture is narrow. Use representative pilot repositories to measure parsing, skipped files, practical precision, and developer experience under real workloads. Compare runs on the same machine and Node version. File sizes, parsers and repository structure can materially change scan time.
+
+The Git collector batches reads for immutable Git revisions and keeps file-count and byte budgets. If batch transport fails, it retries through individual bounded reads. Working-tree behavior stays separate from immutable scanning.
+
+On the local arm64 macOS run with eight available CPUs and Node 26.7.0, the 5,000-file fixture scanned in 686 ms. Treat this as one synthetic measurement, not a latency guarantee for Python, Java, Go, or mixed repositories.
+
+For changes to the Git reader, compare the immutable output against a working-tree scan of the same fixture before relying on timing results.

@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import {readGitBlobs} from './git-blobs.mjs';
 import {scanPrisma} from './parsers/prisma.mjs';
 import {scanWorkflow} from './parsers/workflows.mjs';
 import {scanJava} from './parsers/java.mjs';
@@ -27,12 +28,13 @@ export function checkout(ref) {
   const revision = ref ? git(['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']).trim() : null;
   const files = new Set();
   const blobs = new Map();
+  const cache = new Map();
   if (revision) {
-    for (const entry of git(['ls-tree', '-rz', revision]).split('\0').filter(Boolean)) {
+    for (const entry of git(['ls-tree', '-rlz', revision]).split('\0').filter(Boolean)) {
       const tab = entry.indexOf('\t');
-      const [mode, type, object] = entry.slice(0, tab).split(' ');
+      const [mode, type, object, size] = entry.slice(0, tab).trim().split(/\s+/);
       const file = entry.slice(tab + 1);
-      if (type === 'blob' && /^100(644|755)$/.test(mode)) blobs.set(file, object);
+      if (type === 'blob' && /^100(644|755)$/.test(mode)) blobs.set(file, {id: object, size: Number(size)});
       files.add(file);
     }
   } else {
@@ -45,8 +47,8 @@ export function checkout(ref) {
     }
     if (revision) {
       const blob = blobs.get(file);
-      if (!blob || Number(git(['cat-file', '-s', blob])) > MAX_FILE) throw new Error('Unavailable or oversized file.');
-      return git(['cat-file', 'blob', blob], MAX_FILE + 1);
+      if (!blob || blob.size > MAX_FILE) throw new Error('Unavailable or oversized file.');
+      return cache.get(blob.id) ?? git(['cat-file', 'blob', blob.id], MAX_FILE + 1);
     }
     const info = lstatSync(file);
     if (!info.isFile() || info.size > MAX_FILE || realpathSync(file) !== path.join(root, file)) {
@@ -54,7 +56,21 @@ export function checkout(ref) {
     }
     return readFileSync(file, 'utf8');
   }
-  return {files: [...files].sort(), read, revision};
+  function prefetch(names) {
+    if (!revision) return;
+    const batch = [];
+    let size = 0;
+    for (const file of names.slice(0, 10000)) {
+      const blob = blobs.get(file);
+      if (!blob || blob.size > MAX_FILE || cache.has(blob.id)) continue;
+      size += blob.size;
+      if (size > MAX_SCAN) break;
+      batch.push(blob);
+    }
+    for (const [id, contents] of readGitBlobs(batch)) cache.set(id, contents);
+  }
+
+  return {files: [...files].sort(), read, revision, prefetch};
 }
 
 function access(node) {
@@ -82,9 +98,14 @@ export function scan(tree) {
   const java = new Map();
   let collected = 0;
   let bytes = 0;
-  for (const file of tree.files) {
+  const candidates = tree.files.filter(file => (sourcePattern.test(file) || workflowPattern.test(file)) && !ignored.test(file));
+  try {
+    tree.prefetch?.(candidates);
+  } catch {
+    // Fall back to per-file reads when Git cannot service a batch.
+  }
+  for (const file of candidates) {
     const workflow = workflowPattern.test(file);
-    if ((!workflow && !sourcePattern.test(file)) || ignored.test(file)) continue;
     try {
       if (collected >= 10000 || bytes >= MAX_SCAN) throw new Error();
       collected++;
