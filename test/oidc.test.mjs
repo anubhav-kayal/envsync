@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createOIDC} from '../src/server/oidc.mjs';
+
+test('OIDC requires a one-use browser flow and scopes the resulting read session', async () => {
+  let nonce;
+  const config = {
+    origin: 'https://envsync.example.invalid',
+    issuer: 'https://login.example.invalid',
+    authorizationEndpoint: 'https://login.example.invalid/auth',
+    tokenEndpoint: 'https://login.example.invalid/token',
+    jwksUri: 'https://login.example.invalid/jwks',
+    clientId: 'envsync',
+    members: {alice: ['billing']},
+  };
+  const oidc = createOIDC(config, 'secret', new Map([['billing', {}], ['other', {}]]),
+    async (_url, request) => {
+      assert.equal(request.body.get('code'), 'authorization-code');
+      assert.match(request.body.get('code_verifier'), /^[\w-]{43}$/);
+      return Response.json({id_token: 'fixture'});
+    },
+    async () => ({payload: {sub: 'alice', nonce}}));
+  async function route(path, headers = {}, method = 'GET') {
+    const response = {writeHead(status, headers) { Object.assign(this, {status, headers}); }, end() {}};
+    await oidc.route({method, headers}, response, new URL(path, config.origin));
+    return response;
+  }
+
+  const start = await route('/auth/login');
+  const authorization = new URL(start.headers.location);
+  nonce = authorization.searchParams.get('nonce');
+  assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256');
+  const state = authorization.searchParams.get('state');
+  const cookie = start.headers['set-cookie'][0].split(';')[0];
+  const callback = '/auth/callback?code=authorization-code&state=' + state;
+  const session = await route(callback, {cookie});
+  assert.equal(session.status, 303);
+  assert.equal((await route(callback, {cookie})).status, 401);
+
+  const sessionCookie = session.headers['set-cookie'][1].split(';')[0];
+  const request = {headers: {cookie: sessionCookie}};
+  assert.equal(oidc.canRead(request, 'billing'), true);
+  assert.equal(oidc.canRead(request, 'other'), false);
+  await route('/auth/logout', {...request.headers, origin: config.origin}, 'POST');
+  assert.equal(oidc.canRead(request, 'billing'), false);
+});

@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
+import {createOIDC} from './oidc.mjs';
 import {application} from './server.mjs';
 import {readProjects} from './report.mjs';
 import {postgresStore, schema} from './store.mjs';
@@ -35,7 +36,12 @@ async function start() {
   const assets = new Map(await Promise.all(files.map(async ([path, file, type]) => [
     path, {type, body: await readFile(new URL('./web/' + file, import.meta.url))},
   ])));
-  const server = application({store, projects, assets});
+  const oidc = process.env.ENVSYNC_OIDC_FILE && createOIDC(
+    JSON.parse(await readFile(process.env.ENVSYNC_OIDC_FILE, 'utf8')),
+    process.env.ENVSYNC_OIDC_SECRET,
+    projects,
+  );
+  const server = application({store, projects, assets, oidc});
   server.on('error', () => {
     console.error('EnvSync could not start listening.');
     process.exit(1);

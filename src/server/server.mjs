@@ -30,19 +30,20 @@ async function parseBody(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function application({store, projects, assets = new Map()}) {
+export function application({store, projects, oidc, assets = new Map()}) {
   const auth = new Map([...projects].map(([id, roles]) => [id, {
     reader: digest(roles.reader), writer: digest(roles.writer),
   }]));
   return createServer({requestTimeout: 10000, headersTimeout: 5000}, async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
+      if (oidc && await oidc.route(request, response, url)) return;
       const asset = request.method === 'GET' && assets.get(url.pathname);
       if (asset) {
         response.writeHead(200, {
           'content-type': asset.type,
           'x-content-type-options': 'nosniff',
-          'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+          'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
         });
         response.end(asset.body);
         return;
@@ -55,7 +56,8 @@ export function application({store, projects, assets = new Map()}) {
       const credentials = auth.get(project);
       const token = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
       const role = write ? 'writer' : 'reader';
-      if (!credentials || !token || !timingSafeEqual(digest(token[1]), credentials[role])) {
+      const bearer = credentials && token && timingSafeEqual(digest(token[1]), credentials[role]);
+      if (!bearer && (write || !oidc?.canRead(request, project))) {
         return problem(response, 401, 'Authorization required');
       }
       if (write) {

@@ -7,7 +7,7 @@ let operation;
 async function get(path, signal) {
   const {project, token} = connection;
   const response = await fetch('/v1/projects/' + encodeURIComponent(project) + '/scans' + path, {
-    headers: {authorization: 'Bearer ' + token},
+    headers: token ? {authorization: 'Bearer ' + token} : {},
     cache: 'no-store',
     signal,
   });

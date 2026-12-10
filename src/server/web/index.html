@@ -13,9 +13,13 @@
       <p class="brand">EnvSync</p>
       <h1>Configuration review</h1>
     </header>
+    <form action="/auth/logout" method="post">
+      <a href="/auth/login">Sign in with SSO</a>
+      <button>Sign out</button>
+    </form>
     <form id="connect">
       <label>Project <input id="project" required autocomplete="off"></label>
-      <label>Read token <input id="token" type="password" required autocomplete="off"></label>
+      <label>Read token (when SSO is unavailable) <input id="token" type="password" autocomplete="off"></label>
       <button>Load reports</button>
     </form>
     <p id="status" role="status"></p>

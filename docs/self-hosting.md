@@ -9,7 +9,7 @@ The service stores scan results and serves a configuration dashboard. It accepts
 3. Run `docker compose -f deploy/compose.yaml up --build` and visit `http://127.0.0.1:8080`. The Compose setup binds to loopback. For remote use, configure a trusted HTTPS reverse proxy and keep the backend listener private.
 4. Enter the project ID and reader token. Reports appear after a writer publishes one.
 
-The preview uses project-specific shared tokens supplied by the operator. It does not implement human SSO, individual audit identity, or database row-level security. Operate it inside one trust domain. Use a separate database migration identity for hardened deployments and grant the runtime only the necessary table privileges.
+The preview supports project-specific bearer tokens and optional OIDC read sessions. Individual audit identity and database row-level security remain pending. Operate it inside one trust domain. Use a separate database migration identity for hardened deployments and grant the runtime only the necessary table privileges.
 
 ## Publish an observation
 
@@ -25,3 +25,23 @@ Set the writer token in `ENVSYNC_PUBLISH_TOKEN` using the trusted runner's crede
 The latest 50 reports per project are listed. The service deletes reports older than 30 days via an hourly task. To back up the metadata store, take an encrypted off-host PostgreSQL backup. Restore into a fresh database and validate project-scoped access before routing traffic to it. Keep credential configuration separately and rotate it when restoring from a suspected compromise.
 
 To view the metadata graph, select a report and click a variable. The view lists observed source and target connections from that report. An absent connection can reflect limited scanner coverage.
+
+## Optional OIDC access
+
+Register a confidential client in your identity provider and allow the exact redirect URI `https://your-envsync-host/auth/callback`. Configure authorization code flow with PKCE, RS256 or ES256 ID tokens, and client secret POST authentication.
+
+Provide an operator-owned JSON file via `ENVSYNC_OIDC_FILE` and supply the client secret through `ENVSYNC_OIDC_SECRET`. When using Compose, mount the file read-only and add these environment settings in an override.
+
+```json
+{
+  "origin": "https://envsync.example.org",
+  "issuer": "https://login.example.org",
+  "authorizationEndpoint": "https://login.example.org/authorize",
+  "tokenEndpoint": "https://login.example.org/token",
+  "jwksUri": "https://login.example.org/jwks",
+  "clientId": "envsync",
+  "members": {"provider-subject-id": ["billing"]}
+}
+```
+
+Members are mapped by issuer subject. Sessions last one hour, are revoked at sign-out, and clear on process restart. Configure HTTPS at the proxy so the browser can use secure cookies. OIDC sessions grant report access only. A separate project writer identity is still required to publish.
