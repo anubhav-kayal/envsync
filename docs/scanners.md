@@ -1,0 +1,16 @@
+# Scanner coverage
+
+`envsync scan` and `envsync trace KEY` run locally and report recognized references with their source locations.
+
+| Source | Supported patterns |
+| --- | --- |
+| JavaScript and TypeScript | Literal `process.env` and `import.meta.env` reads, including supported destructuring |
+| Python | `os.getenv`, `os.environ.get`, and `os.environ[...]`, including explicit top-level import aliases |
+| Docker Compose | Explicit service environment bindings when the target declares a Compose file and service |
+| Kubernetes | Explicit Deployment container references to Secrets and ConfigMaps |
+
+The Python parser uses the standard library AST. Install Python 3.10 or later to enable it. On Windows, EnvSync uses the `py` launcher. Set `ENVSYNC_PYTHON` to select a trusted interpreter explicitly. An unavailable interpreter appears as a coverage gap. JavaScript and TypeScript analysis need only Node.js and Git.
+
+Python results are inferred from syntax. The parser does not import application modules or execute repository code. It excludes environment assignments and names with ambiguous bindings and reports dynamic keys as unresolved. Python source columns are measured in UTF-8 bytes. JS and TS columns are measured in UTF-16 code units.
+
+Review skipped files and unresolved references alongside findings. A source reference establishes where a key is read. Application execution and deployment readiness need additional evidence.
