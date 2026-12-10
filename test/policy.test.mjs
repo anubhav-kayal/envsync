@@ -44,3 +44,28 @@ test('Guard policy defaults to advisory and rejects unknown options and rules', 
   const policy = readPolicy('{"mode":"blocking","blockingRules":[],"requireFreshInventory":true}');
   assert.deepEqual(policy.blockingRules, ['required-inventory-unknown']);
 });
+
+test('dotenv keeps quoted dollars and escapes literal and rejects interpolation', () => {
+  const {values, findings} = parseDotenv([
+    "SINGLE='pa$word'",
+    'QUOTE="say \\"hi\\""',
+    'ESCAPED="cost\\$HOME"',
+    'LINES="a\\nb"',
+    'COMMENT=plain # was $OLD',
+  ].join('\n'));
+  assert.deepEqual(findings, []);
+  assert.deepEqual(Object.fromEntries(values), {
+    SINGLE: 'pa$word', QUOTE: 'say "hi"', ESCAPED: 'cost$HOME', LINES: 'a\nb', COMMENT: 'plain',
+  });
+  for (const line of ['A=$HOME', 'A="${HOME}"', 'A="$(id)"', 'A="\\q"', 'A="open', "A='open"]) {
+    assert.equal(parseDotenv(line).findings[0]?.rule, 'unsupported-dotenv-line', line);
+  }
+});
+
+test('a rejected line is reported once and only declared names are echoed', () => {
+  const findings = validate(target, parseDotenv('TOKEN=$OTHER\nc2VjcmV0Y2FuYXJ5=$x\n'));
+  assert.deepEqual(findings, [
+    {rule: 'unsupported-dotenv-line', key: 'TOKEN', line: 1},
+    {rule: 'unsupported-dotenv-line', line: 2},
+  ]);
+});

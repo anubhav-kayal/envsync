@@ -131,6 +131,27 @@ export function guard(base, head, before, after, references = []) {
   return findings;
 }
 
+const interpolation = /\$[{(A-Za-z_]/;
+const escapes = {'"': '"', '\\': '\\', $: '$', n: '\n', r: '\r', t: '\t'};
+
+// Returns undefined for syntax whose value would depend on the shell or loader.
+function dotenvValue(raw) {
+  if (raw.startsWith("'")) return /^'([^']*)'(?:\s*#.*)?$/.exec(raw)?.[1];
+  if (raw.startsWith('"')) {
+    const quoted = /^"((?:[^"\\]|\\.)*)"(?:\s*#.*)?$/.exec(raw);
+    if (!quoted) return;
+    let supported = true;
+    const value = quoted[1].replace(/\\(.)|\$(?=[{(A-Za-z_])/g, (match, escaped) => {
+      if (escaped !== undefined && Object.hasOwn(escapes, escaped)) return escapes[escaped];
+      supported = false;
+      return match;
+    });
+    return supported ? value : undefined;
+  }
+  const bare = /^([^"'#`]*?)(?:\s*#.*)?$/.exec(raw)?.[1];
+  return bare === undefined || interpolation.test(bare) ? undefined : bare.trim();
+}
+
 export function parseDotenv(text) {
   const values = new Map();
   const findings = [];
@@ -138,21 +159,28 @@ export function parseDotenv(text) {
   for (const [index, line] of lines.entries()) {
     if (!line.trim() || /^\s*#/.test(line)) continue;
     const match = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/.exec(line);
-    const parsed = match && /^(?:"([^"\\]*)"|'([^']*)'|([^"'#`]*?))(?:\s*#.*)?$/.exec(match[2]);
-    if (!parsed || /\$\{|\$[A-Za-z_]|\$\(/.test(match[2])) {
-      findings.push({rule: 'unsupported-dotenv-line', line: index + 1});
+    const value = match ? dotenvValue(match[2]) : undefined;
+    if (value === undefined) {
+      findings.push({rule: 'unsupported-dotenv-line', ...(match && {key: match[1]}), line: index + 1});
       continue;
     }
     const key = match[1];
     if (values.has(key)) findings.push({rule: 'duplicate-key', key, line: index + 1});
-    values.set(key, parsed[1] ?? parsed[2] ?? parsed[3].trim());
+    values.set(key, value);
   }
   return {values, findings};
 }
 
 export function validate(target, {values, findings}) {
+  const rejected = new Set();
+  for (const finding of findings) {
+    if (finding.rule !== 'unsupported-dotenv-line' || finding.key === undefined) continue;
+    // A rejected line can be part of a multiline secret, so only echo declared names.
+    if (Object.hasOwn(target.properties, finding.key)) rejected.add(finding.key);
+    else delete finding.key;
+  }
   for (const key of target.required) {
-    if (!values.has(key)) findings.push({rule: 'missing-required', key});
+    if (!values.has(key) && !rejected.has(key)) findings.push({rule: 'missing-required', key});
   }
   for (const [key, value] of values) {
     if (!Object.hasOwn(target.properties, key)) continue;
