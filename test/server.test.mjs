@@ -104,3 +104,33 @@ test('readiness reports database outage without leaking database errors', async 
   assert.equal(result.status, 503);
   assert(!result.body.includes('synthetic-private-host'));
 });
+
+test('deployment events omit untrusted metadata and can be retrieved using reader credentials', async () => {
+  const {safeDeployment} = await import('../src/server/report.mjs');
+  const fixture = {
+    version: 1, deploymentId: 'ci-25', revision: 'a'.repeat(40), target: 'billing/production',
+    status: 'failed', occurredAt: '2026-12-10T10:00:00Z',
+  };
+  const event = safeDeployment({...fixture, log: 'canary'});
+  assert.equal(event.status, 'failed');
+  assert.equal(event.occurredAt, '2026-12-10T10:00:00.000Z');
+  assert(!Object.hasOwn(event, 'log'));
+  assert.throws(() => safeDeployment({...fixture, occurredAt: null}));
+  assert.throws(() => safeDeployment({...fixture, revision: 'not-a-commit'}));
+  const token = 'r'.repeat(32);
+  const api = application({
+    projects: new Map([['billing', {reader: token, writer: 'w'.repeat(32)}]]),
+    store: {listDeployments: async project => {
+      assert.equal(project, 'billing');
+      return [event];
+    }},
+  });
+  const result = await new Promise(resolve => api.emit('request', {
+    method: 'GET', url: '/v1/projects/billing/deployments', headers: {authorization: 'Bearer ' + token},
+  }, {
+    writeHead(status) { this.status = status; },
+    end(data) { resolve({status: this.status, body: JSON.parse(data)}); },
+  }));
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.items, [event]);
+});

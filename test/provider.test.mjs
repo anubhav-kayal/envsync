@@ -87,3 +87,17 @@ test('inventory retrieval checks project and snapshot identifiers', async () => 
   });
   assert.deepEqual(result, {scope: 'prod', keys: []});
 });
+
+test('publishing deployments uses the event endpoint and retains explicit idempotency', async () => {
+  const target = {
+    address: 'https://envsync.example.invalid', project: 'billing', token: 'token',
+    id: '00fd15a5-7c83-4848-9f77-eb0ec21bd638', report: {status: 'succeeded'}, kind: 'deployment',
+  };
+  const result = await publishScan(target, async (url, request) => {
+    assert.equal(url.pathname, '/v1/projects/billing/deployments');
+    assert.equal(request.headers['idempotency-key'], target.id);
+    assert.deepEqual(JSON.parse(request.body), target.report);
+    return new Response(null, {status: 201});
+  });
+  assert.equal(result.id, target.id);
+});

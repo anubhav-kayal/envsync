@@ -108,3 +108,19 @@ export function safeInventory(input) {
     }),
   };
 }
+
+
+export function safeDeployment(input) {
+  if (input?.version !== 1 || !['started', 'succeeded', 'failed', 'cancelled'].includes(input.status)) {
+    throw new TypeError('Invalid deployment event.');
+  }
+  return {
+    version: 1,
+    deploymentId: field(input.deploymentId, identifier),
+    revision: field(input.revision, revisionPattern),
+    target: field(input.target, targetPattern),
+    status: input.status,
+    occurredAt: new Date(field(input.occurredAt,
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)).toISOString(),
+  };
+}

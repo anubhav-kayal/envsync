@@ -10,7 +10,7 @@ import {randomUUID} from 'node:crypto';
 import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolicyRequest, projectInventoryRequest} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {runtimeEnvironment, runChild} from './runtime.mjs';
-import {safeInventory, safeReport} from './server/report.mjs';
+import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import { checkout, scan } from './scan.mjs';
 import { contract, doctor, guard, inventory, parseDotenv, readPolicy, validate } from './policy.mjs';
@@ -52,6 +52,7 @@ async function run(command, args) {
     diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
     history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
+    deployments: {address: {type: 'string'}, project: {type: 'string'}},
     snapshots: {address: {type: 'string'}, project: {type: 'string'}, id: {type: 'string'}},
 
     rotate: {'provider-config': {type: 'string'}, 'request-id': {type: 'string'}, apply: {type: 'boolean'}},
@@ -147,10 +148,10 @@ async function run(command, args) {
     return 0;
   }
 
-  if (command === 'snapshots') {
+  if (command === 'snapshots' || command === 'deployments') {
     const result = await projectInventoryRequest({
       address: values.address, project: values.project, id: values.id,
-      token: process.env.ENVSYNC_PROJECT_TOKEN,
+      token: process.env.ENVSYNC_PROJECT_TOKEN, kind: command === 'deployments' ? 'deployment' : 'inventory',
     });
     console.log(JSON.stringify(values.id ? safeInventory(result) : result, null, 2));
     return 0;
@@ -180,11 +181,12 @@ async function run(command, args) {
 
   if (command === 'publish') {
     const kind = values.kind ?? 'scan';
-    if (!['scan', 'inventory'].includes(kind)) throw new Error('Invalid report kind.');
+    const validators = {scan: safeReport, inventory: safeInventory, deployment: safeDeployment};
+    if (!Object.hasOwn(validators, kind)) throw new Error('Invalid report kind.');
     const parsed = JSON.parse(input(values.file));
     const result = await publishScan({
       address: values.address, project: values.project, token: process.env.ENVSYNC_PUBLISH_TOKEN, kind,
-      id: values.id ?? randomUUID(), report: kind === 'inventory' ? safeInventory(parsed) : safeReport(parsed),
+      id: values.id ?? randomUUID(), report: validators[kind](parsed),
     });
     console.log(JSON.stringify(result));
     return 0;

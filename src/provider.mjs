@@ -155,8 +155,9 @@ export async function rollbackKV(config, token, {key, version, expectedCurrent, 
 
 export async function publishScan({address, project, token, id, report, kind = 'scan'}, request = fetch) {
   if (!token || !segmentPattern.test(project ?? '') || project === '.' || project === '..') throw new Error('Invalid publisher configuration.');
-  if (!['scan', 'inventory'].includes(kind)) throw new Error('Invalid report kind.');
-  const url = providerUrl(address, '/v1/projects/' + project + '/' + (kind === 'inventory' ? 'inventory-snapshots' : 'scans'));
+  const routes = {scan: 'scans', inventory: 'inventory-snapshots', deployment: 'deployments'};
+  if (!Object.hasOwn(routes, kind)) throw new Error('Invalid report kind.');
+  const url = providerUrl(address, '/v1/projects/' + project + '/' + routes[kind]);
   const response = await request(url, {
     method: 'POST',
     redirect: 'error',
@@ -191,12 +192,16 @@ export async function projectPolicyRequest({address, project, token, version, pa
   return jsonBody(response);
 }
 
-export async function projectInventoryRequest({address, project, token, id}, request = fetch) {
+export async function projectInventoryRequest({address, project, token, id, kind = 'inventory'}, request = fetch) {
   if (!token || typeof project !== 'string' || !segmentPattern.test(project) || ['.', '..'].includes(project)
     || (id !== undefined && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))) {
     throw new Error('Invalid inventory request.');
   }
-  const route = '/v1/projects/' + project + '/inventory-snapshots' + (id ? '/' + id : '');
+  if (!['deployment', 'inventory'].includes(kind) || kind === 'deployment' && id !== undefined) {
+    throw new Error('Invalid project metadata request.');
+  }
+  const route = '/v1/projects/' + project + '/' + (kind === 'deployment' ? 'deployments' : 'inventory-snapshots')
+    + (id ? '/' + id : '');
   const response = await request(providerUrl(address, route), {
     headers: {authorization: 'Bearer ' + token}, redirect: 'error', signal: AbortSignal.timeout(10000),
   });
