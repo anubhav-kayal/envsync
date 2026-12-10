@@ -198,3 +198,29 @@ test('Guard checks imported leak metadata and requires both reports when configu
   assert.equal(JSON.parse(result.stdout).findings[0].detector, 'example-rule');
   assert(!result.stdout.includes('synthetic-payload-canary'));
 });
+
+test('access commands work outside application repositories without printing credentials', t => {
+  const root = mkdtempSync(join(tmpdir(), 'envsync-access-cli-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const projects = join(root, 'projects.json');
+  const oidc = join(root, 'oidc.json');
+  const reader = 'r'.repeat(32);
+  writeFileSync(projects, JSON.stringify([{
+    id: 'billing', organization: 'example', workspace: 'platform', reader, writer: 'w'.repeat(32),
+  }]));
+  writeFileSync(oidc, JSON.stringify({members: {}}));
+  const invoke = (...args) => spawnSync(process.execPath, [
+    cli, 'access', ...args,
+  ], {cwd: root, encoding: 'utf8'});
+  const list = invoke('list', '--projects', projects);
+  assert.equal(list.status, 0, list.stderr);
+  assert(!list.stdout.includes(reader));
+  assert.equal(JSON.parse(list.stdout).projects[0].workspace, 'platform');
+  const options = ['--projects', projects, '--oidc', oidc, '--subject', 'fixture-user', '--project', 'billing'];
+  const grant = invoke('grant', ...options, '--role', 'viewer');
+  assert.equal(grant.status, 0, grant.stderr);
+  assert.equal(JSON.parse(grant.stdout).reloadRequired, true);
+  const revoke = invoke('revoke', ...options);
+  assert.equal(revoke.status, 0, revoke.stderr);
+  assert.equal(JSON.parse(revoke.stdout).status, 'revoked');
+});

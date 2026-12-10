@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readSync, unlinkSync, writeFileSync, statSync } from 'node:fs';
+import {manageAccess} from './access.mjs';
 import {cloudInventory} from './cloud-inventory.mjs';
 import {importGitleaks, leakFindings, newLeaks} from './leak-findings.mjs';
 import {compareInventories, driftPolicy} from './drift.mjs';
@@ -47,6 +48,8 @@ async function run(command, args) {
   const inventories = {inventory: {type: 'string', multiple: true}};
   const options = {
     init: {},
+    access: {projects: {type: 'string'}, oidc: {type: 'string'}, subject: {type: 'string'},
+      project: {type: 'string'}, role: {type: 'string'}},
     impact: {...scans, ...filters, ...inventories},
     graph: {...scans, ...filters, ...inventories},
     diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
@@ -73,7 +76,7 @@ async function run(command, args) {
   const childArgs = separator < 0 ? [] : args.slice(separator + 1);
   if (command === 'run' && !childArgs.length) throw new Error('Expected a command after --.');
   const {values, positionals} = parseArgs({
-    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate'].includes(command),
+    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access'].includes(command),
   });
   const snapshots = new Map();
   for (const file of values.inventory ?? []) {
@@ -109,6 +112,12 @@ async function run(command, args) {
     if (values.json) console.log(JSON.stringify(result, null, 2));
     else if (result.status === 'requested') console.log(result.key + ' rotation requested. Request ID: ' + result.requestId);
     else console.log('Plan: request configured rotation for ' + result.key + ' in ' + result.region + '. Apply with an explicit request ID.');
+    return 0;
+  }
+
+  if (command === 'access') {
+    if (positionals.length !== 1 || !values.projects) throw new Error('Select an access action and projects file.');
+    console.log(JSON.stringify(manageAccess(positionals[0], values), null, 2));
     return 0;
   }
 

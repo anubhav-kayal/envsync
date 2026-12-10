@@ -1,4 +1,5 @@
 const commands = {
+  access: ['(list|grant|revoke) --projects FILE [--oidc FILE --subject ID --project NAME --role ROLE]', 'Review project groupings and manage OIDC memberships.'],
   init: ['', 'Draft a configuration contract from source references.'],
   scan: ['[--ref SHA] [--json]', 'List recognized source references and scanner coverage.'],
   trace: ['KEY [--component NAME] [--ref SHA] [--json]', 'Find source references to a variable.'],

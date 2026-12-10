@@ -10,8 +10,8 @@ EnvSync is a CLI-first configuration review tool. The optional PostgreSQL servic
 | Trace, Graph and Impact | File references, deployment bindings, typed CLI graph, dashboard evidence | Function/module reachability analysis and richer interactive graph traversal |
 | Guard | Base/head comparison, base policy protections, GitHub and GitLab templates, optional leak evidence | Real hosted checks, branch protection and deployment policy pilots |
 | Secrets and provider lifecycle | Metadata inventory and history, CAS rollback for KV v2, AWS rotation request, validated runtime injection | Live AWS, Azure, Google Cloud and Vault tests, additional provider-native workflows |
-| Drift and history | Scoped inventories, expiring drift approvals, contract diffs, deployment event correlation | Continuous provider and deployment event ingestion |
-| Shared dashboard | Project-scoped reports, snapshots, policies, OIDC reader sessions, restricted PostgreSQL role | Organization/workspace and membership administration, delegated OIDC management, fuller audit activity |
+| Drift and history | Scoped inventories, expiring drift approvals, contract diffs, deployment event correlation and shared ingestion from protected jobs | Live hosted deployment checks and continuous provider-event ingestion |
+| Shared dashboard | Project-scoped reports, snapshots, policies, OIDC project roles, CLI membership grants and revocations, organization/workspace labels, restricted PostgreSQL role | Dynamic membership administration and fuller audit activity |
 | Diagnosis and production readiness | Deterministic redacted recipes, live restore drill, deployment templates, build provenance workflow | Broader diagnostic recipes, running Kubernetes and IdP checks, independent review |
 | Distribution | CLI tarball, checksum, clean-install test, SBOM, attestation workflow | Trusted hosted provenance run, public release, registry ownership, maintainer-approved licensing |
 
