@@ -145,10 +145,11 @@ async function run(command, args) {
   if (command === 'inventory') {
     const config = JSON.parse(input(values.config));
     const provider = config.provider ?? 'openbao';
-    if (!['openbao', 'vault', 'aws-secrets-manager'].includes(provider)) throw new Error('Unknown inventory provider.');
-    const result = provider === 'aws-secrets-manager'
-      ? awsInventory(config)
-      : await openBaoInventory(config, process.env.ENVSYNC_PROVIDER_TOKEN);
+    let result;
+    if (provider === 'aws-secrets-manager') result = awsInventory(config);
+    else if (['gcp-secret-manager', 'azure-key-vault'].includes(provider)) result = cloudInventory(config);
+    else if (['openbao', 'vault'].includes(provider)) result = await openBaoInventory(config, process.env.ENVSYNC_PROVIDER_TOKEN);
+    else throw new Error('Unknown inventory provider.');
     console.log(JSON.stringify(result, null, 2));
     return 0;
   }

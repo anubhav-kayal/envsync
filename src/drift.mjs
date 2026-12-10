@@ -35,7 +35,7 @@ export function compareInventories(left, right, exceptions = [], now = Date.now(
     if (first.has(key) === second.has(key)) continue;
     const [present, missing] = first.has(key) ? [left, right] : [right, left];
     const exception = approved.get(JSON.stringify([key, present.scope, missing.scope]));
-    const status = !missing.complete ? 'unknown'
+    const status = !missing.complete || (missing.coveredKeys && !missing.coveredKeys.includes(key)) ? 'unknown'
       : exception && Date.parse(exception.expiresAt) > now ? 'approved-difference' : 'absent-at-snapshot';
     checks.push({
       key, target: missing.scope, presentIn: present.scope, status,

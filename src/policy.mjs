@@ -53,6 +53,10 @@ export function inventory(input) {
     || !Array.isArray(input.keys) || !input.keys.every(key => typeof key === 'string' && keyPattern.test(key))) {
     throw new Error('Invalid inventory.');
   }
+  if (input.coveredKeys !== undefined && (!Array.isArray(input.coveredKeys)
+    || !input.coveredKeys.every(key => typeof key === 'string' && keyPattern.test(key)))) {
+    throw new Error('Invalid inventory coverage.');
+  }
   return input;
 }
 
@@ -61,7 +65,7 @@ export function readiness(snapshot, scope, key, now = Date.now()) {
   const age = now - Date.parse(snapshot.observedAt);
   if (age < 0 || age > 86400000) return 'unknown';
   if (snapshot.keys.includes(key)) return 'present';
-  return snapshot.complete ? 'absent' : 'unknown';
+  return snapshot.complete && (!snapshot.coveredKeys || snapshot.coveredKeys.includes(key)) ? 'absent' : 'unknown';
 }
 
 export function doctor(scan, targets, snapshots) {
