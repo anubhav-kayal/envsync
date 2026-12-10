@@ -1,0 +1,83 @@
+import {keyPattern} from '../scan.mjs';
+
+const MAX_ITEMS = 5000;
+const identifier = /^[\w.-]{1,100}$/;
+const targetPattern = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+const revisionPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
+const knownRules = new Set([
+  'missing-required', 'undeclared-reference', 'potential-public-sensitive-key',
+  'protected-mapping-change', 'required-key-removed', 'protected-binding-changed',
+  'required-inventory-unknown',
+]);
+
+function list(value, transform) {
+  if (!Array.isArray(value) || value.length > MAX_ITEMS) throw new TypeError();
+  return value.map(transform);
+}
+
+function field(value, pattern) {
+  if (typeof value !== 'string' || !pattern.test(value)) throw new TypeError();
+  return value;
+}
+
+function location(ref) {
+  const file = field(ref.file, /^[^\\\x00-\x1f]{1,512}$/);
+  if (file.split('/').some(part => !part || part === '.' || part === '..')) throw new TypeError();
+  for (const coordinate of [ref.line, ref.column]) {
+    if (!Number.isSafeInteger(coordinate) || coordinate < 1) throw new TypeError();
+  }
+  return {file, line: ref.line, column: ref.column};
+}
+
+function evidence(value) {
+  return list(value ?? [], location);
+}
+
+export function safeReport(input) {
+  if (input.version !== 1) throw new TypeError();
+  const revision = field(input.revision, revisionPattern);
+  const findings = list(input.findings, finding => {
+    if (!knownRules.has(finding.rule)) throw new TypeError();
+    return {
+      rule: finding.rule,
+      target: field(finding.target, targetPattern),
+      ...(finding.key === undefined ? {} : {key: field(finding.key, keyPattern)}),
+      evidence: evidence(finding.evidence),
+    };
+  });
+  const checks = list(input.checks, check => {
+    if (!['present', 'absent', 'unknown'].includes(check.status)) throw new TypeError();
+    return {
+      target: field(check.target, targetPattern), key: field(check.key, keyPattern),
+      status: check.status, evidence: evidence(check.evidence),
+    };
+  });
+  return {version: 1, revision, findings, checks};
+}
+
+export function readProjects(raw) {
+  const projects = new Map();
+  const credentials = new Set();
+  for (const item of list(JSON.parse(raw), item => item)) {
+    const id = field(item.id, identifier);
+    const reader = field(item.reader, /^[a-zA-Z0-9_-]{32,128}$/);
+    const writer = field(item.writer, /^[a-zA-Z0-9_-]{32,128}$/);
+    if (projects.has(id) || credentials.has(reader) || credentials.has(writer) || reader === writer) throw new TypeError();
+    credentials.add(reader);
+    credentials.add(writer);
+    projects.set(id, {reader, writer});
+  }
+  if (!projects.size) throw new TypeError();
+  return projects;
+}
+
+export function graph(report, key) {
+  const targets = new Set();
+  const files = new Set();
+  for (const item of [...report.checks, ...report.findings]) {
+    if (item.key !== key) continue;
+    targets.add(item.target);
+    for (const ref of item.evidence) files.add(ref.file);
+  }
+  return {key, targets: [...targets].sort(), files: [...files].sort()};
+}
