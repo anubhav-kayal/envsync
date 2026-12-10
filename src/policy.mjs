@@ -69,6 +69,9 @@ export function readiness(snapshot, scope, key, now = Date.now()) {
   return snapshot.complete && (!snapshot.coveredKeys || snapshot.coveredKeys.includes(key)) ? 'absent' : 'unknown';
 }
 
+// Prefixes that common bundlers inline into code shipped to the browser or app.
+const publicPrefix = /^(NEXT_PUBLIC_|VITE_|REACT_APP_|EXPO_PUBLIC_|NUXT_PUBLIC_|GATSBY_|PUBLIC_)/;
+
 export function doctor(scan, targets, snapshots) {
   const findings = [];
   const checks = [];
@@ -86,7 +89,7 @@ export function doctor(scan, targets, snapshots) {
       if (!Object.hasOwn(target.properties, ref.key)) {
         findings.push({rule: 'undeclared-reference', target: target.id, key: ref.key, evidence: [ref]});
       } else if (target.properties[ref.key]['x-envsync-sensitive'] === true
-        && /^(NEXT_PUBLIC_|VITE_)/.test(ref.key)) {
+        && publicPrefix.test(ref.key)) {
         findings.push({rule: 'potential-public-sensitive-key', target: target.id, key: ref.key, evidence: [ref]});
       }
     }

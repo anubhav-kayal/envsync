@@ -69,3 +69,14 @@ test('a rejected line is reported once and only declared names are echoed', () =
     {rule: 'unsupported-dotenv-line', line: 2},
   ]);
 });
+
+test('sensitive keys are flagged under each public bundler prefix', () => {
+  const keys = ['NEXT_PUBLIC_A', 'VITE_A', 'REACT_APP_A', 'EXPO_PUBLIC_A', 'NUXT_PUBLIC_A', 'GATSBY_A', 'PUBLIC_A'];
+  const exposed = {
+    ...target, required: [],
+    properties: Object.fromEntries([...keys, 'SERVER_A'].map(key => [key, {type: 'string', 'x-envsync-sensitive': true}])),
+  };
+  const references = [...keys, 'SERVER_A'].map(key => ({key, file: 'a.js', line: 1, column: 1}));
+  const report = doctor({references, skipped: []}, [exposed], new Map());
+  assert.deepEqual(report.findings.map(finding => finding.key), keys);
+});

@@ -18,6 +18,10 @@ An inventory scope identifies one target from the collector's perspective. It ca
 
 An inventory is an observation. Its contents do not verify application runtime wiring, credential validity, or authorization. EnvSync accepts an inventory file supplied by the caller; the caller is responsible for its provenance.
 
+## Public prefixes
+
+A key marked `x-envsync-sensitive` is flagged when its name starts with a prefix that bundlers expose to client code: `NEXT_PUBLIC_`, `VITE_`, `REACT_APP_`, `EXPO_PUBLIC_`, `NUXT_PUBLIC_`, `GATSBY_`, or `PUBLIC_`.
+
 ## Policy
 
 Guard compares findings by rule, target, and variable key so line shifts do not create new findings. Findings still include exact source locations when a supported reference exists.
