@@ -3,46 +3,61 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>EnvSync · Configuration Review</title>
+  <title>EnvSync · Configuration review</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" type="module"></script>
 </head>
 <body>
+  <header class="topbar">
+    <a class="brand" href="/">Env<span>Sync</span></a>
+    <button id="sample" class="secondary" type="button">Sample report</button>
+    <a class="primary" href="#connection">Connect a project</a>
+  </header>
   <main>
-    <header>
-      <p class="brand">EnvSync</p>
+    <section class="intro">
+      <p class="scope" id="scope">Sample project / Billing</p>
       <h1>Configuration review</h1>
-    </header>
-    <form action="/auth/logout" method="post">
-      <a href="/auth/login">Sign in with SSO</a>
-      <button>Sign out</button>
-    </form>
-    <form id="connect">
-      <label>Project <input id="project" required autocomplete="off"></label>
-      <label>Read token (when SSO is unavailable) <input id="token" type="password" autocomplete="off"></label>
-      <button>Load reports</button>
-    </form>
-    <p id="status" role="status"></p>
-    <section id="reports" hidden>
-      <label>Scan <select id="scan"></select></label>
-      <h2>Required configuration</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th scope="col">Variable</th><th scope="col">Target</th><th scope="col">Readiness</th></tr></thead>
-          <tbody id="checks"></tbody>
-        </table>
+      <p id="description">See how a missing database setting can reach production. Select a variable to follow its evidence.</p>
+    </section>
+    <p id="status" role="status" hidden></p>
+    <section id="reports" aria-label="Configuration report">
+      <label id="scan-picker" hidden>Published scan <select id="scan"></select></label>
+      <div class="summary" id="summary"></div>
+      <div class="review">
+        <section class="panel">
+          <h2>Required configuration</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Variable</th><th scope="col">Target</th><th scope="col">Readiness</th></tr></thead>
+              <tbody id="checks"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="panel evidence" id="trace" aria-live="polite">
+          <h2>Variable evidence</h2>
+          <h3 id="trace-title"></h3>
+          <p id="trace-status"></p>
+          <dl><dt>Deployment target</dt><dd id="targets"></dd><dt>Source references</dt><dd id="files"></dd></dl>
+        </section>
       </div>
-      <h2>Findings</h2>
-      <ul id="findings"></ul>
-      <h2>Publication history</h2>
-      <ul id="audit"></ul>
-      <section id="trace" hidden>
-        <h2 id="trace-title"></h2>
-        <h3>Targets</h3>
-        <ul id="targets"></ul>
-        <h3>Source files</h3>
-        <ul id="files"></ul>
-      </section>
+      <div class="review details">
+        <section class="panel"><h2>Findings</h2><ul id="findings"></ul></section>
+        <section id="history" class="panel" hidden><h2>Publication history</h2><ul id="audit"></ul></section>
+      </div>
+    </section>
+    <section class="panel connection" id="connection">
+      <h2>Connect a project</h2>
+      <p>Enter the project ID and reader token from your EnvSync administrator. Reports appear here after a scan is published.</p>
+      <form id="connect">
+        <label>Project ID <input id="project" required placeholder="e.g. billing" autocomplete="off"></label>
+        <label>Reader token <input id="token" required type="password" autocomplete="off"></label>
+        <button class="primary">Open project reports</button>
+      </form>
+      <form id="sso" action="/auth/logout" method="post" hidden>
+        <a href="/auth/login">Sign in with SSO</a>
+        <button class="secondary">Sign out</button>
+      </form>
+      <p id="connection-status" role="status" hidden></p>
     </section>
   </main>
 </body>

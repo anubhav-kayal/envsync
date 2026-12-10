@@ -38,6 +38,9 @@ export function application({store, projects, oidc, assets = new Map()}) {
     try {
       const url = new URL(request.url, 'http://localhost');
       if (oidc && await oidc.route(request, response, url)) return;
+      if (request.method === 'GET' && url.pathname === '/v1/auth/methods') {
+        return reply(response, 200, {oidc: Boolean(oidc)});
+      }
       const asset = request.method === 'GET' && assets.get(url.pathname);
       if (asset) {
         response.writeHead(200, {
