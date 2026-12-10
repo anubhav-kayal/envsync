@@ -66,6 +66,23 @@ assert.deepEqual(graph.files, ['billing.ts']);
 assert.deepEqual(graph.targets, ['billing/production']);
 const audit = JSON.parse(await expect(root + '/audit-events', 200, read));
 assert.equal(audit.items.filter(item => item.scanId === id && item.action === 'scan.published').length, 1);
+const inventory = {
+  scope: 'production', observedAt: new Date().toISOString(), complete: true,
+  keys: ['PORT'], coveredKeys: ['PORT', 'DATABASE_URL'], value: 'inventory-canary',
+};
+await expect(root + '/inventory-snapshots', 401, {token: project.reader, method: 'POST', body: inventory});
+await expect(root + '/inventory-snapshots', 201, {token: project.writer, method: 'POST', body: inventory});
+await expect(root + '/inventory-snapshots', 201, {token: project.writer, method: 'POST', body: inventory});
+await expect(root + '/inventory-snapshots', 409, {
+  token: project.writer, method: 'POST', body: {...inventory, keys: []},
+});
+const observations = JSON.parse(await expect(root + '/inventory-snapshots', 200, read));
+assert(observations.items.some(observation => observation.id === id && observation.scope === 'production'));
+const snapshot = JSON.parse(await expect(root + '/inventory-snapshots/' + id, 200, read));
+assert.deepEqual(snapshot.keys, ['PORT']);
+assert.deepEqual(snapshot.coveredKeys, ['DATABASE_URL', 'PORT']);
+assert(!Object.hasOwn(snapshot, 'value'));
+console.log('Inventory snapshots passed permission, idempotency, retrieval, and redaction checks.');
 if (project.maintainer) {
   const path = root + '/policy';
   const initial = await send(path, {token: project.reader});

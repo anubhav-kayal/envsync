@@ -1,7 +1,7 @@
 import {createHash, timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
 import {servePolicy} from './project-policy.mjs';
-import {graph, safeReport} from './report.mjs';
+import {graph, safeInventory, safeReport} from './report.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const limit = 1024 * 1024;
@@ -57,9 +57,10 @@ export function application({store, projects, oidc, assets = new Map()}) {
       const match = /^\/v1\/projects\/([\w.-]+)\/scans(?:\/([a-f0-9-]+)(\/graph)?)?$/.exec(url.pathname);
       const audit = /^\/v1\/projects\/([\w.-]+)\/audit-events$/.exec(url.pathname);
       const policy = /^\/v1\/projects\/([\w.-]+)\/policy$/.exec(url.pathname);
-      if (!match && !audit && !policy) return problem(response, 404, 'Resource not found');
-      const [, project, id, graphPath] = match ?? audit ?? policy;
-      const write = request.method === 'POST' && Boolean(match) && !id;
+      const inventory = /^\/v1\/projects\/([\w.-]+)\/inventory-snapshots(?:\/([a-f0-9-]+))?$/.exec(url.pathname);
+      if (!match && !audit && !policy && !inventory) return problem(response, 404, 'Resource not found');
+      const [, project, id, graphPath] = match ?? audit ?? policy ?? inventory;
+      const write = request.method === 'POST' && Boolean(match || inventory) && !id;
       const editPolicy = request.method === 'PATCH' && Boolean(policy);
       if (!write && !editPolicy && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
       const credentials = auth.get(project);
@@ -78,13 +79,19 @@ export function application({store, projects, oidc, assets = new Map()}) {
         if (!uuid.test(scanId ?? '')) return problem(response, 400, 'A UUID idempotency key is required');
         let report;
         try {
-          report = safeReport(await parseBody(request));
+          report = (inventory ? safeInventory : safeReport)(await parseBody(request));
         } catch {
-          return problem(response, 400, 'Invalid scan report');
+          return problem(response, 400, 'Invalid metadata report');
         }
-        const saved = await store.insert(project, scanId, report);
+        const saved = await (inventory ? store.insertInventory(project, scanId, report) : store.insert(project, scanId, report));
         if (!saved) return problem(response, 409, 'Idempotency key already used');
         return reply(response, 201, saved);
+      }
+      if (inventory && !id) return reply(response, 200, {items: await store.listInventories(project)});
+      if (inventory && id) {
+        if (!uuid.test(id)) return problem(response, 404, 'Inventory not found');
+        const snapshot = await store.getInventory(project, id);
+        return snapshot ? reply(response, 200, snapshot) : problem(response, 404, 'Inventory not found');
       }
       if (audit) return reply(response, 200, {items: await store.audit(project)});
       if (!id) return reply(response, 200, {items: await store.list(project)});

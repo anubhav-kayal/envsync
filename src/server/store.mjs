@@ -18,6 +18,15 @@ CREATE TABLE IF NOT EXISTS envsync_audit_events (
 );
 CREATE INDEX IF NOT EXISTS envsync_audit_recent
   ON envsync_audit_events(project, occurred_at DESC, scan_id DESC);
+CREATE TABLE IF NOT EXISTS envsync_inventory (
+  project text NOT NULL,
+  id uuid NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  payload jsonb NOT NULL,
+  PRIMARY KEY(project, id)
+);
+CREATE INDEX IF NOT EXISTS envsync_inventory_recent
+  ON envsync_inventory(project, received_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS envsync_policies (
   project text PRIMARY KEY,
   version integer NOT NULL CHECK (version > 0),
@@ -28,6 +37,13 @@ CREATE TABLE IF NOT EXISTS envsync_policies (
 export const isolation = `
 ALTER TABLE envsync_scans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE envsync_audit_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE envsync_inventory ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS envsync_inventory_project ON envsync_inventory;
+CREATE POLICY envsync_inventory_project ON envsync_inventory USING (
+  project = current_setting('envsync.project', true)
+) WITH CHECK (
+  project = current_setting('envsync.project', true)
+);
 ALTER TABLE envsync_policies ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS envsync_policies_project ON envsync_policies;
 CREATE POLICY envsync_policies_project ON envsync_policies USING (
@@ -54,8 +70,8 @@ export async function verifyRestrictedRole(pool) {
     SELECT current_user AS role,
       bool_and(c.relrowsecurity AND NOT pg_has_role(c.relowner, 'USAGE')) AS isolated
     FROM pg_class c
-    WHERE c.oid IN ('envsync_scans'::regclass, 'envsync_audit_events'::regclass, 'envsync_policies'::regclass)
-    HAVING count(*) = 3
+    WHERE c.oid IN ('envsync_scans'::regclass, 'envsync_audit_events'::regclass, 'envsync_policies'::regclass, 'envsync_inventory'::regclass)
+    HAVING count(*) = 4
   `);
   const [{role, isolated} = {}] = result.rows;
   const {rows: [privileges]} = await pool.query(
@@ -125,6 +141,29 @@ export function postgresStore(pool) {
       `, [project]);
       return rows;
     },
+    async insertInventory(project, id, snapshot) {
+      const {rows} = await scoped(project, `
+        INSERT INTO envsync_inventory(project, id, payload) VALUES ($1, $2, $3)
+        ON CONFLICT (project, id) DO UPDATE SET payload = envsync_inventory.payload
+        WHERE envsync_inventory.payload = EXCLUDED.payload
+        RETURNING id, received_at AS "receivedAt"
+      `, [project, id, snapshot]);
+      return rows[0] ?? null;
+    },
+    async listInventories(project) {
+      const {rows} = await scoped(project, `
+        SELECT id, received_at AS "receivedAt", payload->>'scope' AS scope,
+          payload->>'observedAt' AS "observedAt", payload->'complete' AS complete
+        FROM envsync_inventory WHERE project = $1
+        ORDER BY received_at DESC, id DESC LIMIT 50
+      `, [project]);
+      return rows;
+    },
+    async getInventory(project, id) {
+      const {rows} = await scoped(project,
+        'SELECT payload FROM envsync_inventory WHERE project = $1 AND id = $2', [project, id]);
+      return rows[0]?.payload ?? null;
+    },
     async getPolicy(project) {
       const {rows} = await scoped(project, 'SELECT version, policy FROM envsync_policies WHERE project = $1', [project]);
       return rows[0] ?? null;
@@ -142,6 +181,9 @@ export function postgresStore(pool) {
     async prune(project) {
       await scoped(project, `
         DELETE FROM envsync_scans WHERE project = $1 AND received_at < now() - interval '30 days'
+      `, [project]);
+      await scoped(project, `
+        DELETE FROM envsync_inventory WHERE project = $1 AND received_at < now() - interval '90 days'
       `, [project]);
     },
   };

@@ -5,10 +5,10 @@ import {compareContracts} from './contract-changes.mjs';
 import {awsInventory, rotateAwsSecret} from './aws-inventory.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
 import {randomUUID} from 'node:crypto';
-import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolicyRequest} from './provider.mjs';
+import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolicyRequest, projectInventoryRequest} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {runtimeEnvironment, runChild} from './runtime.mjs';
-import {safeReport} from './server/report.mjs';
+import {safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import { checkout, scan } from './scan.mjs';
 import { contract, doctor, guard, inventory, parseDotenv, readPolicy, validate } from './policy.mjs';
@@ -50,11 +50,13 @@ async function run(command, args) {
     diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
     history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
+    snapshots: {address: {type: 'string'}, project: {type: 'string'}, id: {type: 'string'}},
+
     rotate: {'provider-config': {type: 'string'}, 'request-id': {type: 'string'}, apply: {type: 'boolean'}},
     rollback: {'provider-config': {type: 'string'}, version: {type: 'string'},
       'expect-current': {type: 'string'}, apply: {type: 'boolean'}},
     policy: {address: {type: 'string'}, project: {type: 'string'}, patch: {type: 'string'}, 'if-version': {type: 'string'}},
-    publish: {address: {type: 'string'}, project: {type: 'string'}, file: {type: 'string'}, id: {type: 'string'}},
+    publish: {address: {type: 'string'}, project: {type: 'string'}, file: {type: 'string'}, id: {type: 'string'}, kind: {type: 'string'}},
     scan: scans,
     trace: {...scans, component: filters.component},
     doctor: {...scans, ...filters, ...inventories},
@@ -143,6 +145,15 @@ async function run(command, args) {
     return 0;
   }
 
+  if (command === 'snapshots') {
+    const result = await projectInventoryRequest({
+      address: values.address, project: values.project, id: values.id,
+      token: process.env.ENVSYNC_PROJECT_TOKEN,
+    });
+    console.log(JSON.stringify(values.id ? safeInventory(result) : result, null, 2));
+    return 0;
+  }
+
   if (command === 'inventory') {
     const config = JSON.parse(input(values.config));
     const provider = config.provider ?? 'openbao';
@@ -166,9 +177,12 @@ async function run(command, args) {
   }
 
   if (command === 'publish') {
+    const kind = values.kind ?? 'scan';
+    if (!['scan', 'inventory'].includes(kind)) throw new Error('Invalid report kind.');
+    const parsed = JSON.parse(input(values.file));
     const result = await publishScan({
-      address: values.address, project: values.project, token: process.env.ENVSYNC_PUBLISH_TOKEN,
-      id: values.id ?? randomUUID(), report: safeReport(JSON.parse(input(values.file))),
+      address: values.address, project: values.project, token: process.env.ENVSYNC_PUBLISH_TOKEN, kind,
+      id: values.id ?? randomUUID(), report: kind === 'inventory' ? safeInventory(parsed) : safeReport(parsed),
     });
     console.log(JSON.stringify(result));
     return 0;

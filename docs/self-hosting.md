@@ -96,3 +96,24 @@ Provide the project token through `ENVSYNC_PROJECT_TOKEN`. A policy patch accept
 For restricted database roles, add `GRANT SELECT, INSERT, UPDATE ON envsync_policies TO envsync_runtime;` after migration. The project policy table uses the same project-scoped row isolation as reports.
 
 A shared policy is a draft for review and distribution. Pull request Guard still reads its enforcement policy from the protected base commit. After review, commit the chosen shared policy fields to that branch.
+
+## Share metadata inventories
+
+```sh
+envsync inventory --config collector.json > inventory.json
+envsync publish --address https://envsync.example.org --project billing --kind inventory --file inventory.json
+```
+
+Project readers can list observations at `GET /v1/projects/{id}/inventory-snapshots` and retrieve an individual observation from `/inventory-snapshots/{snapshotId}`. Only allowlisted metadata is stored. Snapshots and scan reports have separate histories and permissions remain scoped to the project.
+
+For a restricted runtime role, grant `SELECT, INSERT, UPDATE, DELETE` on `envsync_inventory`. The migration enables project row policies, and the service retains snapshots for 90 days.
+
+List and download snapshots with a project reader token provided through `ENVSYNC_PROJECT_TOKEN`:
+
+```sh
+envsync snapshots --address https://envsync.example.org --project billing
+envsync snapshots --address https://envsync.example.org --project billing --id SNAPSHOT_UUID > production.json
+envsync diff --from staging.json --to production.json
+```
+
+Downloading an observation does not refresh it. Doctor and Guard continue to use the original collection timestamp.

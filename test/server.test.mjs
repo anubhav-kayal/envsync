@@ -74,3 +74,16 @@ test('published contract changes preserve known constraint names only', async ()
   report.findings[0].changes = ['arbitrary payload canary'];
   assert.throws(() => safeReport(report), TypeError);
 });
+
+test('inventory snapshots keep only covered names and metadata', async () => {
+  const {safeInventory} = await import('../src/server/report.mjs');
+  const report = safeInventory({
+    scope: 'production', observedAt: '2026-12-10T00:00:00Z', complete: true,
+    keys: ['Z', 'PORT', 'PORT'], coveredKeys: ['PORT', 'Z', 'OTHER'],
+    value: 'not-in-report',
+  });
+  assert.deepEqual(report.keys, ['PORT', 'Z']);
+  assert.deepEqual(report.coveredKeys, ['OTHER', 'PORT', 'Z']);
+  assert(!Object.hasOwn(report, 'value'));
+  assert.throws(() => safeInventory({...report, keys: Array(5001).fill('PORT')}));
+});

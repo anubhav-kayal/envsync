@@ -1,3 +1,4 @@
+import {inventory} from '../policy.mjs';
 import {keyPattern} from '../scan.mjs';
 
 const MAX_ITEMS = 5000;
@@ -89,4 +90,18 @@ export function graph(report, key) {
     for (const ref of item.evidence) files.add(ref.file);
   }
   return {key, targets: [...targets].sort(), files: [...files].sort()};
+}
+
+
+export function safeInventory(input) {
+  const snapshot = inventory(input);
+  return {
+    scope: field(snapshot.scope, identifier),
+    observedAt: new Date(snapshot.observedAt).toISOString(),
+    complete: snapshot.complete,
+    keys: [...new Set(list(snapshot.keys, key => field(key, keyPattern)))].sort(),
+    ...(snapshot.coveredKeys && {
+      coveredKeys: [...new Set(list(snapshot.coveredKeys, key => field(key, keyPattern)))].sort(),
+    }),
+  };
 }

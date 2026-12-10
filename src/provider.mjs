@@ -153,9 +153,10 @@ export async function rollbackKV(config, token, {key, version, expectedCurrent, 
   return {...plan, status: 'applied', newVersion: written.version};
 }
 
-export async function publishScan({address, project, token, id, report}, request = fetch) {
+export async function publishScan({address, project, token, id, report, kind = 'scan'}, request = fetch) {
   if (!token || !segmentPattern.test(project ?? '') || project === '.' || project === '..') throw new Error('Invalid publisher configuration.');
-  const url = providerUrl(address, '/v1/projects/' + project + '/scans');
+  if (!['scan', 'inventory'].includes(kind)) throw new Error('Invalid report kind.');
+  const url = providerUrl(address, '/v1/projects/' + project + '/' + (kind === 'inventory' ? 'inventory-snapshots' : 'scans'));
   const response = await request(url, {
     method: 'POST',
     redirect: 'error',
@@ -186,6 +187,22 @@ export async function projectPolicyRequest({address, project, token, version, pa
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error('Project policy request failed.');
+  }
+  return jsonBody(response);
+}
+
+export async function projectInventoryRequest({address, project, token, id}, request = fetch) {
+  if (!token || typeof project !== 'string' || !segmentPattern.test(project) || ['.', '..'].includes(project)
+    || (id !== undefined && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))) {
+    throw new Error('Invalid inventory request.');
+  }
+  const route = '/v1/projects/' + project + '/inventory-snapshots' + (id ? '/' + id : '');
+  const response = await request(providerUrl(address, route), {
+    headers: {authorization: 'Bearer ' + token}, redirect: 'error', signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error('Could not retrieve inventory metadata.');
   }
   return jsonBody(response);
 }

@@ -60,3 +60,30 @@ test('version history does not request invalid provider paths', async () => {
   await assert.rejects(openBaoVersions(config, 'token', 'NOT_LISTED',
     async () => new Response(null, {status: 403})), /version metadata/);
 });
+
+test('an inventory report selects the separate ingestion resource', async () => {
+  const payload = {address: 'https://envsync.example.invalid', project: 'billing', token: 'token',
+    id: 'scan-id', report: {}, kind: 'inventory'};
+  await publishScan(payload, async url => {
+    assert.equal(url.pathname, '/v1/projects/billing/inventory-snapshots');
+    return new Response(null, {status: 201});
+  });
+  await assert.rejects(publishScan({...payload, kind: 'unknown'}, () => assert.fail()));
+});
+
+test('inventory retrieval checks project and snapshot identifiers', async () => {
+  const {projectInventoryRequest} = await import('../src/provider.mjs');
+  const id = '00fd15a5-7c83-4848-9f77-eb0ec21bd638';
+  const target = {address: 'https://envsync.example.invalid', project: 'billing', token: 'token'};
+  await assert.rejects(projectInventoryRequest({...target, id: '../secret'}, () => assert.fail()),
+    /Invalid inventory request/);
+  await assert.rejects(projectInventoryRequest({...target, project: '..'}, () => assert.fail()),
+    /Invalid inventory request/);
+  const result = await projectInventoryRequest({...target, id}, async (url, request) => {
+    assert.equal(url.pathname, '/v1/projects/billing/inventory-snapshots/' + id);
+    assert.equal(request.redirect, 'error');
+    assert.equal(request.headers.authorization, 'Bearer token');
+    return Response.json({scope: 'prod', keys: []});
+  });
+  assert.deepEqual(result, {scope: 'prod', keys: []});
+});
