@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readSync, unlinkSync, writeFileSync, statSync } from 'node:fs';
+import {cloudInventory} from './cloud-inventory.mjs';
+import {importGitleaks, leakFindings, newLeaks} from './leak-findings.mjs';
 import {compareInventories, driftPolicy} from './drift.mjs';
 import {compareContracts} from './contract-changes.mjs';
 import {awsInventory, rotateAwsSecret} from './aws-inventory.mjs';
@@ -59,11 +61,11 @@ async function run(command, args) {
     publish: {address: {type: 'string'}, project: {type: 'string'}, file: {type: 'string'}, id: {type: 'string'}, kind: {type: 'string'}},
     scan: scans,
     trace: {...scans, component: filters.component},
-    doctor: {...scans, ...filters, ...inventories},
+    doctor: {...scans, ...filters, ...inventories, gitleaks: {type: 'string'}},
     validate: {...filters, dotenv: {type: 'string'}, 'env-file': {type: 'string'}},
     run: {...filters, dotenv: {type: 'string'}},
     diff: {from: {type: 'string'}, to: {type: 'string'}, exceptions: {type: 'string'}, 'base-ref': {type: 'string'}, 'head-ref': {type: 'string'}, ...filters},
-    guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, ...inventories},
+    guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, 'base-gitleaks': {type: 'string'}, 'head-gitleaks': {type: 'string'}, ...inventories},
   };
   if (!Object.hasOwn(options, command)) throw new Error('Unknown command.');
   const separator = command === 'run' ? args.indexOf('--') : -1;
@@ -88,7 +90,7 @@ async function run(command, args) {
         console.log(section + ' (' + collection.length + ')');
         for (const item of collection) {
           const location = item.file && item.line ? item.file + ':' + item.line + ':' + item.column : item.file;
-          console.log('  ' + JSON.stringify([item.rule, item.key, item.target, item.status, item.confidence, location, item.reason, item.remediation, item.occurredAt, item.changes?.join(', ')]
+          console.log('  ' + JSON.stringify([item.rule, item.key, item.target, item.status, item.confidence, location, item.reason, item.detector, item.remediation, item.occurredAt, item.changes?.join(', ')]
             .filter(Boolean).join('  ')));
           for (const ref of item.evidence ?? []) console.log('    ' + JSON.stringify(ref.file + ':' + ref.line + ':' + ref.column));
         }
@@ -222,6 +224,14 @@ async function run(command, args) {
     const facts = scan(headTree);
     const after = doctor(facts, headTargets, trusted);
     const findings = guard(baseTargets, headTargets, before, after, facts.references);
+    const requireLeakReports = (values.block || policy.mode === 'blocking')
+      && policy.blockingRules.includes('possible-secret-exposure');
+    if (requireLeakReports || values['base-gitleaks'] || values['head-gitleaks']) {
+      if (!values['base-gitleaks'] || !values['head-gitleaks']) throw new Error('Provide both base and head reports.');
+      const previous = leakFindings(importGitleaks(input(values['base-gitleaks'])), baseTargets);
+      const proposed = leakFindings(importGitleaks(input(values['head-gitleaks'])), headTargets);
+      findings.push(...newLeaks(previous, proposed));
+    }
     if (policy.requireFreshInventory) {
       for (const check of after.checks.filter(check => check.status === 'unknown')) {
         findings.push({rule: 'required-inventory-unknown', target: check.target, key: check.key, evidence: check.evidence});
@@ -294,6 +304,7 @@ async function run(command, args) {
   }
   const facts = scan(tree);
   const result = doctor(facts, targets, snapshots);
+  if (values.gitleaks) result.findings.push(...leakFindings(importGitleaks(input(values.gitleaks)), targets));
   if (command === 'impact') {
     if (positionals.length !== 1) throw new Error('Impact requires one key.');
     const references = facts.references.filter(ref =>

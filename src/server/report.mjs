@@ -9,7 +9,7 @@ const revisionPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const knownRules = new Set([
   'missing-required', 'undeclared-reference', 'potential-public-sensitive-key',
   'protected-mapping-change', 'required-key-removed', 'protected-binding-changed',
-  'required-inventory-unknown', 'contract-tightened', 'referenced-key-removed',
+  'required-inventory-unknown', 'contract-tightened', 'referenced-key-removed', 'possible-secret-exposure',
 ]);
 
 function list(value, transform) {
@@ -45,6 +45,9 @@ export function safeReport(input) {
       target: field(finding.target, targetPattern),
       ...(finding.key === undefined ? {} : {key: field(finding.key, keyPattern)}),
       evidence: evidence(finding.evidence),
+      ...(finding.rule === 'possible-secret-exposure' && finding.detector ? {
+        detector: field(finding.detector, /^[\w.-]{1,96}$/),
+      } : {}),
       ...(finding.rule === 'contract-tightened' && finding.changes ? {
         changes: list(finding.changes, change => {
           if (!supportedChanges.has(change)) throw new TypeError();

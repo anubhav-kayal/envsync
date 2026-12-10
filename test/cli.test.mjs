@@ -164,3 +164,37 @@ test('CLI inventory diff honors approved drift and keeps normal differences visi
   ]);
   assert(!result.stdout.includes('test-fixture-canary'));
 });
+
+test('Guard checks imported leak metadata and requires both reports when configured to block', t => {
+  const root = mkdtempSync(join(tmpdir(), 'envsync-leak-review-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const git = (...args) => execFileSync('git', args, {cwd: root, stdio: ['ignore', 'pipe', 'pipe']}).toString().trim();
+  git('init', '-q');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  const put = (name, value) => writeFileSync(join(root, name), JSON.stringify(value));
+  put('envsync.json', {targets: [
+    {component: 'app', environment: 'test', root: '.', scope: 'test', schema: 'schema.json'},
+  ]});
+  put('schema.json', {type: 'object', properties: {}});
+  put('policy.json', {mode: 'blocking', blockingRules: ['possible-secret-exposure']});
+  git('add', '.');
+  git('commit', '-qm', 'Reviewed baseline');
+  const base = git('rev-parse', 'HEAD');
+  git('commit', '--allow-empty', '-qm', 'Change to review');
+  const head = git('rev-parse', 'HEAD');
+  const invoke = (...args) => spawnSync(process.execPath, [
+    cli, 'guard', '--base', base, '--head', head, '--policy', 'policy.json', '--json', ...args,
+  ], {cwd: root, encoding: 'utf8'});
+  assert.equal(invoke().status, 2);
+  put('base-leaks.json', []);
+  put('head-leaks.json', [{
+    File: 'source.js', RuleID: 'example-rule', StartLine: 3, StartColumn: 1,
+    Secret: 'synthetic-payload-canary',
+  }]);
+  const result = invoke('--base-gitleaks', 'base-leaks.json', '--head-gitleaks', 'head-leaks.json');
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).findings[0].detector, 'example-rule');
+  assert(!result.stdout.includes('synthetic-payload-canary'));
+});

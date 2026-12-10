@@ -175,7 +175,7 @@ const defaultBlockingRules = [
   'missing-required', 'protected-mapping-change', 'required-key-removed', 'protected-binding-changed',
   'contract-tightened', 'referenced-key-removed',
 ];
-const configurableRules = new Set([...defaultBlockingRules, 'undeclared-reference', 'potential-public-sensitive-key']);
+const configurableRules = new Set([...defaultBlockingRules, 'undeclared-reference', 'potential-public-sensitive-key', 'possible-secret-exposure']);
 
 export function readPolicy(text) {
   const value = JSON.parse(text);
