@@ -63,3 +63,14 @@ test('audit history is a read-only project resource', async () => {
   assert.deepEqual(body.items, [{scanId: 'scan', action: 'scan.published'}]);
   assert.deepEqual(ids, ['billing']);
 });
+
+test('published contract changes preserve known constraint names only', async () => {
+  const {safeReport} = await import('../src/server/report.mjs');
+  const report = {
+    version: 1, revision: 'b'.repeat(40), checks: [],
+    findings: [{rule: 'contract-tightened', target: 'app/prod', key: 'PORT', changes: ['maximum']}],
+  };
+  assert.deepEqual(safeReport(report).findings[0].changes, ['maximum']);
+  report.findings[0].changes = ['arbitrary payload canary'];
+  assert.throws(() => safeReport(report), TypeError);
+});

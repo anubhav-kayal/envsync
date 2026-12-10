@@ -1,3 +1,4 @@
+import {contractChanges} from './contract-changes.mjs';
 import {readKubernetesWiring} from './kubernetes.mjs';
 import {readWiring, wiringEvidence} from './compose.mjs';
 import { keyPattern } from './scan.mjs';
@@ -93,7 +94,7 @@ function workloadIdentity(target) {
   return binding && JSON.stringify([binding.file, binding.workload, binding.container]);
 }
 
-export function guard(base, head, before, after) {
+export function guard(base, head, before, after, references = []) {
   const fingerprint = finding => JSON.stringify([finding.rule, finding.target, finding.key, finding.binding?.key]);
   const existing = new Set(before.findings.map(fingerprint));
   const findings = after.findings.filter(finding => !existing.has(fingerprint(finding)));
@@ -106,6 +107,8 @@ export function guard(base, head, before, after) {
       findings.push({rule: 'protected-mapping-change', target: target.id});
       continue;
     }
+    const scoped = references.filter(ref => next.root === '.' || ref.file.startsWith(next.root + '/'));
+    findings.push(...contractChanges(target, next, scoped));
     for (const key of target.required) {
       if (!next.required.includes(key)) {
         findings.push({rule: 'required-key-removed', target: target.id, key});
@@ -165,6 +168,7 @@ export function validate(target, {values, findings}) {
 
 const defaultBlockingRules = [
   'missing-required', 'protected-mapping-change', 'required-key-removed', 'protected-binding-changed',
+  'contract-tightened', 'referenced-key-removed',
 ];
 const configurableRules = new Set([...defaultBlockingRules, 'undeclared-reference', 'potential-public-sensitive-key']);
 

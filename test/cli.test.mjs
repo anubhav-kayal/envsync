@@ -112,3 +112,32 @@ test('Doctor discovers references before setup and init preserves existing files
   assert.equal(invoke('init').status, 2);
   assert.deepEqual(JSON.parse(invoke('doctor', '--json').stdout).findings, []);
 });
+
+test('Guard and schema diff report a stricter contract from immutable revisions', t => {
+  const root = mkdtempSync(join(tmpdir(), 'envsync-contract-diff-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const git = (...args) => execFileSync('git', args, {cwd: root, stdio: ['ignore', 'pipe', 'pipe']}).toString().trim();
+  git('init', '-q');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  const put = (name, contents) => writeFileSync(join(root, name), JSON.stringify(contents));
+  put('envsync.json', {targets: [
+    {component: 'app', environment: 'test', root: '.', scope: 'test', schema: 'schema.json'},
+  ]});
+  const configure = maximum => {
+    put('schema.json', {type: 'object', properties: {PORT: {type: 'integer', maximum}}});
+    git('add', '.');
+    git('commit', '-qm', 'Set bound ' + maximum);
+    return git('rev-parse', 'HEAD');
+  };
+  const base = configure(9000);
+  const head = configure(8000);
+  const invoke = (...args) => spawnSync(process.execPath, [cli, ...args, '--json'], {cwd: root, encoding: 'utf8'});
+  const review = invoke('guard', '--base', base, '--head', head, '--block');
+  assert.equal(review.status, 1, review.stderr);
+  assert.deepEqual(JSON.parse(review.stdout).findings[0].changes, ['maximum']);
+  const diff = invoke('diff', '--base-ref', base, '--head-ref', head, '--component', 'app', '--environment', 'test');
+  assert.equal(diff.status, 0, diff.stderr);
+  assert.deepEqual(JSON.parse(diff.stdout).checks, [{key: 'PORT', status: 'changed', changes: ['maximum']}]);
+});

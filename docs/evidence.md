@@ -27,3 +27,17 @@ The base revision establishes protected target mappings and required keys. Guard
 Readiness and Guard policy outcomes are separate. An unknown result can accompany a successful exit. Select a deployment enforcement policy appropriate to your inventory coverage.
 
 Exit status 0 indicates successful execution without a configured policy violation. Exit status 1 indicates a blocking Guard finding or a validation error. Exit status 2 indicates an invocation or execution failure.
+
+## Review contract changes
+
+Compare a single target across two immutable revisions.
+
+```sh
+envsync diff --base-ref BASE_SHA --head-ref HEAD_SHA --component billing --environment production
+```
+
+The diff reports property additions, removals, and changes to supported validation and sensitivity fields. It contains no configuration values.
+
+Guard can flag type changes, stricter length or numeric bounds, newly required formats, removal of a sensitive annotation, and removal of an optional declaration still referenced in the target. A tightening is a potential breaking change. Existing values may already satisfy the new contract.
+
+Start with advisory review before making contract tightening a required check for an existing repository.

@@ -3,11 +3,12 @@ import {keyPattern} from '../scan.mjs';
 const MAX_ITEMS = 5000;
 const identifier = /^[\w.-]{1,100}$/;
 const targetPattern = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+const supportedChanges = new Set(['type', 'minLength', 'minimum', 'maximum', 'format', 'sensitivity']);
 const revisionPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const knownRules = new Set([
   'missing-required', 'undeclared-reference', 'potential-public-sensitive-key',
   'protected-mapping-change', 'required-key-removed', 'protected-binding-changed',
-  'required-inventory-unknown',
+  'required-inventory-unknown', 'contract-tightened', 'referenced-key-removed',
 ]);
 
 function list(value, transform) {
@@ -43,6 +44,12 @@ export function safeReport(input) {
       target: field(finding.target, targetPattern),
       ...(finding.key === undefined ? {} : {key: field(finding.key, keyPattern)}),
       evidence: evidence(finding.evidence),
+      ...(finding.rule === 'contract-tightened' && finding.changes ? {
+        changes: list(finding.changes, change => {
+          if (!supportedChanges.has(change)) throw new TypeError();
+          return change;
+        }),
+      } : {}),
     };
   });
   const checks = list(input.checks, check => {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readSync, unlinkSync, writeFileSync, statSync } from 'node:fs';
+import {compareContracts} from './contract-changes.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, publishScan} from './provider.mjs';
@@ -53,7 +54,7 @@ async function run(command, args) {
     doctor: {...scans, ...filters, ...inventories},
     validate: {...filters, dotenv: {type: 'string'}, 'env-file': {type: 'string'}},
     run: {...filters, dotenv: {type: 'string'}},
-    diff: {from: {type: 'string'}, to: {type: 'string'}},
+    diff: {from: {type: 'string'}, to: {type: 'string'}, 'base-ref': {type: 'string'}, 'head-ref': {type: 'string'}, ...filters},
     guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, ...inventories},
   };
   if (!Object.hasOwn(options, command)) throw new Error('Unknown command.');
@@ -79,7 +80,7 @@ async function run(command, args) {
         console.log(section + ' (' + collection.length + ')');
         for (const item of collection) {
           const location = item.file && item.line ? item.file + ':' + item.line + ':' + item.column : item.file;
-          console.log('  ' + JSON.stringify([item.rule, item.key, item.target, item.status, item.confidence, location, item.reason, item.remediation, item.occurredAt]
+          console.log('  ' + JSON.stringify([item.rule, item.key, item.target, item.status, item.confidence, location, item.reason, item.remediation, item.occurredAt, item.changes?.join(', ')]
             .filter(Boolean).join('  ')));
           for (const ref of item.evidence ?? []) console.log('    ' + JSON.stringify(ref.file + ':' + ref.line + ':' + ref.column));
         }
@@ -109,6 +110,19 @@ async function run(command, args) {
     return 0;
   }
 
+  if (command === 'diff' && (values['base-ref'] || values['head-ref'])) {
+    if (!values['base-ref'] || !values['head-ref'] || !values.component || !values.environment || values.from || values.to) {
+      throw new Error('Select both ref revisions and one contract target.');
+    }
+    const id = values.component + '/' + values.environment;
+    const select = ref => contract(checkout(ref)).find(target => target.id === id);
+    const previous = select(values['base-ref']);
+    const next = select(values['head-ref']);
+    if (!previous || !next) throw new Error('Contract target must be present in both revisions.');
+    report({checks: compareContracts(previous, next)});
+    return 0;
+  }
+
   if (command === 'diff') {
     const left = readInventory(values.from);
     const right = readInventory(values.to);
@@ -132,8 +146,9 @@ async function run(command, args) {
     const baseScopes = new Set(baseTargets.map(target => target.scope));
     const trusted = new Map([...snapshots].filter(([scope]) => baseScopes.has(scope)));
     const before = doctor(scan(baseTree), baseTargets, trusted);
-    const after = doctor(scan(headTree), headTargets, trusted);
-    const findings = guard(baseTargets, headTargets, before, after);
+    const facts = scan(headTree);
+    const after = doctor(facts, headTargets, trusted);
+    const findings = guard(baseTargets, headTargets, before, after, facts.references);
     if (policy.requireFreshInventory) {
       for (const check of after.checks.filter(check => check.status === 'unknown')) {
         findings.push({rule: 'required-inventory-unknown', target: check.target, key: check.key, evidence: check.evidence});
