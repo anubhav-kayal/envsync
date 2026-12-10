@@ -11,7 +11,7 @@ async function start() {
   const port = Number(PORT);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error();
   const projects = readProjects(await readFile(ENVSYNC_PROJECTS_FILE, 'utf8'));
-  const pool = new pg.Pool({connectionString: process.argv[2] === 'migrate' ? (ADMIN_DATABASE_URL ?? DATABASE_URL) : DATABASE_URL, max: 10, statement_timeout: 5000});
+  const pool = new pg.Pool({connectionString: process.argv[2] === 'migrate' ? (ADMIN_DATABASE_URL || DATABASE_URL) : DATABASE_URL, max: 10, statement_timeout: 5000});
   if (process.argv[2] === 'migrate') {
     try {
       await pool.query(schema + isolation);
