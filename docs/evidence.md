@@ -16,6 +16,8 @@ An inventory scope identifies one target from the collector's perspective. It ca
 - Absent means a fresh, complete inventory for that scope omits a required key.
 - Unknown means EnvSync lacks the evidence necessary to make either claim.
 
+An unknown check carries a reason: `no-inventory-for-scope`, `stale-inventory`, `inventory-dated-in-future`, `partial-inventory`, `key-not-covered`, or `binding-not-checkable`. A snapshot is stale after 24 hours unless `--max-age HOURS` sets a different limit.
+
 An inventory is an observation. Its contents do not verify application runtime wiring, credential validity, or authorization. EnvSync accepts an inventory file supplied by the caller; the caller is responsible for its provenance.
 
 ## Public prefixes

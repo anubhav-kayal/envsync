@@ -70,6 +70,17 @@ test('a rejected line is reported once and only declared names are echoed', () =
   ]);
 });
 
+test('unknown readiness explains the gap and honors a custom maximum age', () => {
+  const observedAt = new Date(Date.now() - 48 * 3600000).toISOString();
+  const snapshot = {observedAt, scope: 'prod', complete: true, keys: []};
+  const check = (snapshots, options) => doctor({references: [], skipped: []}, [target], snapshots, options).checks[0];
+  assert.equal(check(new Map()).reason, 'no-inventory-for-scope');
+  assert.equal(check(new Map([['prod', snapshot]])).reason, 'stale-inventory');
+  assert.equal(check(new Map([['prod', snapshot]]), {maxAgeMs: 72 * 3600000}).status, 'absent');
+  const partial = {...snapshot, observedAt: new Date().toISOString(), complete: false};
+  assert.equal(check(new Map([['prod', partial]])).reason, 'partial-inventory');
+});
+
 test('sensitive keys are flagged under each public bundler prefix', () => {
   const keys = ['NEXT_PUBLIC_A', 'VITE_A', 'REACT_APP_A', 'EXPO_PUBLIC_A', 'NUXT_PUBLIC_A', 'GATSBY_A', 'PUBLIC_A'];
   const exposed = {

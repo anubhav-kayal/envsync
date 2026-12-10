@@ -11,6 +11,7 @@ export function impact(report, key) {
       target: check.target,
       key,
       status: check.status,
+      ...(check.reason && {reason: check.reason}),
       binding: check.binding,
     })),
     skipped: report.skipped,

@@ -61,18 +61,28 @@ export function inventory(input) {
   return input;
 }
 
-export function readiness(snapshot, scope, key, now = Date.now()) {
-  if (!snapshot || snapshot.scope !== scope) return 'unknown';
+export const defaultMaxAgeMs = 24 * 60 * 60 * 1000;
+
+export function assess(snapshot, scope, key, now = Date.now(), maxAgeMs = defaultMaxAgeMs) {
+  const unknown = reason => ({status: 'unknown', reason});
+  if (!snapshot || snapshot.scope !== scope) return unknown('no-inventory-for-scope');
   const age = now - Date.parse(snapshot.observedAt);
-  if (age < 0 || age > 86400000) return 'unknown';
-  if (snapshot.keys.includes(key)) return 'present';
-  return snapshot.complete && (!snapshot.coveredKeys || snapshot.coveredKeys.includes(key)) ? 'absent' : 'unknown';
+  if (age < 0) return unknown('inventory-dated-in-future');
+  if (age > maxAgeMs) return unknown('stale-inventory');
+  if (snapshot.keys.includes(key)) return {status: 'present'};
+  if (!snapshot.complete) return unknown('partial-inventory');
+  if (snapshot.coveredKeys && !snapshot.coveredKeys.includes(key)) return unknown('key-not-covered');
+  return {status: 'absent'};
+}
+
+export function readiness(snapshot, scope, key, now, maxAgeMs) {
+  return assess(snapshot, scope, key, now, maxAgeMs).status;
 }
 
 // Prefixes that common bundlers inline into code shipped to the browser or app.
 const publicPrefix = /^(NEXT_PUBLIC_|VITE_|REACT_APP_|EXPO_PUBLIC_|NUXT_PUBLIC_|GATSBY_|PUBLIC_)/;
 
-export function doctor(scan, targets, snapshots) {
+export function doctor(scan, targets, snapshots, {maxAgeMs = defaultMaxAgeMs} = {}) {
   const findings = [];
   const checks = [];
   for (const target of targets) {
@@ -80,9 +90,11 @@ export function doctor(scan, targets, snapshots) {
     const snapshot = snapshots.get(target.scope);
     for (const key of target.required) {
       const binding = wiringEvidence(target, key);
-      const status = binding.kind === 'inventory' ? readiness(snapshot, target.scope, binding.key) : 'unknown';
+      const {status, reason} = binding.kind === 'inventory'
+        ? assess(snapshot, target.scope, binding.key, Date.now(), maxAgeMs)
+        : {status: 'unknown', reason: 'binding-not-checkable'};
       const evidence = references.filter(ref => ref.key === key);
-      checks.push({target: target.id, key, status, observedAt: snapshot?.observedAt, evidence, binding});
+      checks.push({target: target.id, key, status, ...(reason && {reason}), observedAt: snapshot?.observedAt, evidence, binding});
       if (status === 'absent') findings.push({rule: 'missing-required', target: target.id, key, evidence, binding});
     }
     for (const ref of references) {

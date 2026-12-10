@@ -241,4 +241,5 @@ test('CLI explains expected failures without quoting file contents', t => {
   assert.equal(malformed.includes('synthetic-canary'), false);
   assert.match(invoke('validate'), /envsync\.json/);
   assert.match(invoke('scan', '--ref', 'no-such-ref'), /Unknown Git revision/);
+  assert.match(invoke('doctor', '--max-age', 'soon'), /--max-age/);
 });

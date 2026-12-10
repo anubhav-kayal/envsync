@@ -62,7 +62,7 @@ async function run(command, args) {
   const common = {json: {type: 'boolean'}};
   const scans = {ref: {type: 'string'}};
   const filters = {component: {type: 'string'}, environment: {type: 'string'}};
-  const inventories = {inventory: {type: 'string', multiple: true}};
+  const inventories = {inventory: {type: 'string', multiple: true}, 'max-age': {type: 'string'}};
   const options = {
     init: {},
     access: {projects: {type: 'string'}, oidc: {type: 'string'}, subject: {type: 'string'},
@@ -95,6 +95,11 @@ async function run(command, args) {
   const {values, positionals} = parseArgs({
     args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access'].includes(command),
   });
+  const maxAge = values['max-age'];
+  if (maxAge !== undefined && !/^[1-9]\d{0,3}$/.test(maxAge)) {
+    throw new EnvSyncError('--max-age takes a whole number of hours from 1 to 9999.');
+  }
+  const freshness = maxAge === undefined ? {} : {maxAgeMs: Number(maxAge) * 60 * 60 * 1000};
   const snapshots = new Map();
   for (const file of values.inventory ?? []) {
     const snapshot = readInventory(file);
@@ -248,9 +253,9 @@ async function run(command, args) {
     const headTargets = contract(headTree);
     const baseScopes = new Set(baseTargets.map(target => target.scope));
     const trusted = new Map([...snapshots].filter(([scope]) => baseScopes.has(scope)));
-    const before = doctor(scan(baseTree), baseTargets, trusted);
+    const before = doctor(scan(baseTree), baseTargets, trusted, freshness);
     const facts = scan(headTree);
-    const after = doctor(facts, headTargets, trusted);
+    const after = doctor(facts, headTargets, trusted, freshness);
     const findings = guard(baseTargets, headTargets, before, after, facts.references);
     const requireLeakReports = (values.block || policy.mode === 'blocking')
       && policy.blockingRules.includes('possible-secret-exposure');
@@ -331,7 +336,7 @@ async function run(command, args) {
     return runChild(childArgs, env);
   }
   const facts = scan(tree);
-  const result = doctor(facts, targets, snapshots);
+  const result = doctor(facts, targets, snapshots, freshness);
   if (values.gitleaks) result.findings.push(...leakFindings(importGitleaks(input(values.gitleaks)), targets));
   if (command === 'impact') {
     if (positionals.length !== 1) throw new EnvSyncError('Impact requires one key.');
