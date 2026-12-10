@@ -29,3 +29,33 @@ A listed path proves that metadata exists for that key. It does not prove the la
 Use OpenBao's native tooling for reads, injection, writes, audit, rollback, and key lifecycle. Keep workloads and collector credentials separate.
 
 Treat inventory as confidential metadata. Only upload it to systems authorized to see the names of the keys and the deployment scope.
+
+## Review version history
+
+Version history requires a separate read capability on the protected key's **metadata** path. The inventory-only list policy intentionally cannot inspect individual versions.
+
+```hcl
+path "kv/metadata/billing/production/DB_URL" {
+  capabilities = ["read"]
+}
+```
+
+Supply the scoped token to EnvSync and request the key explicitly.
+
+```sh
+envsync history DB_URL --provider-config collector.json
+```
+
+The report contains a current version number, creation timestamps, and deletion or destruction state. It omits stored values and provider custom metadata. An available version is a provider metadata observation and does not establish that its credential still works.
+
+For rotation or rollback, use the provider's native operation and rerun EnvSync history to review the resulting metadata. A rollback is subject to OpenBao policies and any check-and-set requirements.
+
+## Verify against a test provider
+
+Use a disposable OpenBao namespace with one known test key. Configure an inventory token with list permission only. Optionally configure a second token with read access to the test key's metadata only.
+
+```sh
+node scripts/smoke-openbao.mjs collector.json DB_URL
+```
+
+The smoke test takes `ENVSYNC_PROVIDER_TOKEN` for inventory and optional `ENVSYNC_HISTORY_TOKEN` for version metadata. It verifies the positive metadata capabilities and the negative permission boundary on value retrieval. Use the provider's trusted HTTPS certificate, or set `NODE_EXTRA_CA_CERTS` to its local CA certificate during a test.

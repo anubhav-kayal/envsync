@@ -4,7 +4,7 @@ import {compareInventories, driftPolicy} from './drift.mjs';
 import {compareContracts} from './contract-changes.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
 import {randomUUID} from 'node:crypto';
-import {openBaoInventory, publishScan} from './provider.mjs';
+import {openBaoInventory, openBaoVersions, publishScan} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {runtimeEnvironment, runChild} from './runtime.mjs';
 import {safeReport} from './server/report.mjs';
@@ -47,7 +47,7 @@ async function run(command, args) {
     impact: {...scans, ...filters, ...inventories},
     graph: {...scans, ...filters, ...inventories},
     diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
-    history: {events: {type: 'string'}, deployment: {type: 'string'}},
+    history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
     publish: {address: {type: 'string'}, project: {type: 'string'}, file: {type: 'string'}, id: {type: 'string'}},
     scan: scans,
@@ -63,7 +63,7 @@ async function run(command, args) {
   const childArgs = separator < 0 ? [] : args.slice(separator + 1);
   if (command === 'run' && !childArgs.length) throw new Error('Expected a command after --.');
   const {values, positionals} = parseArgs({
-    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact'].includes(command),
+    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history'].includes(command),
   });
   const snapshots = new Map();
   for (const file of values.inventory ?? []) {
@@ -90,6 +90,18 @@ async function run(command, args) {
   };
 
   if (command === 'history') {
+    if (values['provider-config']) {
+      if (positionals.length !== 1 || values.events || values.deployment) throw new Error('Select one provider key.');
+      const config = JSON.parse(input(values['provider-config']));
+      const history = await openBaoVersions(config, process.env.ENVSYNC_PROVIDER_TOKEN, positionals[0]);
+      if (values.json) console.log(JSON.stringify({version: 1, ...history}, null, 2));
+      else {
+        console.log(history.key + ' · ' + history.scope + ' · Current version ' + history.currentVersion);
+        for (const version of history.versions) console.log([version.version, version.state, version.createdAt].join('  '));
+      }
+      return 0;
+    }
+    if (positionals.length) throw new Error('Provider history requires a provider config.');
     const events = JSON.parse(input(values.events));
     const deployment = JSON.parse(input(values.deployment));
     report({events: correlate(events, deployment)});

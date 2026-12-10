@@ -32,3 +32,31 @@ test('report publisher requires HTTPS and sends its idempotency key', async () =
   }), {id: 'scan-id'});
   await assert.rejects(publishScan(payload, async () => new Response(null, {status: 409})));
 });
+
+test('version history reports metadata and excludes custom metadata or payloads', async () => {
+  const {openBaoVersions} = await import('../src/provider.mjs');
+  const result = await openBaoVersions(config, 'token', 'DB_URL', async (url, options) => {
+    assert.equal(url.href, 'https://bao.example.invalid/v1/kv/metadata/billing/prod/DB_URL');
+    assert.equal(options.redirect, 'error');
+    return Response.json({data: {
+      current_version: 2,
+      custom_metadata: {secret: 'synthetic-value'},
+      versions: {
+        1: {created_time: '2026-12-09T12:00:00Z', deletion_time: '2026-12-10T13:00:00Z', destroyed: true},
+        2: {created_time: '2026-12-10T12:00:00Z', deletion_time: '', destroyed: false},
+      },
+    }});
+  });
+  assert.equal(result.currentVersion, 2);
+  assert.deepEqual(result.versions.map(({version, state}) => ({version, state})), [
+    {version: 2, state: 'available'}, {version: 1, state: 'destroyed'},
+  ]);
+  assert(!JSON.stringify(result).includes('synthetic-value'));
+});
+
+test('version history does not request invalid provider paths', async () => {
+  const {openBaoVersions} = await import('../src/provider.mjs');
+  await assert.rejects(openBaoVersions(config, 'token', '../INVALID', () => assert.fail()));
+  await assert.rejects(openBaoVersions(config, 'token', 'NOT_LISTED',
+    async () => new Response(null, {status: 403})), /version metadata/);
+});
