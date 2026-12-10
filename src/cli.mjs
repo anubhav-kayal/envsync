@@ -5,7 +5,7 @@ import {compareContracts} from './contract-changes.mjs';
 import {awsInventory, rotateAwsSecret} from './aws-inventory.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
 import {randomUUID} from 'node:crypto';
-import {openBaoInventory, openBaoVersions, publishScan, rollbackKV} from './provider.mjs';
+import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolicyRequest} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {runtimeEnvironment, runChild} from './runtime.mjs';
 import {safeReport} from './server/report.mjs';
@@ -53,6 +53,7 @@ async function run(command, args) {
     rotate: {'provider-config': {type: 'string'}, 'request-id': {type: 'string'}, apply: {type: 'boolean'}},
     rollback: {'provider-config': {type: 'string'}, version: {type: 'string'},
       'expect-current': {type: 'string'}, apply: {type: 'boolean'}},
+    policy: {address: {type: 'string'}, project: {type: 'string'}, patch: {type: 'string'}, 'if-version': {type: 'string'}},
     publish: {address: {type: 'string'}, project: {type: 'string'}, file: {type: 'string'}, id: {type: 'string'}},
     scan: scans,
     trace: {...scans, component: filters.component},
@@ -150,6 +151,16 @@ async function run(command, args) {
     else if (['gcp-secret-manager', 'azure-key-vault'].includes(provider)) result = cloudInventory(config);
     else if (['openbao', 'vault'].includes(provider)) result = await openBaoInventory(config, process.env.ENVSYNC_PROVIDER_TOKEN);
     else throw new Error('Unknown inventory provider.');
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+
+  if (command === 'policy') {
+    const patch = values.patch === undefined ? undefined : JSON.parse(input(values.patch));
+    const result = await projectPolicyRequest({
+      address: values.address, project: values.project,
+      token: process.env.ENVSYNC_PROJECT_TOKEN, version: values['if-version'], patch,
+    });
     console.log(JSON.stringify(result, null, 2));
     return 0;
   }

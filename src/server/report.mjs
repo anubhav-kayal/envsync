@@ -69,10 +69,12 @@ export function readProjects(raw) {
     const id = field(item.id, identifier);
     const reader = field(item.reader, /^[a-zA-Z0-9_-]{32,128}$/);
     const writer = field(item.writer, /^[a-zA-Z0-9_-]{32,128}$/);
-    if (projects.has(id) || credentials.has(reader) || credentials.has(writer) || reader === writer) throw new TypeError();
-    credentials.add(reader);
-    credentials.add(writer);
-    projects.set(id, {reader, writer});
+    const maintainer = item.maintainer === undefined ? undefined : field(item.maintainer, /^[a-zA-Z0-9_-]{32,128}$/);
+    const tokens = [reader, writer, ...(maintainer ? [maintainer] : [])];
+    if (projects.has(id) || tokens.some(token => credentials.has(token))
+      || new Set(tokens).size !== tokens.length) throw new TypeError();
+    for (const token of tokens) credentials.add(token);
+    projects.set(id, {reader, writer, maintainer});
   }
   if (!projects.size) throw new TypeError();
   return projects;

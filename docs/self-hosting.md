@@ -81,3 +81,18 @@ Set `ADMIN_DATABASE_URL` for migrations and use the restricted role for `DATABAS
 The application binds project scope for each database transaction. Policies then restrict records to that project, in addition to the authorization and query filters already applied by the API. Keep the migration role out of the application environment. Run the live test with at least two projects to verify credential separation. Database scope is defense in depth for application queries. A compromised runtime with direct database access can set its own project context.
 
 Run `node scripts/check-isolation.mjs` with the restricted role's `DATABASE_URL` to test policies independently of API authorization. The script uses synthetic project identifiers and rolls back its database changes.
+
+## Shared project policy
+
+Add an optional, distinct `maintainer` token to the project's credential configuration. A reader can inspect the saved policy. Only a maintainer token can edit it. Keep the maintainer credential separate from scan publishers.
+
+```sh
+envsync policy --address https://envsync.example.org --project billing
+envsync policy --address https://envsync.example.org --project billing --patch policy-edit.json --if-version 0
+```
+
+Provide the project token through `ENVSYNC_PROJECT_TOKEN`. A policy patch accepts an enforcement mode, blocking rules, and the fresh-inventory setting. A stale update is rejected. Re-read the current version before applying edits.
+
+For restricted database roles, add `GRANT SELECT, INSERT, UPDATE ON envsync_policies TO envsync_runtime;` after migration. The project policy table uses the same project-scoped row isolation as reports.
+
+A shared policy is a draft for review and distribution. Pull request Guard still reads its enforcement policy from the protected base commit. After review, commit the chosen shared policy fields to that branch.

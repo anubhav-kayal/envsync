@@ -1,5 +1,6 @@
 import {createHash, timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
+import {servePolicy} from './project-policy.mjs';
 import {graph, safeReport} from './report.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -10,11 +11,12 @@ function problem(response, status, title) {
   reply(response, status, {title, status}, 'application/problem+json');
 }
 
-function reply(response, status, data, contentType = 'application/json') {
+function reply(response, status, data, contentType = 'application/json', headers = {}) {
   response.writeHead(status, {
     'content-type': contentType,
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
+    ...headers,
   });
   response.end(JSON.stringify(data));
 }
@@ -33,6 +35,7 @@ async function parseBody(request) {
 export function application({store, projects, oidc, assets = new Map()}) {
   const auth = new Map([...projects].map(([id, roles]) => [id, {
     reader: digest(roles.reader), writer: digest(roles.writer),
+    maintainer: roles.maintainer ? digest(roles.maintainer) : null,
   }]));
   return createServer({requestTimeout: 10000, headersTimeout: 5000}, async (request, response) => {
     try {
@@ -53,17 +56,23 @@ export function application({store, projects, oidc, assets = new Map()}) {
       }
       const match = /^\/v1\/projects\/([\w.-]+)\/scans(?:\/([a-f0-9-]+)(\/graph)?)?$/.exec(url.pathname);
       const audit = /^\/v1\/projects\/([\w.-]+)\/audit-events$/.exec(url.pathname);
-      if (!match && !audit) return problem(response, 404, 'Resource not found');
-      const [, project, id, graphPath] = match ?? audit;
-      const write = request.method === 'POST' && !id && !audit;
-      if (!write && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
+      const policy = /^\/v1\/projects\/([\w.-]+)\/policy$/.exec(url.pathname);
+      if (!match && !audit && !policy) return problem(response, 404, 'Resource not found');
+      const [, project, id, graphPath] = match ?? audit ?? policy;
+      const write = request.method === 'POST' && Boolean(match) && !id;
+      const editPolicy = request.method === 'PATCH' && Boolean(policy);
+      if (!write && !editPolicy && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
       const credentials = auth.get(project);
       const token = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
-      const role = write ? 'writer' : 'reader';
-      const bearer = credentials && token && timingSafeEqual(digest(token[1]), credentials[role]);
-      if (!bearer && (write || !oidc?.canRead(request, project))) {
+      const role = write ? 'writer' : editPolicy ? 'maintainer' : 'reader';
+      const tokenDigest = token && digest(token[1]);
+      const bearer = credentials?.[role] && tokenDigest && timingSafeEqual(tokenDigest, credentials[role]);
+      const maintainerRead = policy && !editPolicy && credentials?.maintainer && tokenDigest
+        && timingSafeEqual(tokenDigest, credentials.maintainer);
+      if (!bearer && !maintainerRead && (write || editPolicy || !oidc?.canRead(request, project))) {
         return problem(response, 401, 'Authorization required');
       }
+      if (policy) return await servePolicy({request, response, project, store, reply, problem, parseBody});
       if (write) {
         const scanId = request.headers['idempotency-key'];
         if (!uuid.test(scanId ?? '')) return problem(response, 400, 'A UUID idempotency key is required');

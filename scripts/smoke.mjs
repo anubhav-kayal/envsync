@@ -66,4 +66,26 @@ assert.deepEqual(graph.files, ['billing.ts']);
 assert.deepEqual(graph.targets, ['billing/production']);
 const audit = JSON.parse(await expect(root + '/audit-events', 200, read));
 assert.equal(audit.items.filter(item => item.scanId === id && item.action === 'scan.published').length, 1);
+if (project.maintainer) {
+  const path = root + '/policy';
+  const initial = await send(path, {token: project.reader});
+  assert.equal(initial.status, 200);
+  const version = initial.headers.get('etag');
+  const {policy} = await initial.json();
+  const edit = token => fetch(new URL(path, address), {
+    method: 'PATCH', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: {authorization: 'Bearer ' + token, 'content-type': 'application/merge-patch+json', 'if-match': version},
+    body: JSON.stringify(policy),
+  });
+  const unauthorized = await edit(project.writer);
+  assert.equal(unauthorized.status, 401);
+  await unauthorized.body?.cancel();
+  const saved = await edit(project.maintainer);
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).policy, policy);
+  const stale = await edit(project.maintainer);
+  assert.equal(stale.status, 412);
+  await stale.body?.cancel();
+  console.log('Project policy honors role separation and rejects stale edits.');
+}
 console.log('Dashboard assets, scoped access, persistence, graph, audit, and idempotent publishing passed.');

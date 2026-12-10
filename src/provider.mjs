@@ -167,3 +167,25 @@ export async function publishScan({address, project, token, id, report}, request
   if (response.status !== 201) throw new Error('Report was not accepted.');
   return {id};
 }
+
+export async function projectPolicyRequest({address, project, token, version, patch}, request = fetch) {
+  if (!token || typeof project !== 'string' || !segmentPattern.test(project)
+    || project === '.' || project === '..'
+    || (patch !== undefined && !/^\d+$/.test(version ?? ''))
+    || (patch === undefined && version !== undefined)) throw new Error('Invalid policy request.');
+  const url = providerUrl(address, '/v1/projects/' + project + '/policy');
+  const headers = {authorization: 'Bearer ' + token};
+  const options = {headers, redirect: 'error', signal: AbortSignal.timeout(10000)};
+  if (patch !== undefined) {
+    headers['if-match'] = '"' + version + '"';
+    headers['content-type'] = 'application/merge-patch+json';
+    options.method = 'PATCH';
+    options.body = JSON.stringify(patch);
+  }
+  const response = await request(url, options);
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error('Project policy request failed.');
+  }
+  return jsonBody(response);
+}

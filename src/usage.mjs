@@ -10,6 +10,7 @@ const commands = {
   impact: ['KEY [--environment NAME] [--inventory FILE] [--json]', 'Inspect references and target checks for a variable.'],
   graph: ['[--component NAME] [--environment NAME] [--inventory FILE]', 'Export configuration relationships as JSON.'],
   inventory: ['--config FILE', 'Collect metadata from a supported provider.'],
+  policy: ['--address URL --project NAME [--patch FILE --if-version N]', 'Read or edit the shared project policy.'],
   publish: ['--address URL --project NAME --file REPORT [--id UUID]', 'Send a metadata report to a self-hosted instance.'],
   diagnose: ['--log FILE [--environment NAME] [--inventory FILE] [--json]', 'Match sanitized logs against known configuration failure patterns.'],
   rotate: ['KEY --provider-config FILE [--apply --request-id UUID] [--json]', 'Plan or trigger an existing AWS Secrets Manager rotation.'],

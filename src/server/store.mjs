@@ -18,11 +18,23 @@ CREATE TABLE IF NOT EXISTS envsync_audit_events (
 );
 CREATE INDEX IF NOT EXISTS envsync_audit_recent
   ON envsync_audit_events(project, occurred_at DESC, scan_id DESC);
+CREATE TABLE IF NOT EXISTS envsync_policies (
+  project text PRIMARY KEY,
+  version integer NOT NULL CHECK (version > 0),
+  policy jsonb NOT NULL
+);
 `;
 
 export const isolation = `
 ALTER TABLE envsync_scans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE envsync_audit_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE envsync_policies ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS envsync_policies_project ON envsync_policies;
+CREATE POLICY envsync_policies_project ON envsync_policies USING (
+  project = current_setting('envsync.project', true)
+) WITH CHECK (
+  project = current_setting('envsync.project', true)
+);
 DROP POLICY IF EXISTS envsync_scans_project ON envsync_scans;
 CREATE POLICY envsync_scans_project ON envsync_scans USING (
   project = current_setting('envsync.project', true)
@@ -42,8 +54,8 @@ export async function verifyRestrictedRole(pool) {
     SELECT current_user AS role,
       bool_and(c.relrowsecurity AND NOT pg_has_role(c.relowner, 'USAGE')) AS isolated
     FROM pg_class c
-    WHERE c.oid IN ('envsync_scans'::regclass, 'envsync_audit_events'::regclass)
-    HAVING count(*) = 2
+    WHERE c.oid IN ('envsync_scans'::regclass, 'envsync_audit_events'::regclass, 'envsync_policies'::regclass)
+    HAVING count(*) = 3
   `);
   const [{role, isolated} = {}] = result.rows;
   const {rows: [privileges]} = await pool.query(
@@ -112,6 +124,20 @@ export function postgresStore(pool) {
         ORDER BY occurred_at DESC, scan_id DESC LIMIT 50
       `, [project]);
       return rows;
+    },
+    async getPolicy(project) {
+      const {rows} = await scoped(project, 'SELECT version, policy FROM envsync_policies WHERE project = $1', [project]);
+      return rows[0] ?? null;
+    },
+    async updatePolicy(project, expectedVersion, policy) {
+      const query = expectedVersion === 0
+        ? `INSERT INTO envsync_policies(project, version, policy)
+           SELECT $1, 1, $3::jsonb WHERE $2::integer = 0
+           ON CONFLICT (project) DO NOTHING RETURNING version, policy`
+        : `UPDATE envsync_policies SET version = version + 1, policy = $3
+           WHERE project = $1 AND version = $2 RETURNING version, policy`;
+      const {rows} = await scoped(project, query, [project, expectedVersion, policy]);
+      return rows[0] ?? null;
     },
     async prune(project) {
       await scoped(project, `
