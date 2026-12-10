@@ -70,3 +70,5 @@ Doctor can discover references before setup. Init drafts the schema and developm
 For an immutable scan, pass `--ref HEAD`. JSON output is available for automation. Run any command with `--help` to see its flags.
 
 The dashboard is optional. A project can run local analysis and Guard without accounts or a server.
+
+Use [inventory drift review](docs/drift.md) to compare metadata snapshots and document intentional differences.

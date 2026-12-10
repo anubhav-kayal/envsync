@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readSync, unlinkSync, writeFileSync, statSync } from 'node:fs';
+import {compareInventories, driftPolicy} from './drift.mjs';
 import {compareContracts} from './contract-changes.mjs';
 import {printHelp, knownCommand} from './usage.mjs';
 import {randomUUID} from 'node:crypto';
@@ -54,7 +55,7 @@ async function run(command, args) {
     doctor: {...scans, ...filters, ...inventories},
     validate: {...filters, dotenv: {type: 'string'}, 'env-file': {type: 'string'}},
     run: {...filters, dotenv: {type: 'string'}},
-    diff: {from: {type: 'string'}, to: {type: 'string'}, 'base-ref': {type: 'string'}, 'head-ref': {type: 'string'}, ...filters},
+    diff: {from: {type: 'string'}, to: {type: 'string'}, exceptions: {type: 'string'}, 'base-ref': {type: 'string'}, 'head-ref': {type: 'string'}, ...filters},
     guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, ...inventories},
   };
   if (!Object.hasOwn(options, command)) throw new Error('Unknown command.');
@@ -111,7 +112,7 @@ async function run(command, args) {
   }
 
   if (command === 'diff' && (values['base-ref'] || values['head-ref'])) {
-    if (!values['base-ref'] || !values['head-ref'] || !values.component || !values.environment || values.from || values.to) {
+    if (!values['base-ref'] || !values['head-ref'] || !values.component || !values.environment || values.from || values.to || values.exceptions) {
       throw new Error('Select both ref revisions and one contract target.');
     }
     const id = values.component + '/' + values.environment;
@@ -126,13 +127,8 @@ async function run(command, args) {
   if (command === 'diff') {
     const left = readInventory(values.from);
     const right = readInventory(values.to);
-    const checks = [];
-    for (const key of [...new Set([...left.keys, ...right.keys])].sort()) {
-      if (left.keys.includes(key) === right.keys.includes(key)) continue;
-      const other = left.keys.includes(key) ? right : left;
-      checks.push({key, target: other.scope, status: other.complete ? 'absent-at-snapshot' : 'unknown'});
-    }
-    report({checks});
+    const exceptions = values.exceptions ? driftPolicy(input(values.exceptions)) : [];
+    report({checks: compareInventories(left, right, exceptions)});
     return 0;
   }
 

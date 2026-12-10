@@ -141,3 +141,26 @@ test('Guard and schema diff report a stricter contract from immutable revisions'
   assert.equal(diff.status, 0, diff.stderr);
   assert.deepEqual(JSON.parse(diff.stdout).checks, [{key: 'PORT', status: 'changed', changes: ['maximum']}]);
 });
+
+test('CLI inventory diff honors approved drift and keeps normal differences visible', t => {
+  const root = mkdtempSync(join(tmpdir(), 'envsync-drift-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const put = (name, content) => writeFileSync(join(root, name), JSON.stringify(content));
+  const observedAt = new Date().toISOString();
+  put('from.json', {scope: 'staging', observedAt, complete: true, keys: ['EXPERIMENT', 'SECOND']});
+  put('to.json', {scope: 'production', observedAt, complete: true, keys: []});
+  put('exceptions.json', {exceptions: [{
+    key: 'EXPERIMENT', presentIn: 'staging', absentIn: 'production', owner: 'billing',
+    reason: 'test-fixture-canary',
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+  }]});
+  const result = spawnSync(process.execPath, [
+    cli, 'diff', '--from', 'from.json', '--to', 'to.json', '--exceptions', 'exceptions.json', '--json',
+  ], {cwd: root, encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).checks.map(({key, status}) => ({key, status})), [
+    {key: 'EXPERIMENT', status: 'approved-difference'},
+    {key: 'SECOND', status: 'absent-at-snapshot'},
+  ]);
+  assert(!result.stdout.includes('test-fixture-canary'));
+});
