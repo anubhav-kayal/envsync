@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, statSync } from 'node:fs';
+import { readFileSync, readSync, writeFileSync, statSync } from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, publishScan} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
+import {runtimeEnvironment, runChild} from './runtime.mjs';
 import {safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import { checkout, scan } from './scan.mjs';
@@ -13,6 +14,20 @@ function input(file) {
     throw new Error('Expected a regular input file up to 1 MiB.');
   }
   return readFileSync(file, 'utf8');
+}
+
+function inputStdin() {
+  const buffer = Buffer.alloc(64 * 1024);
+  const chunks = [];
+  let length = 0;
+  for (;;) {
+    const count = readSync(0, buffer, 0, buffer.length, null);
+    if (count === 0) break;
+    length += count;
+    if (length > 1024 * 1024) throw new Error('Input exceeds 1 MiB.');
+    chunks.push(Buffer.from(buffer.subarray(0, count)));
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 function readInventory(file) {
@@ -36,12 +51,16 @@ async function run(command, args) {
     trace: {...scans, component: filters.component},
     doctor: {...scans, ...filters, ...inventories},
     validate: {...filters, 'env-file': {type: 'string'}},
+    run: {...filters, dotenv: {type: 'string'}},
     diff: {from: {type: 'string'}, to: {type: 'string'}},
     guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, ...inventories},
   };
   if (!Object.hasOwn(options, command)) throw new Error('Unknown command.');
+  const separator = command === 'run' ? args.indexOf('--') : -1;
+  const childArgs = separator < 0 ? [] : args.slice(separator + 1);
+  if (command === 'run' && !childArgs.length) throw new Error('Expected a command after --.');
   const {values, positionals} = parseArgs({
-    args, options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact'].includes(command),
+    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact'].includes(command),
   });
   const snapshots = new Map();
   for (const file of values.inventory ?? []) {
@@ -157,6 +176,16 @@ async function run(command, args) {
     report({findings});
     return findings.length ? 1 : 0;
   }
+  if (command === 'run') {
+    if (targets.length !== 1 || !values.component || !values.environment) throw new Error('Select one explicit target.');
+    const contents = values.dotenv === '-' ? inputStdin() : input(values.dotenv);
+    const {env, findings} = runtimeEnvironment(targets[0], contents);
+    if (findings.length) {
+      report({findings});
+      return 1;
+    }
+    return runChild(childArgs, env);
+  }
   const facts = scan(tree);
   const result = doctor(facts, targets, snapshots);
   if (command === 'impact') {
@@ -178,7 +207,7 @@ async function run(command, args) {
 
 const [command, ...args] = process.argv.slice(2);
 if (!command || command === '--help') {
-  console.log('Usage: envsync <init|scan|trace|doctor|validate|diff|guard|inventory|publish|impact|graph|diagnose|history> [options]');
+  console.log('Usage: envsync <init|scan|trace|doctor|validate|diff|guard|inventory|publish|impact|graph|diagnose|history|run> [options]');
 } else {
   try {
     process.exitCode = await run(command, args);

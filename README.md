@@ -40,3 +40,5 @@ This is an alpha for the local and CI workflow. The current scanner supports com
 Copy the [GitHub Actions Guard template](integrations/github/README.md) to run the check using a separately pinned EnvSync checkout and base-branch policy.
 
 The [self-hosting preview](docs/self-hosting.md) adds a PostgreSQL-backed report dashboard. The [OpenBao collector](docs/openbao.md) supplies key-presence observations without fetching values.
+
+Use [validated runtime injection](docs/runtime.md) to pass an explicit target's values directly to a child command.

@@ -62,3 +62,31 @@ test('malformed input returns a safe CLI error', () => {
   assert.equal(result.status, 2);
   assert.equal(result.stderr.includes('synthetic-secret'), false);
 });
+
+test('run validates stdin and passes only explicit configuration to the child', t => {
+  const root = mkdtempSync(join(tmpdir(), 'envsync-run-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  execFileSync('git', ['init', '-q'], {cwd: root});
+  writeFileSync(join(root, 'envsync.json'), JSON.stringify({targets: [
+    {component: 'app', environment: 'test', root: '.', scope: 'test', schema: 'env.schema.json'},
+  ]}));
+  writeFileSync(join(root, 'env.schema.json'), JSON.stringify({
+    type: 'object', required: ['APPLICATION_KEY'], properties: {APPLICATION_KEY: {type: 'string', minLength: 4}},
+  }));
+  const invoke = contents => spawnSync(process.execPath, [
+    cli, 'run', '--component', 'app', '--environment', 'test', '--dotenv', '-', '--',
+    process.execPath, '-e',
+    'process.exit(process.env.APPLICATION_KEY === "expected" && !process.env.PARENT_KEY ? 23 : 42)',
+  ], {
+    cwd: root, input: contents, encoding: 'utf8',
+    env: {...process.env, PARENT_KEY: 'canary'},
+  });
+  const result = invoke('APPLICATION_KEY=expected');
+  assert.equal(result.status, 23, result.stderr);
+  assert.equal(result.stdout, '');
+  const invalid = invoke('APPLICATION_KEY=x');
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stdout, /invalid-value/);
+  const oversized = invoke('APPLICATION_KEY=' + 'a'.repeat(1024 * 1024));
+  assert.equal(oversized.status, 2);
+});
