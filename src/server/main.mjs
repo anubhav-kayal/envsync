@@ -3,18 +3,18 @@ import pg from 'pg';
 import {createOIDC} from './oidc.mjs';
 import {application} from './server.mjs';
 import {readProjects} from './report.mjs';
-import {postgresStore, schema} from './store.mjs';
+import {isolation, postgresStore, schema, verifyRestrictedRole} from './store.mjs';
 
 async function start() {
-  const {DATABASE_URL, ENVSYNC_PROJECTS_FILE, HOST = '127.0.0.1', PORT = '8080'} = process.env;
+  const {DATABASE_URL, ADMIN_DATABASE_URL, ENVSYNC_REQUIRE_RLS, ENVSYNC_PROJECTS_FILE, HOST = '127.0.0.1', PORT = '8080'} = process.env;
   if (!DATABASE_URL || !ENVSYNC_PROJECTS_FILE) throw new Error();
   const port = Number(PORT);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error();
   const projects = readProjects(await readFile(ENVSYNC_PROJECTS_FILE, 'utf8'));
-  const pool = new pg.Pool({connectionString: DATABASE_URL, max: 10, statement_timeout: 5000});
+  const pool = new pg.Pool({connectionString: process.argv[2] === 'migrate' ? (ADMIN_DATABASE_URL ?? DATABASE_URL) : DATABASE_URL, max: 10, statement_timeout: 5000});
   if (process.argv[2] === 'migrate') {
     try {
-      await pool.query(schema);
+      await pool.query(schema + isolation);
     } finally {
       await pool.end();
     }
@@ -23,9 +23,12 @@ async function start() {
 
   pool.on('error', () => console.error('EnvSync database connection failed.'));
   await pool.query('SELECT 1 FROM envsync_scans LIMIT 1');
+  if (ENVSYNC_REQUIRE_RLS === 'true') await verifyRestrictedRole(pool);
   const store = postgresStore(pool);
   const retention = setInterval(() => {
-    store.prune().catch(() => console.error('EnvSync retention job failed.'));
+    Promise.allSettled([...projects.keys()].map(project => store.prune(project))).then(results => {
+      if (results.some(result => result.status === 'rejected')) console.error('EnvSync retention job failed.');
+    });
   }, 3600000);
   retention.unref();
   const files = [

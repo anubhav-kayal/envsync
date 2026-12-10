@@ -9,7 +9,7 @@ The service stores scan results and serves a configuration dashboard. It accepts
 3. Run `docker compose -f deploy/compose.yaml up --build` and visit `http://127.0.0.1:8080`. The Compose setup binds to loopback. For remote use, configure a trusted HTTPS reverse proxy and keep the backend listener private.
 4. Enter the project ID and reader token. Reports appear after a writer publishes one.
 
-The preview supports project-specific bearer tokens and optional OIDC read sessions. Individual audit identity and database row-level security remain pending. Operate it inside one trust domain. Use a separate database migration identity for hardened deployments and grant the runtime only the necessary table privileges.
+The preview supports project-specific bearer tokens and optional OIDC read sessions. Individual audit identity remains limited. For database row isolation, use the restricted runtime role setup below. Operate it inside one trust domain. Use a separate database migration identity for hardened deployments and grant the runtime only the necessary table privileges.
 
 ## Publish an observation
 
@@ -63,3 +63,21 @@ The smoke test checks dashboard assets, reader and writer permissions, redaction
 The dashboard shows scan publication events. API clients can read the latest 50 events at `GET /v1/projects/{id}/audit-events` with the project's reader authorization.
 
 A publication and its audit event are stored in the same database statement. Events contain the scan ID and publication timestamp. The shared writer token identifies the project-scoped capability rather than a person. These events describe report publication only. Check the provider's audit trail for secret lifecycle events.
+
+## Restrict the database runtime role
+
+The default Compose instructions are intended for a local preview. For an isolated database deployment, provision a dedicated login role, for example `envsync_runtime`, with no ownership or membership in the migration role and with neither superuser nor BYPASSRLS privileges. Manage its password outside source control.
+
+Run the migration using the table owner, then provision permissions:
+
+```sql
+GRANT USAGE ON SCHEMA public TO envsync_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON envsync_scans TO envsync_runtime;
+GRANT SELECT, INSERT ON envsync_audit_events TO envsync_runtime;
+```
+
+Set `ADMIN_DATABASE_URL` for migrations and use the restricted role for `DATABASE_URL`. Set `ENVSYNC_REQUIRE_RLS=true` on the application to reject a startup configuration that bypasses database row policies. The application container does not receive the admin connection string.
+
+The application binds project scope for each database transaction. Policies then restrict records to that project, in addition to the authorization and query filters already applied by the API. Keep the migration role out of the application environment. Run the live test with at least two projects to verify credential separation. Database scope is defense in depth for application queries. A compromised runtime with direct database access can set its own project context.
+
+Run `node scripts/check-isolation.mjs` with the restricted role's `DATABASE_URL` to test policies independently of API authorization. The script uses synthetic project identifiers and rolls back its database changes.

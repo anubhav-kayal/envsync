@@ -20,10 +20,62 @@ CREATE INDEX IF NOT EXISTS envsync_audit_recent
   ON envsync_audit_events(project, occurred_at DESC, scan_id DESC);
 `;
 
+export const isolation = `
+ALTER TABLE envsync_scans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE envsync_audit_events ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS envsync_scans_project ON envsync_scans;
+CREATE POLICY envsync_scans_project ON envsync_scans USING (
+  project = current_setting('envsync.project', true)
+) WITH CHECK (
+  project = current_setting('envsync.project', true)
+);
+DROP POLICY IF EXISTS envsync_audit_project ON envsync_audit_events;
+CREATE POLICY envsync_audit_project ON envsync_audit_events USING (
+  project = current_setting('envsync.project', true)
+) WITH CHECK (
+  project = current_setting('envsync.project', true)
+);
+`;
+
+export async function verifyRestrictedRole(pool) {
+  const result = await pool.query(`
+    SELECT current_user AS role,
+      bool_and(c.relrowsecurity AND NOT pg_has_role(c.relowner, 'USAGE')) AS isolated
+    FROM pg_class c
+    WHERE c.oid IN ('envsync_scans'::regclass, 'envsync_audit_events'::regclass)
+    HAVING count(*) = 2
+  `);
+  const [{role, isolated} = {}] = result.rows;
+  const {rows: [privileges]} = await pool.query(
+    'SELECT rolsuper OR rolbypassrls AS bypass FROM pg_roles WHERE rolname = $1', [role],
+  );
+  if (!isolated || privileges?.bypass !== false) throw new Error('Database runtime role bypasses row isolation.');
+}
+
 export function postgresStore(pool) {
+  async function scoped(project, statement, args) {
+    const client = await pool.connect();
+    let broken;
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('envsync.project', $1, true)", [project]);
+      const result = await client.query(statement, args);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (cleanupError) {
+        broken = cleanupError;
+      }
+      throw error;
+    } finally {
+      client.release(broken);
+    }
+  }
   return {
     async insert(project, id, report) {
-      const {rows} = await pool.query(`
+      const {rows} = await scoped(project, `
         WITH saved AS (
           INSERT INTO envsync_scans(project, id, payload)
           VALUES ($1, $2, $3)
@@ -40,7 +92,7 @@ export function postgresStore(pool) {
       return rows[0] ?? null;
     },
     async list(project) {
-      const {rows} = await pool.query(`
+      const {rows} = await scoped(project, `
         SELECT id, received_at AS "receivedAt", payload->>'revision' AS revision
         FROM envsync_scans WHERE project = $1
         ORDER BY received_at DESC, id DESC LIMIT 50
@@ -48,21 +100,23 @@ export function postgresStore(pool) {
       return rows;
     },
     async get(project, id) {
-      const {rows} = await pool.query(`
+      const {rows} = await scoped(project, `
         SELECT payload FROM envsync_scans WHERE project = $1 AND id = $2
       `, [project, id]);
       return rows[0]?.payload ?? null;
     },
     async audit(project) {
-      const {rows} = await pool.query(`
+      const {rows} = await scoped(project, `
         SELECT scan_id AS "scanId", occurred_at AS "occurredAt", action
         FROM envsync_audit_events WHERE project = $1
         ORDER BY occurred_at DESC, scan_id DESC LIMIT 50
       `, [project]);
       return rows;
     },
-    async prune() {
-      await pool.query(`DELETE FROM envsync_scans WHERE received_at < now() - interval '30 days'`);
+    async prune(project) {
+      await scoped(project, `
+        DELETE FROM envsync_scans WHERE project = $1 AND received_at < now() - interval '30 days'
+      `, [project]);
     },
   };
 }
