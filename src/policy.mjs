@@ -1,3 +1,4 @@
+import {readWiring, wiringEvidence} from './compose.mjs';
 import { keyPattern } from './scan.mjs';
 
 export function contract(tree) {
@@ -5,7 +6,7 @@ export function contract(tree) {
   if (!Array.isArray(targets) || targets.length === 0 || targets.length > 100) throw new Error('Invalid targets.');
   const seen = new Set();
   return targets.map(target => {
-    const {component, environment, root, scope, schema} = target;
+    const {component, environment, root, scope, schema, compose, service} = target;
     const id = component + '/' + environment;
     if (![component, environment, scope].every(value => typeof value === 'string' && /^[\w.-]+$/.test(value))
       || typeof root !== 'string' || (root !== '.' && root.split('/').some(part => !/^[\w.-]+$/.test(part) || part === '..' || part === '.'))
@@ -29,7 +30,12 @@ export function contract(tree) {
     if (Object.keys(definition).some(key => !['$schema', 'type', 'properties', 'required', 'title', 'description'].includes(key))) {
       throw new Error('Unsupported contract keyword.');
     }
-    return {...target, id, required, properties: definition.properties};
+    if ((compose === undefined) !== (service === undefined)
+      || (service !== undefined && (typeof service !== 'string' || !/^[\w.-]+$/.test(service)))) {
+      throw new Error('Compose requires a file and a service.');
+    }
+    const wiring = compose === undefined ? new Map() : readWiring(tree, compose, service);
+    return {...target, id, required, properties: definition.properties, wiring};
   });
 }
 
@@ -57,10 +63,11 @@ export function doctor(scan, targets, snapshots) {
     const references = scan.references.filter(ref => ref.key && (target.root === '.' || ref.file.startsWith(target.root + '/')));
     const snapshot = snapshots.get(target.scope);
     for (const key of target.required) {
-      const status = readiness(snapshot, target.scope, key);
+      const binding = wiringEvidence(target, key);
+      const status = binding.kind === 'inventory' ? readiness(snapshot, target.scope, binding.key) : 'unknown';
       const evidence = references.filter(ref => ref.key === key);
-      checks.push({target: target.id, key, status, observedAt: snapshot?.observedAt, evidence});
-      if (status === 'absent') findings.push({rule: 'missing-required', target: target.id, key, evidence});
+      checks.push({target: target.id, key, status, observedAt: snapshot?.observedAt, evidence, binding});
+      if (status === 'absent') findings.push({rule: 'missing-required', target: target.id, key, evidence, binding});
     }
     for (const ref of references) {
       if (!Object.hasOwn(target.properties, ref.key)) {
@@ -75,18 +82,25 @@ export function doctor(scan, targets, snapshots) {
 }
 
 export function guard(base, head, before, after) {
-  const fingerprint = finding => JSON.stringify([finding.rule, finding.target, finding.key]);
+  const fingerprint = finding => JSON.stringify([finding.rule, finding.target, finding.key, finding.binding?.key]);
   const existing = new Set(before.findings.map(fingerprint));
   const findings = after.findings.filter(finding => !existing.has(fingerprint(finding)));
   const proposed = new Map(head.map(target => [target.id, target]));
   for (const target of base) {
     const next = proposed.get(target.id);
-    if (!next || next.scope !== target.scope || next.root !== target.root) {
+    if (!next || next.scope !== target.scope || next.root !== target.root
+      || next.compose !== target.compose || next.service !== target.service) {
       findings.push({rule: 'protected-mapping-change', target: target.id});
       continue;
     }
     for (const key of target.required) {
-      if (!next.required.includes(key)) findings.push({rule: 'required-key-removed', target: target.id, key});
+      if (!next.required.includes(key)) {
+        findings.push({rule: 'required-key-removed', target: target.id, key});
+        continue;
+      }
+      if (wiringEvidence(target, key).kind === 'inventory' && wiringEvidence(next, key).kind !== 'inventory') {
+        findings.push({rule: 'protected-binding-changed', target: target.id, key});
+      }
     }
   }
   return findings;
