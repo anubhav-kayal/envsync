@@ -1,0 +1,58 @@
+const bounds = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
+
+function metricRoute(pathname) {
+  if (pathname === '/healthz' || pathname === '/readyz') return 'health';
+  if (pathname.startsWith('/auth/') || pathname.startsWith('/v1/me/') || pathname === '/v1/auth/methods') return 'auth';
+  const resource = /^\/v1\/projects\/[^/]+\/(scans|inventory-snapshots|audit-events|policy)(?:\/|$)/.exec(pathname);
+  if (resource) return resource[1];
+  if (['/', '/app.js', '/styles.css'].includes(pathname)) return 'dashboard';
+  return 'other';
+}
+
+export function metadataMetrics() {
+  const requests = new Map();
+  const duration = new Map();
+
+  function observe(method, pathname, status, seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return;
+    const verb = ['GET', 'POST', 'PATCH'].includes(method) ? method : 'OTHER';
+    const route = metricRoute(pathname);
+    const category = Number.isInteger(status) && status >= 100 && status < 600
+      ? Math.floor(status / 100) + 'xx' : 'other';
+    const label = 'method="' + verb + '",route="' + route + '"';
+    const requestLabel = label + ',status_class="' + category + '"';
+    requests.set(requestLabel, (requests.get(requestLabel) ?? 0) + 1);
+    if (!duration.has(label)) duration.set(label, {buckets: bounds.map(() => 0), count: 0, sum: 0});
+    const histogram = duration.get(label);
+    histogram.count++;
+    histogram.sum += seconds;
+    for (const [index, bound] of bounds.entries()) {
+      if (seconds <= bound) histogram.buckets[index]++;
+    }
+  }
+
+  function render() {
+    const output = [
+      '# HELP envsync_http_requests_total Completed EnvSync HTTP requests.',
+      '# TYPE envsync_http_requests_total counter',
+    ];
+    for (const [label, count] of requests) output.push('envsync_http_requests_total{' + label + '} ' + count);
+    output.push(
+      '# HELP envsync_http_request_duration_seconds EnvSync HTTP response latency.',
+      '# TYPE envsync_http_request_duration_seconds histogram',
+    );
+    for (const [label, {buckets, count, sum}] of duration) {
+      for (const [index, bound] of bounds.entries()) {
+        output.push('envsync_http_request_duration_seconds_bucket{' + label + ',le="' + bound + '"} ' + buckets[index]);
+      }
+      output.push(
+        'envsync_http_request_duration_seconds_bucket{' + label + ',le="+Inf"} ' + count,
+        'envsync_http_request_duration_seconds_sum{' + label + '} ' + sum,
+        'envsync_http_request_duration_seconds_count{' + label + '} ' + count,
+      );
+    }
+    return output.join('\n') + '\n';
+  }
+
+  return {observe, render};
+}

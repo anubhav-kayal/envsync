@@ -44,7 +44,9 @@ async function start() {
     process.env.ENVSYNC_OIDC_SECRET,
     projects,
   );
-  const server = application({store, projects, assets, oidc});
+  const server = application({
+    store, projects, assets, oidc, metricsToken: process.env.ENVSYNC_METRICS_TOKEN || undefined,
+  });
   server.on('error', () => {
     console.error('EnvSync could not start listening.');
     process.exit(1);

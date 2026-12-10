@@ -32,6 +32,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       ENVSYNC_REQUIRE_RLS: ${ENVSYNC_REQUIRE_RLS:-false}
+      ENVSYNC_METRICS_TOKEN: ${ENVSYNC_METRICS_TOKEN:-}
       ENVSYNC_PROJECTS_FILE: /config/projects.json
     volumes: *credentials
     ports:

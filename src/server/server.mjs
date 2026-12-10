@@ -1,5 +1,6 @@
 import {createHash, timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
+import {metadataMetrics} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeInventory, safeReport} from './report.mjs';
 
@@ -32,7 +33,12 @@ async function parseBody(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function application({store, projects, oidc, assets = new Map()}) {
+export function application({store, projects, oidc, metricsToken, assets = new Map()}) {
+  if (metricsToken !== undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(metricsToken)) {
+    throw new Error('Invalid metrics credential.');
+  }
+  const metrics = metricsToken ? metadataMetrics() : null;
+  const metricsDigest = metricsToken ? digest(metricsToken) : null;
   const auth = new Map([...projects].map(([id, roles]) => [id, {
     reader: digest(roles.reader), writer: digest(roles.writer),
     maintainer: roles.maintainer ? digest(roles.maintainer) : null,
@@ -40,6 +46,24 @@ export function application({store, projects, oidc, assets = new Map()}) {
   return createServer({requestTimeout: 10000, headersTimeout: 5000}, async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
+      if (metrics && url.pathname === '/metrics' && request.method === 'GET') {
+        const match = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
+        if (!match || !timingSafeEqual(digest(match[1]), metricsDigest)) {
+          return problem(response, 401, 'Metrics authorization required');
+        }
+        response.writeHead(200, {
+          'content-type': 'text/plain; version=0.0.4; charset=utf-8', 'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        });
+        response.end(metrics.render());
+        return;
+      }
+      if (metrics) {
+        const start = performance.now();
+        response.once('finish', () => metrics.observe(
+          request.method, url.pathname, response.statusCode, (performance.now() - start) / 1000,
+        ));
+      }
       if (request.method === 'GET' && url.pathname === '/healthz') return reply(response, 200, {status: 'ok'});
       if (request.method === 'GET' && url.pathname === '/readyz') {
         try {
