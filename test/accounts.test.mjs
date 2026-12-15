@@ -70,7 +70,8 @@ function fakePeople(hasher) {
     sessions,
     async create(userId, details) { const token = 'token-' + ++counter + '-'.padEnd(30, 'x'); sessions.set(token, {userId, ...details}); return token; },
     async end(token) { sessions.delete(token); },
-    async find(token) { const found = sessions.get(token); return found ? {userId: found.userId, digest: token} : null; },
+    async find(token) { const found = sessions.get(token); return found ? {userId: found.userId, digest: token, authenticatedAt: found.authenticatedAt ?? new Date()} : null; },
+    async reauthenticate(token) { const found = sessions.get(token); if (found) found.authenticatedAt = new Date(); return Boolean(found); },
     async list(userId) { return [...sessions].filter(([, item]) => item.userId === userId).map(([token]) => ({digest: token, label: '', address: null})); },
     async endOthers(userId, keep) { let n = 0; for (const [token, item] of sessions) if (item.userId === userId && token !== keep) { sessions.delete(token); n++; } return n; },
     async endOne(userId, digest) { return sessions.get(digest)?.userId === userId && sessions.delete(digest); },
@@ -391,6 +392,26 @@ test('a password change checks the current password and ends the other sessions 
     assert.equal(app.sessions.sessions.has(mine), true);
     assert.equal(app.sessions.sessions.has(theirs), false);
     assert.equal((await app.answer(await app.post('/auth/password', {email: 'ann@example.test', password: 'a brand new passphrase'}))).status, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a stale session cannot change a password until the person proves who they are again', async () => {
+  const app = await running();
+  try {
+    const id = await app.addUser('ann@example.test', strong);
+    const token = await app.sessions.create(id, {});
+    app.sessions.sessions.get(token).authenticatedAt = new Date(Date.now() - 11 * 60 * 1000);
+    const call = (method, path, body) => fetch(app.base + path, {method, headers: {origin, 'content-type': 'application/json', cookie: '__Host-envsync=' + token}, body: JSON.stringify(body)});
+    const refused = await call('PUT', '/v1/me/password', {current: strong, password: 'a brand new passphrase'});
+    assert.equal(refused.status, 403);
+    assert.equal((await refused.json()).code, 'recent_signin');
+    assert.equal(app.people.users.get(id).hash !== undefined && await app.hasher.verify(strong, app.people.users.get(id).hash), true, 'nothing changed');
+    assert.equal((await call('PATCH', '/v1/me', {name: 'Ann'})).status, 200, 'a name is not sensitive');
+    assert.equal((await call('POST', '/v1/me/reauth', {password: 'not it at all'})).status, 403);
+    assert.equal((await call('POST', '/v1/me/reauth', {password: strong})).status, 200);
+    assert.equal((await call('PUT', '/v1/me/password', {current: strong, password: 'a brand new passphrase'})).status, 200);
   } finally {
     await app.close();
   }

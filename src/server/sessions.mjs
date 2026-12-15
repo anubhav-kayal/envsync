@@ -6,6 +6,21 @@ export const sessionCookieName = '__Host-envsync';
 /** A session ends after 12 hours without use, and after seven days whatever its use. */
 export const idleSeconds = 12 * 3600;
 export const absoluteSeconds = 7 * 24 * 3600;
+/** Changing a password, linking or removing a sign-in method and, later, creating keys, transferring ownership and deleting an organization need a sign-in this recent. */
+export const recentSeconds = 600;
+
+/**
+ * Null when the person proved who they are in the last ten minutes (signing in again counts, and so does
+ * re-entering a password), otherwise the answer to give. For a provider sign-in this is only as strong as
+ * the provider's own session, which may let the person straight back in.
+ * @param {{authenticatedAt: Date | string} | null} session
+ */
+export function recentProblem(session, now = Date.now()) {
+  const at = session ? new Date(session.authenticatedAt).getTime() : NaN;
+  if (now - at < recentSeconds * 1000 && at <= now + 60000) return null;
+  return {status: 403, code: 'recent_signin', title: 'Sign in again to do this'};
+}
+
 /** The seen time is written at most this often, so reading a page does not write a row each time. */
 const touchSeconds = 60;
 
@@ -96,6 +111,13 @@ export function postgresSessions(store) {
       if (typeof token !== 'string' || !token) return;
       await store.within({'envsync.credential': tokenDigest(token)}, client =>
         client.query('DELETE FROM envsync_sessions WHERE digest = $1', [tokenDigest(token)]));
+    },
+
+    /** Records that the person has just proved who they are again, for the recent-sign-in rule. False when the session is gone. */
+    async reauthenticate(digest) {
+      const {rowCount} = await store.within({'envsync.credential': digest}, client => client.query(
+        'UPDATE envsync_sessions SET authenticated_at = now() WHERE digest = $1', [digest]));
+      return rowCount === 1;
     },
 
     /** Ends one of a person's sessions by its digest. False when it is not theirs. */

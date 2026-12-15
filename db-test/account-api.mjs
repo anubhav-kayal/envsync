@@ -194,3 +194,59 @@ test('a link flow started by one person cannot be finished from another person\'
   assert.equal(done.headers.get('location'), '/?link=failed');
   assert.equal((await db.admin.query("SELECT count(*)::int AS n FROM envsync_identities WHERE subject = 'subject-new'")).rows[0].n, 0);
 });
+
+const age = (minutes, digestOf) => db.admin.query("UPDATE envsync_sessions SET authenticated_at = now() - make_interval(mins => $1) WHERE digest = $2", [minutes, digestOf]);
+const digestOf = app => app.send('GET', '/v1/me/sessions').then(async response => (await response.json()).items.find(item => item.current).id);
+
+test('sensitive changes need a sign-in within ten minutes, and nothing else does', async () => {
+  const app = await withAnn();
+  await age(11, await digestOf(app));
+  for (const [method, path, body] of [
+    ['PUT', '/v1/me/password', {current: strong, password: 'a brand new passphrase'}],
+    ['POST', '/v1/me/identities/link', undefined],
+    ['DELETE', '/v1/me/identities/' + 'a'.repeat(16), undefined],
+  ]) {
+    const refused = await app.send(method, path, body);
+    assert.equal(refused.status, 403, method + ' ' + path);
+    assert.equal((await refused.json()).code, 'recent_signin');
+  }
+  assert.equal((await app.send('PATCH', '/v1/me', {name: 'Ann Lee'})).status, 200);
+  assert.equal((await app.get('/v1/me/sessions')).status, 200);
+  assert.equal((await app.send('DELETE', '/v1/me/sessions')).status, 200);
+  // The old password still works: the refused change did nothing.
+  assert.equal((await (await boot()).post('/auth/password', {email: 'ann@example.test', password: strong})).status, 200);
+});
+
+test('entering the password again, or signing in again, makes a stale session recent', async () => {
+  const app = await withAnn();
+  await age(11, await digestOf(app));
+  assert.equal((await app.send('POST', '/v1/me/reauth', {password: 'not the password'})).status, 403);
+  assert.equal((await app.send('PUT', '/v1/me/password', {current: strong, password: 'a brand new passphrase'})).status, 403);
+  assert.equal((await app.send('POST', '/v1/me/reauth', {password: strong})).status, 200);
+  assert.equal((await app.send('PUT', '/v1/me/password', {current: strong, password: 'a brand new passphrase'})).status, 200);
+
+  await age(11, await digestOf(app));
+  assert.equal((await app.send('PUT', '/v1/me/password', {current: 'a brand new passphrase', password: 'yet another passphrase'})).status, 403);
+  assert.equal((await app.post('/auth/password', {email: 'ann@example.test', password: 'a brand new passphrase'})).status, 200);
+  assert.equal((await app.send('PUT', '/v1/me/password', {current: 'a brand new passphrase', password: 'yet another passphrase'})).status, 200);
+});
+
+test('a provider-only person re-proves by signing in again with the provider', async () => {
+  const app = await boot();
+  await app.signInWith({sub: 'subject-bea', email: 'bea@example.test', email_verified: true});
+  await age(11, await digestOf(app));
+  assert.equal((await app.send('POST', '/v1/me/identities/link')).status, 403);
+  const again = await app.send('POST', '/v1/me/reauth', {password: strong});
+  assert.equal(again.status, 409);
+  assert.equal((await again.json()).code, 'no_password');
+  await app.signInWith({sub: 'subject-bea', email: 'bea@example.test', email_verified: true});
+  assert.equal((await app.send('POST', '/v1/me/identities/link')).status, 200);
+});
+
+test('a refused sensitive change is refused before the password is checked or counted', async () => {
+  const app = await withAnn();
+  await age(11, await digestOf(app));
+  const before = (await db.admin.query('SELECT count(*)::int AS n FROM envsync_limits')).rows[0].n;
+  for (let index = 0; index < 12; index++) await app.send('PUT', '/v1/me/password', {current: 'wrong ' + index, password: 'a brand new passphrase'});
+  assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_limits')).rows[0].n, before);
+});

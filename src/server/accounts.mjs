@@ -3,7 +3,7 @@ import {addressBucket, clientAddress} from './client-address.mjs';
 import {bucketKey, rules} from './limits.mjs';
 import {codeDigest, normalizeCode} from './operator.mjs';
 import {checkPassword, PasswordBusy, PasswordRejected} from './passwords.mjs';
-import {changeProblem, clearedSessionCookie, newToken, readCookie, sessionCookie, sessionCookieName} from './sessions.mjs';
+import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem, sessionCookie, sessionCookieName} from './sessions.mjs';
 
 /** The address as people type it: trimmed and lower-case. Null when it cannot be an email address. */
 export function normalizeEmail(text) {
@@ -225,8 +225,8 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  * origin first. Failures are counted before anything is revealed, and a wrong password and an unknown
  * address answer identically, after the same amount of hashing work.
  * @param {{people: ReturnType<typeof postgresPeople>, sessions: {create(userId: string, details?: object): Promise<string>, end(token: string | undefined): Promise<void>,
- *     find(token: string | undefined): Promise<{userId: string, digest: string} | null>,
- *     list(userId: string): Promise<object[]>, endOthers(userId: string, keep?: string | null): Promise<number>, endOne(userId: string, digest: string): Promise<boolean>},
+ *     find(token: string | undefined): Promise<{userId: string, digest: string, authenticatedAt: Date | string} | null>,
+ *     list(userId: string): Promise<object[]>, endOthers(userId: string, keep?: string | null): Promise<number>, endOne(userId: string, digest: string): Promise<boolean>, reauthenticate(digest: string): Promise<boolean>},
  *   hasher: ReturnType<typeof import('./passwords.mjs').createPasswordHasher>,
  *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>},
  *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
@@ -273,12 +273,20 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
     return 'ok';
   }
 
+  /** Checks the signed-in person's current password. Wrong guesses are counted for them, from this place and from anywhere. */
+  function currentPassword(userId, place, hash, text) {
+    const pair = bucketKey('password-change-pair', userId, place);
+    return guarded([[pair, rules.password], [bucketKey('password-change-user', userId), rules.account]], pair,
+      async () => Buffer.byteLength(text) <= 256 && await hasher.verify(text, hash));
+  }
   const ownName = value => {
     const name = typeof value === 'string' ? value.trim() : '';
     return [...name].length <= 100 && !/[\u0000-\u001f\u007f]/.test(name) ? name : null;
   };
   const meRoutes = new Set(['GET /v1/me', 'PATCH /v1/me', 'PUT /v1/me/password', 'GET /v1/me/sessions', 'DELETE /v1/me/sessions',
-    'DELETE /v1/me/sessions/:id', 'POST /v1/me/identities/link', 'DELETE /v1/me/identities/:id']);
+    'DELETE /v1/me/sessions/:id', 'POST /v1/me/identities/link', 'DELETE /v1/me/identities/:id', 'POST /v1/me/reauth']);
+  // Changes that need a recent sign-in: a stolen cookie must not be enough to take the account over.
+  const needsRecent = new Set(['PUT /v1/me/password', 'POST /v1/me/identities/link', 'DELETE /v1/me/identities/:id']);
 
   /**
    * The signed-in person's own account: name, password, sessions and sign-in identities. Everything here
@@ -289,18 +297,20 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
     const path = url.pathname;
     const key = path.startsWith('/v1/me/sessions/') ? '/v1/me/sessions/:id'
       : path.startsWith('/v1/me/identities/') && path !== '/v1/me/identities/link' ? '/v1/me/identities/:id' : path;
-    if (!['/v1/me', '/v1/me/password', '/v1/me/sessions', '/v1/me/sessions/:id', '/v1/me/identities/link', '/v1/me/identities/:id'].includes(key)) return false;
+    if (!['/v1/me', '/v1/me/password', '/v1/me/sessions', '/v1/me/sessions/:id', '/v1/me/identities/link', '/v1/me/identities/:id', '/v1/me/reauth'].includes(key)) return false;
     const refuse = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
     const route = request.method + ' ' + key;
     if (!meRoutes.has(route)) return refuse(405, 'Method not allowed', 'method'), true;
     const writes = request.method !== 'GET';
-    const bodied = ['PATCH', 'PUT'].includes(request.method);
+    const bodied = ['PATCH', 'PUT'].includes(request.method) || route === 'POST /v1/me/reauth';
     const refusal = writes ? changeProblem(request, origin, {json: bodied}) : null;
     if (refusal) return refuse(refusal.status, refusal.title, refusal.code), true;
     const token = readCookie(request, sessionCookieName);
     const session = await sessions.find(token);
     if (!session) return refuse(401, 'Sign in to continue', 'signin'), true;
     const userId = session.userId;
+    const stale = needsRecent.has(route) ? recentProblem(session) : null;
+    if (stale) return refuse(stale.status, stale.title, stale.code), true;
     let input = null;
     if (bodied) {
       try {
@@ -332,10 +342,7 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         if (!(error instanceof PasswordRejected)) throw error;
         return refuse(400, error.message, 'password'), true;
       }
-      // Wrong guesses of the current password are counted for this person, from this place and from anywhere.
-      const pair = bucketKey('password-change-pair', userId, place);
-      const outcome = await guarded([[pair, rules.password], [bucketKey('password-change-user', userId), rules.account]], pair,
-        async () => Buffer.byteLength(current) <= 256 && await hasher.verify(current, hash));
+      const outcome = await currentPassword(userId, place, hash, current);
       if (outcome === 'busy') return refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'}), true;
       if (outcome === 'wrong') return refuse(403, 'The current password is incorrect', 'current_password'), true;
       if (outcome !== 'ok') return refuse(429, 'Too many attempts', 'limited', {'retry-after': String(outcome.wait)}), true;
@@ -348,6 +355,16 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       }
       // Every other session ends, so a stolen cookie stops working; this one carries on.
       reply(response, 200, {ok: true, ended: await people.setPassword(userId, fresh, session.digest)});
+    } else if (route === 'POST /v1/me/reauth') {
+      // Re-entering the password is the same proof as signing in again, without ending the session.
+      const hash = await people.passwordHash(userId);
+      if (!hash) return refuse(409, 'This account has no password. Sign in again with your provider.', 'no_password'), true;
+      const outcome = await currentPassword(userId, place, hash, typeof input.password === 'string' ? input.password : '');
+      if (outcome === 'busy') return refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'}), true;
+      if (outcome === 'wrong') return refuse(403, 'The password is incorrect', 'current_password'), true;
+      if (outcome !== 'ok') return refuse(429, 'Too many attempts', 'limited', {'retry-after': String(outcome.wait)}), true;
+      if (!await sessions.reauthenticate(session.digest)) return refuse(401, 'Sign in to continue', 'signin'), true;
+      reply(response, 200, {ok: true});
     } else if (route === 'GET /v1/me/sessions') {
       const items = (await sessions.list(userId)).map(({digest, ...rest}) => ({id: digest, current: digest === session.digest, ...rest}));
       reply(response, 200, {items});

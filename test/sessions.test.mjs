@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  changeProblem, clearedSessionCookie, newToken, postgresSessions, readCookie, sessionCookie, tokenDigest,
+  changeProblem, clearedSessionCookie, newToken, postgresSessions, readCookie, recentProblem, recentSeconds, sessionCookie, tokenDigest,
 } from '../src/server/sessions.mjs';
 
 const origin = 'https://envsync.example.test';
@@ -73,4 +73,18 @@ test('a session is looked up under its own digest, and idle time is extended onl
     assert.equal(store.calls.some(([verb]) => verb === 'UPDATE'), stale);
   }
   assert.equal(await postgresSessions(scripted(() => undefined)).find(token), null);
+});
+
+test('a sign-in is recent for ten minutes, and never when its time is missing or in the future', () => {
+  const now = Date.parse('2026-01-01T12:00:00Z');
+  const at = seconds => ({authenticatedAt: new Date(now - seconds * 1000)});
+  assert.equal(recentSeconds, 600);
+  assert.equal(recentProblem(at(0), now), null);
+  assert.equal(recentProblem(at(599), now), null);
+  assert.equal(recentProblem({authenticatedAt: new Date(now - 599000).toISOString()}, now), null);
+  const stale = recentProblem(at(600), now);
+  assert.deepEqual(stale, {status: 403, code: 'recent_signin', title: 'Sign in again to do this'});
+  assert.notEqual(recentProblem(at(-3600), now), null, 'a time in the future is not proof');
+  assert.notEqual(recentProblem(null, now), null);
+  assert.notEqual(recentProblem({authenticatedAt: 'garbage'}, now), null);
 });
