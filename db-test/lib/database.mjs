@@ -45,7 +45,7 @@ export async function freshDatabase({role = false, roleStyle = 'plain'} = {}) {
     admin: open(),
     adminUrl: withDatabase(base, name),
     runtimeUrl: withDatabase(base, name, roleName, password),
-    runtime: () => open(roleName),
+    runtime: (extra = {}) => open(roleName, extra),
     async drop() {
       await Promise.allSettled(pools.map(pool => pool.end()));
       await control.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);

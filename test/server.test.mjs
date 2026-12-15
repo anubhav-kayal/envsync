@@ -163,7 +163,7 @@ function limited({trustedProxies, now} = {}) {
   const projects = new Map([['billing', {reader, writer}], ['search', {reader: 'q'.repeat(32), writer: 'p'.repeat(32)}]]);
   const limits = memoryLimits({now});
   const server = application({
-    projects, limits, trustedProxies,
+    projects, limits, trustedProxies, credentialLimits: limits,
     store: {async list() { return []; }},
   });
   const get = (token, {project = 'billing', peer = '203.0.113.9', forwarded} = {}) => new Promise(resolve => {
@@ -236,4 +236,57 @@ test('blocks end on schedule, and unknown projects share one bucket', async () =
   assert.equal((await get('x'.repeat(32), {project: 'missing-other'})).status, 429);
   time = 901000;
   assert.equal((await get('x'.repeat(32), {project: 'missing-other'})).status, 401);
+});
+
+function recording(failing = false) {
+  const keys = new Set();
+  const inner = memoryLimits();
+  return {
+    keys,
+    async check(key) { if (failing) throw new Error('down'); return inner.check(key); },
+    async fail(key, rule) {
+      if (failing) throw new Error('down');
+      keys.add(key);
+      return inner.fail(key, rule);
+    },
+    async clear(key) { return inner.clear(key); },
+  };
+}
+
+function plain(options) {
+  const projects = new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]);
+  const server = application({projects, store: {async list() { return []; }}, ...options});
+  return (token, peer = '203.0.113.9') => new Promise(resolve => {
+    server.emit('request', {
+      method: 'GET', url: '/v1/projects/billing/scans', socket: {remoteAddress: peer},
+      headers: {authorization: 'Bearer ' + token},
+    }, {
+      writeHead(status) { this.status = status; },
+      end() { resolve(this.status); },
+    });
+  });
+}
+
+test('invented tokens never reach the durable store unless an address limit bounds them', async () => {
+  const durable = recording();
+  const get = plain({limits: durable});
+  for (let index = 0; index < 300; index++) assert.equal(await get(guess(index)), 401);
+  assert.equal(durable.keys.size, 0, 'no durable row per attacker-chosen token');
+
+  const bounded = recording();
+  const behind = plain({limits: bounded, trustedProxies: parseTrustedProxies('none')});
+  for (let index = 0; index < 500; index++) await behind(guess(index));
+  assert.ok(bounded.keys.size <= 61, 'rows stop growing once the address is blocked, got ' + bounded.keys.size);
+});
+
+test('a failing limit store still answers 401 for a bad credential', async () => {
+  const get = plain({limits: recording(true), trustedProxies: parseTrustedProxies('none')});
+  assert.equal(await get(guess(1)), 401);
+});
+
+test('addresses inside one IPv6 /64 share an address bucket', async () => {
+  const get = plain({limits: memoryLimits(), trustedProxies: parseTrustedProxies('none')});
+  for (let index = 0; index < 60; index++) await get(guess(index), '2001:db8:1:2::' + (index + 1).toString(16));
+  assert.equal(await get(guess(900), '2001:db8:1:2:ffff::7'), 429);
+  assert.equal(await get(guess(901), '2001:db8:1:3::1'), 401, 'another /64 is unaffected');
 });

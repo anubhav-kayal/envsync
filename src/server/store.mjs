@@ -1,4 +1,4 @@
-import {advance, retryAfter} from './limits.mjs';
+import {advance, retryAfter, rules} from './limits.mjs';
 
 export const schema = `
 CREATE TABLE IF NOT EXISTS envsync_scans (
@@ -124,6 +124,14 @@ CREATE POLICY ${table}_expired_delete ON ${table} FOR DELETE USING (
 );
 `).join('');
 
+// Migration 5: indexes for batched deletion of expired rows and stale limit buckets.
+export const indexSchema = `
+CREATE INDEX IF NOT EXISTS envsync_scans_received ON envsync_scans(received_at);
+CREATE INDEX IF NOT EXISTS envsync_inventory_received ON envsync_inventory(received_at);
+CREATE INDEX IF NOT EXISTS envsync_deployments_received ON envsync_deployments(received_at);
+CREATE INDEX IF NOT EXISTS envsync_limits_window ON envsync_limits(window_started);
+`;
+
 // Tables that are not scoped by project, with the privileges the server needs on them.
 export const unscopedTables = [
   {table: 'envsync_limits', since: 2, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE']},
@@ -246,10 +254,20 @@ export function postgresStore(pool) {
     async clear(key) {
       await pool.query('DELETE FROM envsync_limits WHERE bucket = $1', [key]);
     },
-    // Rules never use a window above a day, so older, unblocked rows can only be stale.
-    async prune() {
-      await pool.query(`DELETE FROM envsync_limits
-        WHERE window_started < now() - interval '1 day' AND (blocked_until IS NULL OR blocked_until < now())`);
+    // A row is stale once its window and any block it could have started are over.
+    // Deleted in bounded batches, so a large backlog never hits the statement timeout as one statement.
+    async prune(batch = 1000, maxBatches = 1000) {
+      const lifetime = Math.max(...Object.values(rules).map(rule => rule.window + rule.block));
+      let removed = 0;
+      for (let round = 0; round < maxBatches; round++) {
+        const {rowCount} = await pool.query(`DELETE FROM envsync_limits WHERE bucket IN (
+          SELECT bucket FROM envsync_limits
+          WHERE window_started < now() - make_interval(secs => $1) AND (blocked_until IS NULL OR blocked_until < now())
+          LIMIT $2)`, [lifetime, batch]);
+        removed += rowCount ?? 0;
+        if ((rowCount ?? 0) < batch) break;
+      }
+      return removed;
     },
   };
   return {
@@ -379,16 +397,29 @@ export function postgresStore(pool) {
     },
     /**
      * Deletes expired reports, inventories, deployments and activity in every project, including
-     * projects created in the dashboard that no file lists. Each table runs in its own transaction,
-     * so a slow one cannot undo the others. Returns the number of rows removed per table.
+     * projects created in the dashboard that no file lists. Rows go in small batches, each in its own
+     * transaction, so a backlog never meets the statement timeout as one statement. A table that fails
+     * does not stop the others; the error is thrown at the end with `removed` attached.
+     * Returns the number of rows removed per table.
      */
-    async cleanup() {
+    async cleanup({batch = 1000, maxBatches = 1000} = {}) {
       const removed = {};
+      let failure;
       for (const table of [...Object.keys(expiry), 'envsync_activity']) {
         const age = table === 'envsync_activity' ? `occurred_at < now() - ${retention}` : `received_at < now() - ${expiry[table]}`;
-        const result = await within({'envsync.maintenance': 'on'}, client => client.query(`DELETE FROM ${table} WHERE ${age}`));
-        removed[table] = result.rowCount;
+        removed[table] = 0;
+        try {
+          for (let round = 0; round < maxBatches; round++) {
+            const result = await within({'envsync.maintenance': 'on'}, client => client.query(
+              `DELETE FROM ${table} WHERE ctid = ANY(ARRAY(SELECT ctid FROM ${table} WHERE ${age} LIMIT $1))`, [batch]));
+            removed[table] += result.rowCount ?? 0;
+            if ((result.rowCount ?? 0) < batch) break;
+          }
+        } catch (error) {
+          failure ??= error;
+        }
       }
+      if (failure) throw Object.assign(failure instanceof Error ? failure : new Error('Cleanup failed.'), {removed});
       return removed;
     },
   };

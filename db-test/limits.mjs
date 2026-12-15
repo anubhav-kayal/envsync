@@ -64,3 +64,22 @@ test('prune removes only stale unblocked rows', async () => {
 test('the rules are consistent with pruning and block lengths', () => {
   for (const rule of Object.values(rules)) assert.ok(rule.window <= 86400 && rule.block > 0 && rule.max > 1);
 });
+
+test('prune removes a large backlog in bounded batches and uses the rule lifetime', async () => {
+  await db.admin.query("DELETE FROM envsync_limits");
+  await db.admin.query(`INSERT INTO envsync_limits(bucket, window_started, attempts)
+    SELECT 'old-' || n, now() - interval '2 hours', 1 FROM generate_series(1, 2500) n`);
+  await db.admin.query(`INSERT INTO envsync_limits(bucket, window_started, attempts)
+    SELECT 'new-' || n, now() - interval '5 minutes', 1 FROM generate_series(1, 10) n`);
+  assert.equal(await store.limits.prune(1000), 2500);
+  assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_limits')).rows[0].n, 10);
+});
+
+test('prune finishes under a short statement timeout where one big delete would not', async () => {
+  await db.admin.query("DELETE FROM envsync_limits");
+  await db.admin.query(`INSERT INTO envsync_limits(bucket, window_started, attempts)
+    SELECT md5(n::text) || repeat('x', 200), now() - interval '3 days', 1 FROM generate_series(1, 200000) n`);
+  const tight = postgresStore(db.runtime({statement_timeout: 300}));
+  await tight.limits.prune(1000, 1000);
+  assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_limits')).rows[0].n, 0);
+});
