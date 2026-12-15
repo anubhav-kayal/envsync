@@ -25,10 +25,11 @@ test('an existing database adopts migration one without data loss', async () => 
   await db.admin.query(schema);
   const id = '11111111-1111-4111-8111-111111111111';
   await db.admin.query("INSERT INTO envsync_scans(project, id, payload) VALUES ('billing', $1, '{\"revision\":\"x\"}')", [id]);
-  assert.deepEqual(await migrate(db.admin), [1]);
+  assert.deepEqual(await migrate(db.admin), migrations.map(step => step.version));
   const {rows} = await db.admin.query('SELECT id, payload FROM envsync_scans');
   assert.deepEqual(rows, [{id, payload: {revision: 'x'}}]);
-  assert.deepEqual((await db.admin.query('SELECT version FROM envsync_migrations')).rows, [{version: 1}]);
+  assert.deepEqual((await db.admin.query('SELECT version FROM envsync_migrations ORDER BY version')).rows,
+    migrations.map(step => ({version: step.version})));
 });
 
 test('two migrate runs at once apply each step once', async () => {
@@ -41,9 +42,10 @@ test('two migrate runs at once apply each step once', async () => {
 
 test('a failing step rolls back, records nothing, and releases the lock', async () => {
   const db = await database();
-  const steps = [...migrations, {version: 2, name: 'broken', sql: 'CREATE TABLE envsync_half(x int); SELECT 1/0;'}];
+  const steps = [...migrations, {version: migrations.length + 1, name: 'broken', sql: 'CREATE TABLE envsync_half(x int); SELECT 1/0;'}];
   await assert.rejects(migrate(db.admin, steps), /division by zero/);
   assert.equal((await db.admin.query("SELECT to_regclass('envsync_half') AS t")).rows[0].t, null);
-  assert.deepEqual((await db.admin.query('SELECT version FROM envsync_migrations')).rows, [{version: 1}]);
+  assert.deepEqual((await db.admin.query('SELECT version FROM envsync_migrations ORDER BY version')).rows,
+    migrations.map(step => ({version: step.version})));
   assert.deepEqual(await migrate(db.admin, migrations), []);
 });

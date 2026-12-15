@@ -5,7 +5,7 @@ import {parse} from 'yaml';
 import {ConfigError, grantStatements, migrate, migrations, quoteRole, runtimeGrants} from '../src/server/migrations.mjs';
 import {startupProblems} from '../src/server/startup.mjs';
 
-function fakePool({missing = [], absent = [], done = [1], usage = true} = {}) {
+function fakePool({missing = [], absent = [], done = migrations.map(step => step.version), usage = true} = {}) {
   return {
     async query(sql, args) {
       if (sql.includes('current_user AS role')) return {rows: [{role: 'envsync_runtime'}]};
@@ -29,7 +29,7 @@ test('startup names a missing grant', async () => {
 
 test('startup asks for schema usage, missing tables, and pending migrations', async () => {
   assert.match((await startupProblems(fakePool({absent: ['envsync_migrations']}))).join('\n'), /envsync_migrations does not exist\. Run "migrate".*ENVSYNC_RUNTIME_ROLE=envsync_runtime/);
-  assert.match((await startupProblems(fakePool({done: []}))).join('\n'), /migrations 1 have not been applied.*ENVSYNC_RUNTIME_ROLE=envsync_runtime/);
+  assert.match((await startupProblems(fakePool({done: []}))).join('\n'), /migrations 1, 2 have not been applied.*ENVSYNC_RUNTIME_ROLE=envsync_runtime/);
   assert.deepEqual(await startupProblems(fakePool()), []);
 });
 
@@ -58,7 +58,7 @@ test('migrate grants the runtime role after the steps, even when nothing is pend
     return {
       async query(/** @type {string} */ sql) {
         calls.push(sql.trim().split('\n')[0]);
-        return {rows: sql.startsWith('SELECT version') ? [{version: 1}] : [], rowCount: sql.includes('pg_roles') ? 1 : 0};
+        return {rows: sql.startsWith('SELECT version') ? migrations.map(step => ({version: step.version})) : [], rowCount: sql.includes('pg_roles') ? 1 : 0};
       },
       release() {},
     };

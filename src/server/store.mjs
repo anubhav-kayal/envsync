@@ -1,3 +1,5 @@
+import {advance, retryAfter} from './limits.mjs';
+
 export const schema = `
 CREATE TABLE IF NOT EXISTS envsync_scans (
   project text NOT NULL,
@@ -42,6 +44,22 @@ CREATE TABLE IF NOT EXISTS envsync_policies (
   policy jsonb NOT NULL
 );
 `;
+
+// Migration 2: counters for failed credentials. Not tied to a project, so no row policy;
+// buckets are hashes and hold no credential or address.
+export const limitsSchema = `
+CREATE TABLE IF NOT EXISTS envsync_limits (
+  bucket text PRIMARY KEY,
+  window_started timestamptz NOT NULL DEFAULT now(),
+  attempts integer NOT NULL DEFAULT 0,
+  blocked_until timestamptz
+);
+`;
+
+// Tables that are not scoped by project, with the privileges the server needs on them.
+export const unscopedTables = [
+  {table: 'envsync_limits', since: 2, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE']},
+];
 
 // Every table scoped by envsync.project, with the migration that enabled its policy.
 // Add new project-scoped tables here so isolation checks cover them.
@@ -125,8 +143,39 @@ export function postgresStore(pool) {
       for (const [name, value] of entries) await client.query('SELECT set_config($1, $2, true)', [name, value]);
     }, work);
   }
+  const epoch = column => `(extract(epoch from ${column}) * 1000)::float8`;
+  const limits = {
+    async check(key) {
+      const {rows} = await pool.query(
+        `SELECT ceil(extract(epoch from blocked_until - now()))::int AS retry
+         FROM envsync_limits WHERE bucket = $1 AND blocked_until > now()`, [key]);
+      return rows[0]?.retry ?? 0;
+    },
+    // One row lock covers the read and the write, so parallel failures are all counted.
+    fail: (key, rule) => transaction(() => {}, async client => {
+      await client.query('INSERT INTO envsync_limits(bucket, attempts) VALUES ($1, 0) ON CONFLICT (bucket) DO NOTHING', [key]);
+      const {rows: [found]} = await client.query(`
+        SELECT attempts, ${epoch('window_started')} AS "windowStarted", ${epoch('blocked_until')} AS "blockedUntil",
+          ${epoch('now()')} AS now FROM envsync_limits WHERE bucket = $1 FOR UPDATE`, [key]);
+      const row = advance(found, found.now, rule);
+      await client.query(`
+        UPDATE envsync_limits SET attempts = $2, window_started = to_timestamp($3::float8 / 1000),
+          blocked_until = to_timestamp($4::float8 / 1000) WHERE bucket = $1`,
+      [key, row.attempts, row.windowStarted, row.blockedUntil]);
+      return retryAfter(row, found.now);
+    }),
+    async clear(key) {
+      await pool.query('DELETE FROM envsync_limits WHERE bucket = $1', [key]);
+    },
+    // Rules never use a window above a day, so older, unblocked rows can only be stale.
+    async prune() {
+      await pool.query(`DELETE FROM envsync_limits
+        WHERE window_started < now() - interval '1 day' AND (blocked_until IS NULL OR blocked_until < now())`);
+    },
+  };
   return {
     within,
+    limits,
     async ready() {
       await pool.query('SELECT 1');
     },

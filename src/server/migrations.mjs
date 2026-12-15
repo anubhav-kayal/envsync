@@ -1,9 +1,10 @@
-import {isolatedTables, isolation, schema} from './store.mjs';
+import {isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
 // Numbered, additive steps. Version 1 is the schema that existed before numbering,
 // unchanged, so an existing database adopts it without losing data.
 export const migrations = [
   {version: 1, name: 'initial schema', sql: schema + isolation},
+  {version: 2, name: 'failed-credential limits', sql: limitsSchema},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
@@ -27,6 +28,7 @@ export function quoteRole(role) {
 export function runtimeGrants() {
   /** @type {[string, string[]][]} */
   const grants = isolatedTables.map(entry => [entry.table, entry.privileges]);
+  for (const entry of unscopedTables) grants.push([entry.table, entry.privileges]);
   grants.push(['envsync_migrations', ['SELECT']]);
   return grants;
 }
