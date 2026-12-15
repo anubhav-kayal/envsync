@@ -9,7 +9,7 @@ import {runRetention} from './retention.mjs';
 import {readProjects} from './report.mjs';
 import {ConfigError, migrate} from './migrations.mjs';
 import {OperatorError, runOperator} from './operator.mjs';
-import {readSettings} from './settings.mjs';
+import {checkOidcOrigin, readSettings} from './settings.mjs';
 import {startupProblems} from './startup.mjs';
 import {postgresStore, verifyRestrictedRole} from './store.mjs';
 
@@ -70,11 +70,12 @@ async function start() {
     const body = await readFile(new URL('./web/' + file, import.meta.url));
     return /** @type {const} */ ([path, {type, body}]);
   })));
-  const oidc = process.env.ENVSYNC_OIDC_FILE && createOIDC(
-    JSON.parse(await readFile(process.env.ENVSYNC_OIDC_FILE, 'utf8')),
-    process.env.ENVSYNC_OIDC_SECRET,
-    projects,
-  );
+  let oidc;
+  if (process.env.ENVSYNC_OIDC_FILE) {
+    const config = JSON.parse(await readFile(process.env.ENVSYNC_OIDC_FILE, 'utf8'));
+    if (settings.accounts) checkOidcOrigin(config, /** @type {string} */ (settings.origin));
+    oidc = createOIDC(config, process.env.ENVSYNC_OIDC_SECRET, projects, undefined, undefined, {accounts: settings.accounts});
+  }
   const accounts = settings.accounts ? createAccounts({
     people: postgresPeople(store), sessions: postgresSessions(store), hasher: createPasswordHasher(), limits: store.limits,
     origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup,

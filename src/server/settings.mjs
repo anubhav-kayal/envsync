@@ -55,3 +55,19 @@ export function readSettings(env) {
   if (signup !== 'invite' && signup !== 'open') throw new ConfigError('ENVSYNC_SIGNUP must be invite or open.');
   return {accounts: true, origin, signup, trustedProxies};
 }
+
+/**
+ * The address in oidc.json is where the provider sends people back, and ENVSYNC_ORIGIN is what every
+ * change is checked against. If they differ, sign-in would land on a site whose cookie and checks do not match.
+ * @param {{origin?: unknown}} config the parsed oidc.json
+ * @param {string} origin the canonical ENVSYNC_ORIGIN
+ */
+export function checkOidcOrigin(config, origin) {
+  let configured;
+  try {
+    configured = new URL(String(config?.origin)).origin;
+  } catch {
+    throw new ConfigError('oidc.json needs an origin that matches ENVSYNC_ORIGIN.');
+  }
+  if (configured !== origin) throw new ConfigError('The origin in oidc.json (' + configured + ') must be the same as ENVSYNC_ORIGIN (' + origin + ').');
+}

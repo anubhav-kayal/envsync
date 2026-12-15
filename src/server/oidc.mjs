@@ -26,7 +26,15 @@ function redirect(response, location, cookies) {
   response.end();
 }
 
-export function createOIDC(config, clientSecret, projects, request = fetch, verify = jwtVerify) {
+/**
+ * `accounts` is true in accounts mode, where the provider is asked for the person's email and name too,
+ * `members` may be left out of the configuration, and an entry for a project this server does not know
+ * grants nothing and is reported through `warn` (a project name only, never a subject). In today's mode
+ * the scope is `openid`, `members` is required and an unknown project stops startup, as before.
+ * @param {{accounts?: boolean, warn?: (message: string) => void}} [options]
+ */
+export function createOIDC(config, clientSecret, projects, request = fetch, verify = jwtVerify, options = {}) {
+  const {accounts = false, warn = console.warn} = options;
   https(config.issuer);
   const authorization = https(config.authorizationEndpoint);
   const tokenEndpoint = https(config.tokenEndpoint);
@@ -35,12 +43,16 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
   if (!config.clientId || !clientSecret || origin.href !== origin.origin + '/') throw new Error();
   const callback = new URL('/auth/callback', origin).href;
   const members = new Map();
-  for (const [subject, entries] of Object.entries(config.members)) {
+  for (const [subject, entries] of Object.entries(accounts ? config.members ?? {} : config.members)) {
     if (!subject || !Array.isArray(entries)) throw new Error('Invalid project memberships.');
     const roles = new Map();
     for (const entry of entries) {
       const project = typeof entry === 'string' ? entry : entry?.project;
       const role = typeof entry === 'string' ? 'viewer' : entry?.role;
+      if (accounts && typeof project === 'string' && !projects.has(project) && ['viewer', 'maintainer'].includes(role)) {
+        warn('EnvSync: oidc.json lists project ' + JSON.stringify(project.slice(0, 100)) + ', which does not exist here. It grants nothing.');
+        continue;
+      }
       if (!projects.has(project) || !['viewer', 'maintainer'].includes(role) || roles.has(project)) {
         throw new Error('Invalid project membership.');
       }
@@ -107,7 +119,7 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
         save(flows, id, {state, nonce, verifier}, 300);
         const location = new URL(authorization);
         for (const [key, value] of Object.entries({
-          response_type: 'code', client_id: config.clientId, scope: 'openid',
+          response_type: 'code', client_id: config.clientId, scope: accounts ? 'openid email profile' : 'openid',
           redirect_uri: callback, state, nonce, code_challenge_method: 'S256',
           code_challenge: createHash('sha256').update(verifier).digest('base64url'),
         })) location.searchParams.set(key, value);

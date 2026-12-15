@@ -45,3 +45,11 @@ test('the origin must be https, or http on loopback, and nothing more than schem
     assert.throws(() => parseOrigin(bad), ConfigError, bad);
   }
 });
+
+test('oidc.json and ENVSYNC_ORIGIN must name the same origin', async () => {
+  const {checkOidcOrigin} = await import('../src/server/settings.mjs');
+  checkOidcOrigin({origin: 'https://envsync.example.org/'}, 'https://envsync.example.org');
+  for (const config of [{origin: 'https://other.example.org/'}, {origin: 'http://envsync.example.org/'}, {origin: 'https://envsync.example.org:8443/'}, {}, {origin: 'nonsense'}, null]) {
+    assert.throws(() => checkOidcOrigin(config, 'https://envsync.example.org'), ConfigError, JSON.stringify(config));
+  }
+});
