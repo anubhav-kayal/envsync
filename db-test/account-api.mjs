@@ -250,3 +250,62 @@ test('a refused sensitive change is refused before the password is checked or co
   for (let index = 0; index < 12; index++) await app.send('PUT', '/v1/me/password', {current: 'wrong ' + index, password: 'a brand new passphrase'});
   assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_limits')).rows[0].n, before);
 });
+
+test('a provider-only person sets a first password with their own verified email as the sign-in address', async () => {
+  const app = await boot();
+  await app.signInWith({sub: 'subject-cy', email: 'Cy@Example.test', email_verified: true, name: 'Cy'});
+  const other = await boot();
+  await other.signInWith({sub: 'subject-cy', email: 'cy@example.test', email_verified: true});
+  assert.equal((await app.send('POST', '/v1/me/password', {password: 'short'})).status, 400);
+  assert.equal((await app.send('POST', '/v1/me/password', {password: strong}, {origin: 'https://elsewhere.example'})).status, 403);
+  const done = await app.send('POST', '/v1/me/password', {password: strong});
+  assert.equal(done.status, 200);
+  assert.equal((await done.json()).signInEmail, 'cy@example.test');
+  const me = await (await app.get('/v1/me')).json();
+  assert.deepEqual([me.hasPassword, me.signInEmail], [true, 'cy@example.test']);
+  assert.equal((await other.get('/v1/me')).status, 401, 'other sessions end');
+  assert.equal((await app.get('/v1/me')).status, 200, 'this one carries on');
+  assert.equal((await (await boot()).post('/auth/password', {email: 'cy@example.test', password: strong})).status, 200);
+  const again = await app.send('POST', '/v1/me/password', {password: 'another long passphrase'});
+  assert.equal(again.status, 409);
+  assert.equal((await again.json()).code, 'has_password');
+});
+
+test('a first password needs a recent sign-in and a verified email', async () => {
+  const app = await boot();
+  await app.signInWith({sub: 'subject-di', email: 'di@example.test', email_verified: true});
+  await age(11, await digestOf(app));
+  const stale = await app.send('POST', '/v1/me/password', {password: strong});
+  assert.equal(stale.status, 403);
+  assert.equal((await stale.json()).code, 'recent_signin');
+  assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_credentials')).rows[0].n, 0);
+
+  const unverified = await boot();
+  await unverified.signInWith({sub: 'subject-ed', email: 'ed@example.test', email_verified: false});
+  const refused = await unverified.send('POST', '/v1/me/password', {password: strong});
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).code, 'no_verified_email');
+  const none = await boot();
+  await none.signInWith({sub: 'subject-fay'});
+  assert.equal((await none.send('POST', '/v1/me/password', {password: strong})).status, 409);
+  assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_credentials')).rows[0].n, 0);
+});
+
+test('a first password is refused, without saying who holds the address, when it is another person\'s sign-in address', async () => {
+  const holder = await boot();
+  assert.equal((await holder.post('/auth/register', {email: 'gus@example.test', name: 'Gus', password: strong})).status, 201);
+  // Gus's address is held as a password sign-in address; a provider person who separately proves the same address verified.
+  const app = await boot();
+  await app.signInWith({sub: 'subject-gus', email: 'gus@example.test', email_verified: true});
+  assert.equal((await app.get('/v1/auth/oidc/pending')).status, 200, 'the clash is offered, nothing is linked');
+  assert.equal((await app.post('/auth/oidc/continue', {})).status, 201);
+  const result = await app.send('POST', '/v1/me/password', {password: 'another long passphrase'});
+  assert.equal(result.status, 409);
+  const body = await result.json();
+  assert.equal(body.code, 'address_unavailable');
+  assert.doesNotMatch(JSON.stringify(body), /gus|Gus|account|person|in use|taken|already/i);
+  const mine = await (await app.get('/v1/me')).json();
+  assert.equal(mine.hasPassword, false);
+  assert.equal(mine.signInEmail, null);
+  assert.equal((await (await boot()).post('/auth/password', {email: 'gus@example.test', password: strong})).status, 200, 'the holder is unchanged');
+});

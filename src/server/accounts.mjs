@@ -156,6 +156,30 @@ export function postgresPeople(store) {
     /** Sets a new password and ends every other session. `keep` is the digest of the session to leave alone. */
     setPassword: (userId, hash, keep = null) => store.within({'envsync.user': userId}, client => savePassword(client, userId, hash, keep)),
 
+    /**
+     * Gives a person who only signs in through a provider their first password. The sign-in address is their own
+     * verified email. Answers 'added', 'has_password', 'no_email' (nothing to sign in with), 'unverified', or
+     * 'unavailable' when the address is already another person's sign-in address; that answer never says whose.
+     * `keep` is the digest of the session to leave alone: every other session ends, as with any password change.
+     */
+    async addPassword(userId, hash, keep = null) {
+      try {
+        return await store.within({'envsync.user': userId}, async client => {
+          const {rows: [user]} = await client.query('SELECT email, email_verified AS "verified" FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
+          if (!user?.email) return 'no_email';
+          if (!user.verified) return 'unverified';
+          const {rowCount} = await client.query('SELECT 1 FROM envsync_credentials WHERE user_id = $1', [userId]);
+          if (rowCount) return 'has_password';
+          await client.query('UPDATE envsync_users SET sign_in_email = $2 WHERE id = $1', [userId, user.email]);
+          await savePassword(client, userId, hash, keep);
+          return 'added';
+        });
+      } catch (error) {
+        if (error?.code === '23505') return 'unavailable';
+        throw error;
+      }
+    },
+
     /** Replaces a hash made with older parameters. Unlike a password change it leaves every session alone. */
     upgradeHash: (userId, hash) => store.within({'envsync.user': userId}, client =>
       client.query('UPDATE envsync_credentials SET password_hash = $2 WHERE user_id = $1', [userId, hash])),
@@ -283,10 +307,10 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
     const name = typeof value === 'string' ? value.trim() : '';
     return [...name].length <= 100 && !/[\u0000-\u001f\u007f]/.test(name) ? name : null;
   };
-  const meRoutes = new Set(['GET /v1/me', 'PATCH /v1/me', 'PUT /v1/me/password', 'GET /v1/me/sessions', 'DELETE /v1/me/sessions',
+  const meRoutes = new Set(['GET /v1/me', 'PATCH /v1/me', 'PUT /v1/me/password', 'POST /v1/me/password', 'GET /v1/me/sessions', 'DELETE /v1/me/sessions',
     'DELETE /v1/me/sessions/:id', 'POST /v1/me/identities/link', 'DELETE /v1/me/identities/:id', 'POST /v1/me/reauth']);
   // Changes that need a recent sign-in: a stolen cookie must not be enough to take the account over.
-  const needsRecent = new Set(['PUT /v1/me/password', 'POST /v1/me/identities/link', 'DELETE /v1/me/identities/:id']);
+  const needsRecent = new Set(['PUT /v1/me/password', 'POST /v1/me/password', 'POST /v1/me/identities/link', 'DELETE /v1/me/identities/:id']);
 
   /**
    * The signed-in person's own account: name, password, sessions and sign-in identities. Everything here
@@ -302,7 +326,7 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
     const route = request.method + ' ' + key;
     if (!meRoutes.has(route)) return refuse(405, 'Method not allowed', 'method'), true;
     const writes = request.method !== 'GET';
-    const bodied = ['PATCH', 'PUT'].includes(request.method) || route === 'POST /v1/me/reauth';
+    const bodied = ['PATCH', 'PUT'].includes(request.method) || ['POST /v1/me/reauth', 'POST /v1/me/password'].includes(route);
     const refusal = writes ? changeProblem(request, origin, {json: bodied}) : null;
     if (refusal) return refuse(refusal.status, refusal.title, refusal.code), true;
     const token = readCookie(request, sessionCookieName);
@@ -355,6 +379,28 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       }
       // Every other session ends, so a stolen cookie stops working; this one carries on.
       reply(response, 200, {ok: true, ended: await people.setPassword(userId, fresh, session.digest)});
+    } else if (route === 'POST /v1/me/password') {
+      // A first password, for a person who so far signs in only through a provider.
+      const next = typeof input.password === 'string' ? input.password : '';
+      try {
+        checkPassword(next);
+      } catch (error) {
+        if (!(error instanceof PasswordRejected)) throw error;
+        return refuse(400, error.message, 'password'), true;
+      }
+      let fresh;
+      try {
+        fresh = await hasher.hash(next);
+      } catch (error) {
+        if (!(error instanceof PasswordBusy)) throw error;
+        return refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'}), true;
+      }
+      const result = await people.addPassword(userId, fresh, session.digest);
+      if (result === 'has_password') return refuse(409, 'This account already has a password. Change it instead.', 'has_password'), true;
+      if (result === 'no_email') return refuse(409, 'This account has no email address to sign in with', 'no_verified_email'), true;
+      if (result === 'unverified') return refuse(409, 'Your provider has not verified your email address, so it cannot be your sign-in address', 'no_verified_email'), true;
+      if (result === 'unavailable') return refuse(409, 'This address cannot be used for password sign-in', 'address_unavailable'), true;
+      reply(response, 200, {ok: true, signInEmail: (await people.account(userId))?.signInEmail ?? null});
     } else if (route === 'POST /v1/me/reauth') {
       // Re-entering the password is the same proof as signing in again, without ending the session.
       const hash = await people.passwordHash(userId);
