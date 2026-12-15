@@ -1,0 +1,117 @@
+import {createHash, randomBytes} from 'node:crypto';
+import {sessionExpired} from './people-schema.mjs';
+
+/** The same cookie name and path as the in-memory OIDC session it succeeds. */
+export const sessionCookieName = '__Host-envsync';
+/** A session ends after 12 hours without use, and after seven days whatever its use. */
+export const idleSeconds = 12 * 3600;
+export const absoluteSeconds = 7 * 24 * 3600;
+/** The seen time is written at most this often, so reading a page does not write a row each time. */
+const touchSeconds = 60;
+
+/** A new random 256-bit secret for a cookie. Only its digest is ever stored. */
+export const newToken = () => randomBytes(32).toString('base64url');
+
+/** What the database holds for a cookie or one-time code: the SHA-256 of its text, in hex. */
+export const tokenDigest = token => createHash('sha256').update(String(token)).digest('hex');
+
+/** The value of one cookie, or undefined. */
+export function readCookie(request, name) {
+  const match = (request.headers.cookie ?? '').split(';').map(value => value.trim())
+    .find(value => value.startsWith(name + '='));
+  return match?.slice(name.length + 1);
+}
+
+/** A cookie that cannot be read by scripts, is sent only over https, and is not sent on cross-site posts. */
+export const sessionCookie = (token, seconds = absoluteSeconds) =>
+  sessionCookieName + '=' + token + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + seconds;
+
+export const clearedSessionCookie = () => sessionCookie('', 0);
+
+/**
+ * The check every cookie-authenticated change must pass before anything else is read: the Origin header
+ * must equal the configured origin exactly (a missing one fails), and a JSON route must say it carries JSON.
+ * Returns null when the request may go on, or the status, code and title to answer with.
+ * @param {{headers: Record<string, string | string[] | undefined>}} request
+ * @param {string} origin the canonical origin, for example https://envsync.example.org
+ * @param {{json?: boolean}} [options] json: false for a change that carries no body
+ */
+export function changeProblem(request, origin, {json = true} = {}) {
+  if (request.headers.origin !== origin) return {status: 403, code: 'origin', title: 'This request did not come from EnvSync'};
+  if (json) {
+    const type = String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (type !== 'application/json') return {status: 415, code: 'content_type', title: 'Send JSON'};
+  }
+  return null;
+}
+
+/**
+ * Sessions in PostgreSQL. The cookie is a random secret; the row is found by its digest, and the
+ * row policies open exactly that row for the `credential` scope or a person's own rows for the `user` scope.
+ * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
+ */
+export function postgresSessions(store) {
+  return {
+    /**
+     * Starts a session for a person and returns the cookie secret. `authenticatedAt` is when they proved
+     * who they are, which the recent-sign-in rule reads; it defaults to now.
+     * @param {string} userId
+     * @param {{label?: string, address?: string | null}} [details]
+     */
+    async create(userId, {label = '', address = null} = {}) {
+      const token = newToken();
+      await store.within({'envsync.user': userId}, client => client.query(`
+        INSERT INTO envsync_sessions(digest, user_id, expires_at, label, address)
+        VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5)`,
+      [tokenDigest(token), userId, idleSeconds, label.slice(0, 200), address]));
+      return token;
+    },
+
+    /**
+     * The live session for a cookie secret, or null when it is unknown, idle too long or past seven days.
+     * A found session has its idle time extended, at most once a minute.
+     */
+    async find(token) {
+      if (typeof token !== 'string' || token.length < 20 || token.length > 200) return null;
+      const digest = tokenDigest(token);
+      return store.within({'envsync.credential': digest}, async client => {
+        const {rows: [row]} = await client.query(`
+          SELECT digest, user_id AS "userId", created_at AS "createdAt", authenticated_at AS "authenticatedAt",
+            second_factor_at AS "secondFactorAt", verified_until AS "verifiedUntil",
+            seen_at < now() - make_interval(secs => $2) AS stale
+          FROM envsync_sessions WHERE digest = $1 AND NOT ${sessionExpired}`, [digest, touchSeconds]);
+        if (!row) return null;
+        if (row.stale) {
+          await client.query(`UPDATE envsync_sessions SET seen_at = now(),
+            expires_at = least(now() + make_interval(secs => $2), created_at + make_interval(secs => $3))
+            WHERE digest = $1`, [digest, idleSeconds, absoluteSeconds]);
+        }
+        const {stale, ...session} = row;
+        return session;
+      });
+    },
+
+    /** Ends the session a cookie names. Unknown cookies are ignored. */
+    async end(token) {
+      if (typeof token !== 'string' || !token) return;
+      await store.within({'envsync.credential': tokenDigest(token)}, client =>
+        client.query('DELETE FROM envsync_sessions WHERE digest = $1', [tokenDigest(token)]));
+    },
+
+    /** Ends every session of a person except the one named by `keep` (a digest), or all of them. */
+    async endOthers(userId, keep = null) {
+      const {rowCount} = await store.within({'envsync.user': userId}, client => client.query(
+        'DELETE FROM envsync_sessions WHERE user_id = $1 AND ($2::text IS NULL OR digest <> $2)', [userId, keep]));
+      return rowCount ?? 0;
+    },
+
+    /** A person's live sessions, newest first, for the account screen. Digests are returned so one can be ended. */
+    async list(userId) {
+      const {rows} = await store.within({'envsync.user': userId}, client => client.query(`
+        SELECT digest, label, address, created_at AS "createdAt", seen_at AS "seenAt"
+        FROM envsync_sessions WHERE user_id = $1 AND NOT ${sessionExpired}
+        ORDER BY created_at DESC, digest LIMIT 100`, [userId]));
+      return rows;
+    },
+  };
+}

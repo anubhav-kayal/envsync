@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  changeProblem, clearedSessionCookie, newToken, postgresSessions, readCookie, sessionCookie, tokenDigest,
+} from '../src/server/sessions.mjs';
+
+const origin = 'https://envsync.example.test';
+const request = headers => ({headers});
+
+test('a change needs the exact origin, and a JSON route needs a JSON content type', () => {
+  const json = {origin, 'content-type': 'application/json'};
+  assert.equal(changeProblem(request(json), origin), null);
+  assert.equal(changeProblem(request({...json, 'content-type': 'Application/JSON; charset=utf-8'}), origin), null);
+  for (const wrong of [undefined, 'null', origin + '/', 'http://envsync.example.test', 'https://envsync.example.test:8443',
+    'https://envsync.example.test.evil.test', 'https://ENVSYNC.example.test']) {
+    assert.deepEqual(changeProblem(request({...json, origin: wrong}), origin)?.status, 403, String(wrong));
+  }
+  for (const type of [undefined, 'text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data', 'application/jsonp']) {
+    const problem = changeProblem(request({origin, 'content-type': type}), origin);
+    assert.deepEqual([problem?.status, problem?.code], [415, 'content_type'], String(type));
+  }
+  assert.equal(changeProblem(request({origin}), origin, {json: false}), null, 'a change without a body needs only the origin');
+  assert.equal(changeProblem(request({}), origin, {json: false})?.code, 'origin');
+});
+
+test('the cookie is host-bound, secure, script-proof and not sent on cross-site posts', () => {
+  const header = sessionCookie('abc');
+  assert.match(header, /^__Host-envsync=abc; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=604800$/);
+  assert.match(clearedSessionCookie(), /^__Host-envsync=; .*Max-Age=0$/);
+  assert.equal(readCookie(request({cookie: 'a=1; __Host-envsync=tok; b=2'}), '__Host-envsync'), 'tok');
+  assert.equal(readCookie(request({}), '__Host-envsync'), undefined);
+});
+
+test('a token has 256 bits and only its digest identifies it', () => {
+  const token = newToken();
+  assert.equal(Buffer.from(token, 'base64url').length, 32);
+  assert.notEqual(newToken(), token);
+  assert.match(tokenDigest(token), /^[a-f0-9]{64}$/);
+  assert.notEqual(tokenDigest(token), token);
+});
+
+/** A store whose connection records statements and answers from a script. */
+function scripted(answer) {
+  const calls = [];
+  return {
+    calls,
+    async within(settings, work) {
+      calls.push(['scope', settings]);
+      return work({async query(sql, args) {
+        calls.push([sql.trim().split(/\s+/)[0], args]);
+        return answer(sql, args) ?? {rows: [], rowCount: 0};
+      }});
+    },
+  };
+}
+
+test('a malformed cookie never reaches the database', async () => {
+  const store = scripted(() => assert.fail('no query'));
+  const sessions = postgresSessions(store);
+  for (const value of [undefined, '', 'short', 'x'.repeat(201), 42]) assert.equal(await sessions.find(value), null);
+  await sessions.end(undefined);
+  assert.deepEqual(store.calls, []);
+});
+
+test('a session is looked up under its own digest, and idle time is extended only when stale', async () => {
+  const token = newToken();
+  for (const stale of [false, true]) {
+    const store = scripted(sql => /^\s*SELECT/.test(sql)
+      ? {rows: [{digest: tokenDigest(token), userId: 'u1', stale}]} : undefined);
+    const session = await postgresSessions(store).find(token);
+    assert.deepEqual(session, {digest: tokenDigest(token), userId: 'u1'});
+    assert.deepEqual(store.calls[0], ['scope', {'envsync.credential': tokenDigest(token)}]);
+    assert.equal(store.calls.some(([verb]) => verb === 'UPDATE'), stale);
+  }
+  assert.equal(await postgresSessions(scripted(() => undefined)).find(token), null);
+});
