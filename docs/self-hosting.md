@@ -78,7 +78,7 @@ The Compose `migrate` service reads `ENVSYNC_RUNTIME_ROLE`, and the Kubernetes m
 
 At startup the server checks its tables, grants and migration state. If something is missing it prints the exact `GRANT` statements or the `migrate` command to run, then exits.
 
-**Upgrading a restricted-role install:** rerun `migrate` with `ENVSYNC_RUNTIME_ROLE` set, or apply the printed grants, before starting the new version. The new `envsync_migrations` table needs `SELECT` for the runtime role.
+**Upgrading a restricted-role install:** always run `migrate` with `ENVSYNC_RUNTIME_ROLE` set before starting the new version. Applying printed grants alone cannot work, because the `envsync_migrations` table does not exist until `migrate` creates it, and the runtime role then needs `SELECT` on it. `migrate` needs only `ADMIN_DATABASE_URL` (or `DATABASE_URL`); it does not read the projects file. The role must already exist, and any role name is accepted.
 
 ## Migrations
 
@@ -114,7 +114,7 @@ envsync publish --address https://envsync.example.org --project billing --kind i
 
 Project readers can list observations at `GET /v1/projects/{id}/inventory-snapshots` and retrieve an individual observation from `/inventory-snapshots/{snapshotId}`. Only allowlisted metadata is stored. Snapshots and scan reports have separate histories and permissions remain scoped to the project.
 
-For a restricted runtime role, grant `SELECT, INSERT, UPDATE, DELETE` on `envsync_inventory`. The migration enables project row policies, and the service retains snapshots for 90 days.
+The migration enables project row policies, and the service retains snapshots for 90 days.
 
 List and download snapshots with a project reader token provided through `ENVSYNC_PROJECT_TOKEN`:
 
