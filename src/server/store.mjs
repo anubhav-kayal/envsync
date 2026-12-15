@@ -46,11 +46,11 @@ CREATE TABLE IF NOT EXISTS envsync_policies (
 // Every table scoped by envsync.project, with the migration that enabled its policy.
 // Add new project-scoped tables here so isolation checks cover them.
 export const isolatedTables = [
-  {table: 'envsync_scans', policy: 'envsync_scans_project', since: 1},
-  {table: 'envsync_audit_events', policy: 'envsync_audit_project', since: 1},
-  {table: 'envsync_deployments', policy: 'envsync_deployments_project', since: 1},
-  {table: 'envsync_inventory', policy: 'envsync_inventory_project', since: 1},
-  {table: 'envsync_policies', policy: 'envsync_policies_project', since: 1},
+  {table: 'envsync_scans', policy: 'envsync_scans_project', since: 1, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE']},
+  {table: 'envsync_audit_events', policy: 'envsync_audit_project', since: 1, privileges: ['SELECT', 'INSERT']},
+  {table: 'envsync_deployments', policy: 'envsync_deployments_project', since: 1, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE']},
+  {table: 'envsync_inventory', policy: 'envsync_inventory_project', since: 1, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE']},
+  {table: 'envsync_policies', policy: 'envsync_policies_project', since: 1, privileges: ['SELECT', 'INSERT', 'UPDATE']},
 ];
 
 export function isolationSql(version) {

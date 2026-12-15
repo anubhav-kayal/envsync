@@ -24,6 +24,8 @@ spec:
                 secretKeyRef:
                   name: envsync-migration
                   key: database-url
+            - name: ENVSYNC_RUNTIME_ROLE
+              value: envsync_runtime
             - name: ENVSYNC_PROJECTS_FILE
               value: /config/projects.json
           securityContext:

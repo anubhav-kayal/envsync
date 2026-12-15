@@ -1,0 +1,37 @@
+import {grantStatements, migrations, quoteRole, runtimeGrants} from './migrations.mjs';
+
+/**
+ * Checks what the server needs from its database role and returns plain
+ * instructions for anything missing. An empty list means the server can start.
+ */
+export async function startupProblems(pool, steps = migrations) {
+  const {rows: [{role}]} = await pool.query('SELECT current_user AS role');
+  const problems = [];
+  const grants = [];
+  for (const [table, privileges] of runtimeGrants()) {
+    const {rows: [found]} = await pool.query('SELECT to_regclass($1) IS NOT NULL AS exists', [table]);
+    if (!found?.exists) {
+      problems.push('Table ' + table + ' does not exist. Run "migrate" with the database owner role.');
+      continue;
+    }
+    const missing = [];
+    for (const privilege of privileges) {
+      const {rows: [{allowed}]} = await pool.query('SELECT has_table_privilege(current_user, $1, $2) AS allowed', [table, privilege]);
+      if (!allowed) missing.push(privilege);
+    }
+    if (missing.length) grants.push(`GRANT ${missing.join(', ')} ON ${table} TO ${quoteRole(role)};`);
+  }
+  if (grants.length) {
+    const {rows: [{allowed}]} = await pool.query("SELECT has_schema_privilege(current_user, 'public', 'USAGE') AS allowed");
+    if (!allowed) grants.unshift(grantStatements(role)[0]);
+    problems.push('Database role ' + role + ' is missing access. Run "migrate" with ENVSYNC_RUNTIME_ROLE=' + role
+      + ', or apply these grants as the database owner:', ...grants);
+  }
+  if (!problems.length) {
+    const {rows} = await pool.query('SELECT version FROM envsync_migrations');
+    const done = new Set(rows.map(row => row.version));
+    const pending = steps.filter(step => !done.has(step.version)).map(step => step.version);
+    if (pending.length) problems.push('Database migrations ' + pending.join(', ') + ' have not been applied. Run "migrate" first.');
+  }
+  return problems;
+}

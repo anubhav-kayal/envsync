@@ -4,10 +4,11 @@ import {createOIDC} from './oidc.mjs';
 import {application} from './server.mjs';
 import {readProjects} from './report.mjs';
 import {migrate} from './migrations.mjs';
+import {startupProblems} from './startup.mjs';
 import {postgresStore, verifyRestrictedRole} from './store.mjs';
 
 async function start() {
-  const {DATABASE_URL, ADMIN_DATABASE_URL, ENVSYNC_REQUIRE_RLS, ENVSYNC_PROJECTS_FILE, HOST = '127.0.0.1', PORT = '8080'} = process.env;
+  const {DATABASE_URL, ADMIN_DATABASE_URL, ENVSYNC_REQUIRE_RLS, ENVSYNC_RUNTIME_ROLE, ENVSYNC_PROJECTS_FILE, HOST = '127.0.0.1', PORT = '8080'} = process.env;
   if (!DATABASE_URL || !ENVSYNC_PROJECTS_FILE) throw new Error();
   const port = Number(PORT);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error();
@@ -15,8 +16,9 @@ async function start() {
   const pool = new pg.Pool({connectionString: process.argv[2] === 'migrate' ? (ADMIN_DATABASE_URL || DATABASE_URL) : DATABASE_URL, max: 10, statement_timeout: 5000});
   if (process.argv[2] === 'migrate') {
     try {
-      const applied = await migrate(pool);
+      const applied = await migrate(pool, undefined, {runtimeRole: ENVSYNC_RUNTIME_ROLE || undefined});
       console.log(applied.length ? 'EnvSync applied migrations: ' + applied.join(', ') + '.' : 'EnvSync database is up to date.');
+      if (ENVSYNC_RUNTIME_ROLE) console.log('EnvSync granted database access to role ' + ENVSYNC_RUNTIME_ROLE + '.');
     } finally {
       await pool.end();
     }
@@ -24,7 +26,11 @@ async function start() {
   }
 
   pool.on('error', () => console.error('EnvSync database connection failed.'));
-  await pool.query('SELECT 1 FROM envsync_scans LIMIT 1');
+  const problems = await startupProblems(pool);
+  if (problems.length) {
+    for (const line of problems) console.error('EnvSync: ' + line);
+    process.exit(1);
+  }
   if (ENVSYNC_REQUIRE_RLS === 'true') await verifyRestrictedRole(pool);
   const store = postgresStore(pool);
   const retention = setInterval(() => {

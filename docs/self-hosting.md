@@ -68,13 +68,21 @@ A publication and its audit event are stored in the same database statement. Eve
 
 The default Compose instructions are intended for a local preview. For an isolated database deployment, provision a dedicated login role, for example `envsync_runtime`, with no ownership or membership in the migration role and with neither superuser nor BYPASSRLS privileges. Manage its password outside source control.
 
-Run the migration using the table owner, then provision permissions:
+Run the migration as the table owner with `ENVSYNC_RUNTIME_ROLE=envsync_runtime`. After applying any missing migrations it grants that role exactly the access the server uses, and it can be rerun safely:
 
-```sql
-GRANT USAGE ON SCHEMA public TO envsync_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON envsync_scans TO envsync_runtime;
-GRANT SELECT, INSERT ON envsync_audit_events TO envsync_runtime;
+```sh
+ADMIN_DATABASE_URL=... ENVSYNC_RUNTIME_ROLE=envsync_runtime node src/server/main.mjs migrate
 ```
+
+The Compose `migrate` service reads `ENVSYNC_RUNTIME_ROLE`, and the Kubernetes migration job sets it to `envsync_runtime`. Edit the job if your role has another name.
+
+At startup the server checks its tables, grants and migration state. If something is missing it prints the exact `GRANT` statements or the `migrate` command to run, then exits.
+
+**Upgrading a restricted-role install:** rerun `migrate` with `ENVSYNC_RUNTIME_ROLE` set, or apply the printed grants, before starting the new version. The new `envsync_migrations` table needs `SELECT` for the runtime role.
+
+## Migrations
+
+`migrate` applies numbered, additive steps in order. Each runs in its own transaction while holding a database lock, so several `migrate` runs at once apply each step only once. The first step is the schema earlier versions created, so existing databases adopt it without losing data.
 
 Set `ADMIN_DATABASE_URL` for migrations and use the restricted role for `DATABASE_URL`. Set `ENVSYNC_REQUIRE_RLS=true` on the application to reject a startup configuration that bypasses database row policies. The application container does not receive the admin connection string.
 
@@ -93,7 +101,7 @@ envsync policy --address https://envsync.example.org --project billing --patch p
 
 Provide the project token through `ENVSYNC_PROJECT_TOKEN`. A policy patch accepts an enforcement mode, blocking rules, and the fresh-inventory setting. A stale update is rejected. Re-read the current version before applying edits.
 
-For restricted database roles, add `GRANT SELECT, INSERT, UPDATE ON envsync_policies TO envsync_runtime;` after migration. The project policy table uses the same project-scoped row isolation as reports.
+The `migrate` grants already cover the policy table for a restricted role. It uses the same project-scoped row isolation as reports.
 
 A shared policy is a draft for review and distribution. Pull request Guard still reads its enforcement policy from the protected base commit. After review, commit the chosen shared policy fields to that branch.
 
