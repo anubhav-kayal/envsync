@@ -1,7 +1,9 @@
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
+import {publicationEvent} from './activity.mjs';
 import {clientAddress} from './client-address.mjs';
 import {bucketKey, memoryLimits, rules} from './limits.mjs';
+import {filePrincipal} from './principal.mjs';
 import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
@@ -151,7 +153,10 @@ export function application({store, projects, oidc, metricsToken, assets = new M
         }
         const persist = deployment ? store.insertDeployment
           : inventory ? store.insertInventory : store.insert;
-        const saved = await persist(project, scanId, report);
+        const kind = deployment ? 'deployment' : inventory ? 'inventory' : 'scan';
+        const event = publicationEvent(filePrincipal('writer'), trustedProxies ? clientAddress(request, trustedProxies) : null,
+          kind, scanId, 'revision' in report && kind === 'scan' ? {revision: report.revision} : {});
+        const saved = await persist(project, scanId, report, event);
         if (!saved) return problem(response, 409, 'Idempotency key already used');
         return reply(response, 201, saved);
       }

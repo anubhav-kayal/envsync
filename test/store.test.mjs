@@ -110,11 +110,13 @@ test('within rolls back when the work fails and rejects unsafe setting names bef
 
 test('the isolation table list drives the policies and the verification query', async () => {
   const {isolation, isolatedTables} = await import('../src/server/store.mjs');
-  for (const {table, policy} of isolatedTables) {
+  // Tables with their own policies (custom) are covered by their migration and the db-test suite.
+  const generated = isolatedTables.filter(entry => entry.since === 1);
+  for (const {table, policy} of generated) {
     assert(isolation.includes('ALTER TABLE ' + table + ' ENABLE ROW LEVEL SECURITY;'));
     assert(isolation.includes('CREATE POLICY ' + policy + ' ON ' + table));
   }
-  assert.equal(isolation.match(/CREATE POLICY/g).length, isolatedTables.length);
+  assert.equal(isolation.match(/CREATE POLICY/g).length, generated.length);
   let seen;
   await verifyRestrictedRole({
     async query(sql, args) {

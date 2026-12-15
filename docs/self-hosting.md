@@ -68,6 +68,8 @@ The smoke test checks dashboard assets, reader and writer permissions, redaction
 
 The dashboard shows scan publication events. API clients can read the latest 50 events at `GET /v1/projects/{id}/audit-events` with the project's reader authorization.
 
+Every publication (scan, inventory snapshot or deployment) is also recorded in the activity log (`envsync_activity`, added by migration 3) in the same database statement as the report. An activity row holds the credential kind and role (the project writer credential, never the token), the subject, the time, and the client address when `ENVSYNC_TRUSTED_PROXIES` is configured. A retried publication adds no second row. The runtime role can add and read activity but not change it, and rows are deleted only after the retention period in the owner-written `envsync_settings` table (`activity_retention_days`, 365 by default). Run `migrate` after upgrading.
+
 A publication and its audit event are stored in the same database statement. Events contain the scan ID and publication timestamp. The shared writer token identifies the project-scoped capability rather than a person. These events describe report publication only. Check the provider's audit trail for secret lifecycle events.
 
 ## Restrict the database runtime role

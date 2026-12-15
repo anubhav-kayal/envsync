@@ -1,10 +1,11 @@
-import {isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
+import {activitySchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
 // Numbered, additive steps. Version 1 is the schema that existed before numbering,
 // unchanged, so an existing database adopts it without losing data.
 export const migrations = [
   {version: 1, name: 'initial schema', sql: schema + isolation},
   {version: 2, name: 'failed-credential limits', sql: limitsSchema},
+  {version: 3, name: 'activity log and settings', sql: activitySchema},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).

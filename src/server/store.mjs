@@ -56,9 +56,58 @@ CREATE TABLE IF NOT EXISTS envsync_limits (
 );
 `;
 
+// Migration 3: the activity log and the owner-written settings. The runtime role may read settings
+// and add or read activity, never update either. Rows older than the retention period can be deleted
+// only while the maintenance scope is set, and the cutoff lives in these policies, not in server code.
+const retention = "make_interval(days => (SELECT value::int FROM envsync_settings WHERE key = 'activity_retention_days'))";
+const maintenance = "current_setting('envsync.maintenance', true) = 'on'";
+export const activitySchema = `
+CREATE TABLE IF NOT EXISTS envsync_settings (
+  key text PRIMARY KEY,
+  value text NOT NULL
+);
+INSERT INTO envsync_settings(key, value) VALUES ('activity_retention_days', '365') ON CONFLICT (key) DO NOTHING;
+CREATE TABLE IF NOT EXISTS envsync_activity (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  occurred_at timestamptz NOT NULL DEFAULT now(),
+  organization_id text,
+  project text,
+  user_id text,
+  actor_kind text NOT NULL,
+  actor_id text NOT NULL,
+  actor_label text NOT NULL,
+  action text NOT NULL,
+  subject_kind text NOT NULL,
+  subject_id text NOT NULL,
+  subject_label text,
+  detail jsonb NOT NULL DEFAULT '{}',
+  address text
+);
+CREATE INDEX IF NOT EXISTS envsync_activity_project ON envsync_activity(project, id DESC);
+CREATE INDEX IF NOT EXISTS envsync_activity_time ON envsync_activity(occurred_at);
+CREATE UNIQUE INDEX IF NOT EXISTS envsync_activity_published
+  ON envsync_activity(project, action, subject_kind, subject_id)
+  WHERE action IN ('scan.published', 'inventory.published', 'deployment.published');
+ALTER TABLE envsync_activity ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS envsync_activity_read ON envsync_activity;
+DROP POLICY IF EXISTS envsync_activity_add ON envsync_activity;
+DROP POLICY IF EXISTS envsync_activity_expire ON envsync_activity;
+CREATE POLICY envsync_activity_read ON envsync_activity FOR SELECT USING (
+  project = current_setting('envsync.project', true)
+  OR (${maintenance} AND occurred_at < now() - ${retention})
+);
+CREATE POLICY envsync_activity_add ON envsync_activity FOR INSERT WITH CHECK (
+  project = current_setting('envsync.project', true)
+);
+CREATE POLICY envsync_activity_expire ON envsync_activity FOR DELETE USING (
+  ${maintenance} AND occurred_at < now() - ${retention}
+);
+`;
+
 // Tables that are not scoped by project, with the privileges the server needs on them.
 export const unscopedTables = [
   {table: 'envsync_limits', since: 2, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE']},
+  {table: 'envsync_settings', since: 3, privileges: ['SELECT']},
 ];
 
 // Every table scoped by envsync.project, with the migration that enabled its policy.
@@ -69,10 +118,12 @@ export const isolatedTables = [
   {table: 'envsync_deployments', policy: 'envsync_deployments_project', since: 1, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE']},
   {table: 'envsync_inventory', policy: 'envsync_inventory_project', since: 1, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE']},
   {table: 'envsync_policies', policy: 'envsync_policies_project', since: 1, privileges: ['SELECT', 'INSERT', 'UPDATE']},
+  // Own policies (see activitySchema), so isolationSql does not generate one.
+  {table: 'envsync_activity', policy: 'envsync_activity_read', since: 3, privileges: ['SELECT', 'INSERT', 'DELETE'], custom: true},
 ];
 
 export function isolationSql(version) {
-  return isolatedTables.filter(entry => entry.since === version).map(({table, policy}) => `
+  return isolatedTables.filter(entry => entry.since === version && !entry.custom).map(({table, policy}) => `
 ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS ${policy} ON ${table};
 CREATE POLICY ${policy} ON ${table} USING (
@@ -143,6 +194,14 @@ export function postgresStore(pool) {
       for (const [name, value] of entries) await client.query('SELECT set_config($1, $2, true)', [name, value]);
     }, work);
   }
+  // A statement fragment that records `event` (parameter number `at`, JSON or NULL) for each row of `from`.
+  // It is part of the statement that changes the data, so both commit together or neither does.
+  const logged = (from, at) => `INSERT INTO envsync_activity(project, actor_kind, actor_id, actor_label, action,
+      subject_kind, subject_id, subject_label, detail, address)
+    SELECT ${from}.project, e->'actor'->>'kind', e->'actor'->>'id', e->'actor'->>'label', e->>'action',
+      e->'subject'->>'kind', e->'subject'->>'id', e->'subject'->>'label', coalesce(e->'detail', '{}'::jsonb), e->>'address'
+    FROM ${from}, (SELECT $${at}::jsonb AS e) AS event WHERE e IS NOT NULL
+    ON CONFLICT DO NOTHING`;
   const epoch = column => `(extract(epoch from ${column}) * 1000)::float8`;
   const limits = {
     async check(key) {
@@ -179,7 +238,7 @@ export function postgresStore(pool) {
     async ready() {
       await pool.query('SELECT 1');
     },
-    async insert(project, id, report) {
+    async insert(project, id, report, event = null) {
       const {rows} = await scoped(project, `
         WITH saved AS (
           INSERT INTO envsync_scans(project, id, payload)
@@ -191,9 +250,9 @@ export function postgresStore(pool) {
           INSERT INTO envsync_audit_events(project, scan_id, action)
           SELECT project, id, 'scan.published' FROM saved
           ON CONFLICT (project, scan_id, action) DO NOTHING
-        )
+        ), noted AS (${logged('saved', 4)})
         SELECT id, received_at AS "receivedAt" FROM saved
-      `, [project, id, report]);
+      `, [project, id, report, event]);
       return rows[0] ?? null;
     },
     async list(project) {
@@ -218,13 +277,16 @@ export function postgresStore(pool) {
       `, [project]);
       return rows;
     },
-    async insertDeployment(project, id, event) {
+    async insertDeployment(project, id, report, event = null) {
       const {rows} = await scoped(project, `
-        INSERT INTO envsync_deployments(project, id, payload) VALUES ($1, $2, $3)
-        ON CONFLICT (project, id) DO UPDATE SET payload = envsync_deployments.payload
-        WHERE envsync_deployments.payload = EXCLUDED.payload
-        RETURNING id, received_at AS "receivedAt"
-      `, [project, id, event]);
+        WITH saved AS (
+          INSERT INTO envsync_deployments(project, id, payload) VALUES ($1, $2, $3)
+          ON CONFLICT (project, id) DO UPDATE SET payload = envsync_deployments.payload
+          WHERE envsync_deployments.payload = EXCLUDED.payload
+          RETURNING project, id, received_at
+        ), noted AS (${logged('saved', 4)})
+        SELECT id, received_at AS "receivedAt" FROM saved
+      `, [project, id, report, event]);
       return rows[0] ?? null;
     },
     async listDeployments(project) {
@@ -234,13 +296,16 @@ export function postgresStore(pool) {
       `, [project]);
       return rows.map(row => ({id: row.id, ...row.payload}));
     },
-    async insertInventory(project, id, snapshot) {
+    async insertInventory(project, id, snapshot, event = null) {
       const {rows} = await scoped(project, `
-        INSERT INTO envsync_inventory(project, id, payload) VALUES ($1, $2, $3)
-        ON CONFLICT (project, id) DO UPDATE SET payload = envsync_inventory.payload
-        WHERE envsync_inventory.payload = EXCLUDED.payload
-        RETURNING id, received_at AS "receivedAt"
-      `, [project, id, snapshot]);
+        WITH saved AS (
+          INSERT INTO envsync_inventory(project, id, payload) VALUES ($1, $2, $3)
+          ON CONFLICT (project, id) DO UPDATE SET payload = envsync_inventory.payload
+          WHERE envsync_inventory.payload = EXCLUDED.payload
+          RETURNING project, id, received_at
+        ), noted AS (${logged('saved', 4)})
+        SELECT id, received_at AS "receivedAt" FROM saved
+      `, [project, id, snapshot, event]);
       return rows[0] ?? null;
     },
     async listInventories(project) {

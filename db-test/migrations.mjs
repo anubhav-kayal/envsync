@@ -16,7 +16,8 @@ test('a fresh database gets every table and a second run applies nothing', async
   const db = await database();
   assert.deepEqual(await migrate(db.admin), migrations.map(step => step.version));
   const {rows} = await db.admin.query("SELECT count(*)::int AS n FROM pg_policies WHERE tablename LIKE 'envsync_%'");
-  assert.equal(rows[0].n, 5);
+  // Five project policies, plus three on activity (read, add, expire).
+  assert.equal(rows[0].n, 8);
   assert.deepEqual(await migrate(db.admin), []);
 });
 
