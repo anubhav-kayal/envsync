@@ -1,62 +1,12 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readdir} from 'node:fs/promises';
 import test from 'node:test';
-import {runInNewContext} from 'node:vm';
-
-const script = await readFile(new URL('../src/server/web/app.js', import.meta.url), 'utf8');
-const markup = await readFile(new URL('../src/server/web/index.html', import.meta.url), 'utf8');
-
-class Element {
-  handlers = new Map();
-  attributes = new Map();
-  children = [];
-  value = '';
-  textContent = '';
-
-  append(...children) {
-    this.children.push(...children);
-  }
-
-  replaceChildren(...children) {
-    this.children = children;
-  }
-
-  addEventListener(name, handler) {
-    this.handlers.set(name, handler);
-  }
-
-  setAttribute(name, value) {
-    this.attributes.set(name, value);
-  }
-
-  removeAttribute(name) {
-    this.attributes.delete(name);
-  }
-
-  scrollIntoView() {}
-
-  requestSubmit() {
-    this.trigger('submit');
-  }
-
-  trigger(name) {
-    this.handlers.get(name)({preventDefault() {}});
-  }
-}
-
-function launch(request) {
-  const ids = [...markup.matchAll(/\bid="([\w-]+)"/g)].map(match => match[1]);
-  const elements = new Map(ids.map(id => [id, new Element()]));
-  const document = {getElementById: id => elements.get(id), createElement: () => new Element()};
-  runInNewContext(script, {document, fetch: request, AbortController, Date});
-  return id => elements.get(id);
-}
-
-const flush = () => new Promise(resolve => setImmediate(resolve));
+import {loadAssets} from '../src/server/web-assets.mjs';
+import {flush, launch} from '../test-support/dom-stub.mjs';
 
 test('first visit shows sample evidence without credentials or project requests', async () => {
   const requests = [];
-  const get = launch(async path => {
+  const {get} = await launch(async path => {
     requests.push(path);
     return Response.json({oidc: false});
   });
@@ -74,7 +24,7 @@ test('first visit shows sample evidence without credentials or project requests'
 });
 
 test('invalid credentials show a specific error while sample data remains visible', async () => {
-  const get = launch(async path => path === '/v1/auth/methods'
+  const {get} = await launch(async path => path === '/v1/auth/methods'
     ? Response.json({oidc: false})
     : new Response(null, {status: 401}));
   get('project').value = 'billing';
@@ -87,7 +37,7 @@ test('invalid credentials show a specific error while sample data remains visibl
 });
 
 test('a connected project replaces the sample and the token is cleared from the form', async () => {
-  const get = launch(async (path, options) => {
+  const {get} = await launch(async (path, options) => {
     if (path === '/v1/auth/methods') return Response.json({oidc: true});
     assert.equal(options.headers.authorization, 'Bearer fixture');
     if (path.endsWith('/audit-events')) return Response.json({items: []});
@@ -112,7 +62,7 @@ test('a connected project replaces the sample and the token is cleared from the 
 });
 
 test('signed-in users can open a project without pasting a connection token', async () => {
-  const get = launch(async (path, options) => {
+  const {get} = await launch(async (path, options) => {
     if (path === '/v1/auth/methods') return Response.json({oidc: true});
     if (path === '/v1/me/projects') return Response.json({items: [{project: 'billing', role: 'viewer'}]});
     assert.equal(options.headers.authorization, undefined);
@@ -129,4 +79,24 @@ test('signed-in users can open a project without pasting a connection token', as
   first.trigger('click');
   await flush();
   assert.equal(get('scope').textContent, 'Connected project / billing');
+});
+
+test('the page is served with every module it imports and nothing inline', async () => {
+  const assets = await loadAssets();
+  const page = assets.get('/').body.toString();
+  assert.match(page, /<script src="\/boot\.js" type="module"><\/script>/);
+  assert.doesNotMatch(page, /<script(?![^>]*\bsrc=)/);
+  assert.doesNotMatch(page, /\sstyle=|\son[a-z]+=/);
+  assert.doesNotMatch(page, /https?:\/\//);
+  const names = new Set([...assets.keys()]);
+  const web = (await readdir(new URL('../src/server/web/', import.meta.url))).filter(name => /\.(js|css|html)$/.test(name));
+  assert.equal(names.size, web.length);
+  for (const [path, {type, body}] of assets) {
+    if (!path.endsWith('.js')) continue;
+    assert.match(type, /^text\/javascript/);
+    for (const [, target] of body.toString().matchAll(/from '(\.\/[\w-]+\.js)'/g)) {
+      assert.ok(names.has(target.slice(1)), path + ' imports ' + target + ', which is not served');
+    }
+    assert.doesNotMatch(body.toString(), /https?:\/\/|\beval\(|\binnerHTML\b/);
+  }
 });

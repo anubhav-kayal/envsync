@@ -11,6 +11,7 @@ import {ConfigError, migrate} from './migrations.mjs';
 import {OperatorError, runOperator} from './operator.mjs';
 import {checkOidcOrigin, readSettings} from './settings.mjs';
 import {startupProblems} from './startup.mjs';
+import {loadAssets} from './web-assets.mjs';
 import {postgresStore, verifyRestrictedRole} from './store.mjs';
 
 async function start() {
@@ -61,15 +62,7 @@ async function start() {
   // One job for every project in the database, not only those in the projects file.
   const retention = setInterval(() => { void runRetention(store, undefined, {accounts: settings.accounts}); }, 3600000);
   retention.unref();
-  const files = [
-    ['/', 'index.html', 'text/html; charset=utf-8'],
-    ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
-    ['/styles.css', 'styles.css', 'text/css; charset=utf-8'],
-  ];
-  const assets = new Map(await Promise.all(files.map(async ([path, file, type]) => {
-    const body = await readFile(new URL('./web/' + file, import.meta.url));
-    return /** @type {const} */ ([path, {type, body}]);
-  })));
+  const assets = await loadAssets();
   let oidc;
   let accounts;
   if (process.env.ENVSYNC_OIDC_FILE) {
