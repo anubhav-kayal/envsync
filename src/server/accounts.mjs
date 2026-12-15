@@ -1,5 +1,9 @@
 import {randomUUID} from 'node:crypto';
+import {addressBucket, clientAddress} from './client-address.mjs';
+import {bucketKey, rules} from './limits.mjs';
 import {codeDigest, normalizeCode} from './operator.mjs';
+import {checkPassword, PasswordBusy, PasswordRejected} from './passwords.mjs';
+import {changeProblem, clearedSessionCookie, readCookie, sessionCookie, sessionCookieName} from './sessions.mjs';
 
 /** The address as people type it: trimmed and lower-case. Null when it cannot be an email address. */
 export function normalizeEmail(text) {
@@ -48,6 +52,10 @@ export function postgresPeople(store) {
 
     /** Sets a new password and ends every other session. `keep` is the digest of the session to leave alone. */
     setPassword: (userId, hash, keep = null) => store.within({'envsync.user': userId}, client => savePassword(client, userId, hash, keep)),
+
+    /** Replaces a hash made with older parameters. Unlike a password change it leaves every session alone. */
+    upgradeHash: (userId, hash) => store.within({'envsync.user': userId}, client =>
+      client.query('UPDATE envsync_credentials SET password_hash = $2 WHERE user_id = $1', [userId, hash])),
 
     /** Whether a code is live, without spending it. */
     async codeLive(purpose, code) {
@@ -103,6 +111,199 @@ export function postgresPeople(store) {
         await savePassword(client, spent.userId, hash);
         return spent.userId;
       });
+    },
+  };
+}
+
+const clip = (value, size) => String(value ?? '').slice(0, size);
+
+/**
+ * The password routes of accounts mode: sign in, sign out, register and recover. Every change checks the
+ * origin first. Failures are counted before anything is revealed, and a wrong password and an unknown
+ * address answer identically, after the same amount of hashing work.
+ * @param {{people: ReturnType<typeof postgresPeople>, sessions: {create(userId: string, details?: object): Promise<string>, end(token: string | undefined): Promise<void>},
+ *   hasher: ReturnType<typeof import('./passwords.mjs').createPasswordHasher>,
+ *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>},
+ *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
+ *   onSignOut?: (request: object) => void}} options
+ */
+export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut}) {
+  /** Starts a session and answers with its cookie. Any session this browser already had ends first. */
+  async function startSession(request, response, userId, status, body, reply) {
+    await sessions.end(readCookie(request, sessionCookieName));
+    const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies)});
+    reply(response, status, body, 'application/json', {'set-cookie': sessionCookie(token)});
+  }
+
+  return {
+    signup,
+    /** Answers the account routes and returns true; returns false for any other request. */
+    async route({request, response, url, parseBody, reply, problem}) {
+      const path = url.pathname;
+      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout'].includes(path)) return false;
+      const refuse = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
+      const busy = () => refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'});
+      const wait = seconds => refuse(429, 'Too many attempts', 'limited', {'retry-after': String(seconds)});
+      const blocked = found => {
+        if (found) refuse(found.status, found.title, found.code);
+        return Boolean(found);
+      };
+
+      if (path === '/auth/logout') {
+        if (blocked(changeProblem(request, origin, {json: false}))) return true;
+        await sessions.end(readCookie(request, sessionCookieName));
+        onSignOut?.(request);
+        response.writeHead(303, {location: '/', 'set-cookie': clearedSessionCookie(), 'cache-control': 'no-store'});
+        response.end();
+        return true;
+      }
+
+      if (blocked(changeProblem(request, origin))) return true;
+      let input;
+      try {
+        input = await parseBody(request);
+      } catch {
+        input = null;
+      }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        refuse(400, 'Send a JSON object', 'body');
+        return true;
+      }
+      const place = addressBucket(clientAddress(request, trustedProxies));
+      const email = normalizeEmail(input.email);
+      const password = typeof input.password === 'string' ? input.password : '';
+      const tooLong = Buffer.byteLength(password) > 256;
+
+      if (path === '/auth/password') {
+        const keyed = String(input.email ?? '').trim().toLowerCase().slice(0, 254);
+        const pair = bucketKey('signin-pair', keyed, place);
+        /** @type {[string, {max: number, window: number, block: number}][]} */
+        const buckets = [[pair, rules.password], [bucketKey('signin-account', keyed), rules.account], [bucketKey('signin-address', place), rules.address]];
+        let seconds = 0;
+        for (const [key] of buckets) seconds = Math.max(seconds, await limits.check(key));
+        if (seconds) {
+          wait(seconds);
+          return true;
+        }
+        let good = false;
+        let person = null;
+        try {
+          person = email && !tooLong ? await people.findByAddress(email) : null;
+          // The same work happens for a missing account, a missing password and a wrong one.
+          good = !tooLong && await hasher.verify(password, person?.hash) && Boolean(person);
+        } catch (error) {
+          if (error instanceof PasswordBusy) {
+            busy();
+            return true;
+          }
+          throw error;
+        }
+        if (!good || !person) {
+          let after = 0;
+          for (const [key, rule] of buckets) after = Math.max(after, await limits.fail(key, rule));
+          if (after) wait(after);
+          else refuse(401, 'Email or password is incorrect', 'credentials');
+          return true;
+        }
+        // A success clears only this pair, so it cannot be used to wipe the counts of other attempts.
+        await limits.clear(pair);
+        if (hasher.needsRehash(person.hash)) {
+          try {
+            await people.upgradeHash(person.id, await hasher.hash(password));
+          } catch {
+            // Keeping the old hash is safe; it is upgraded at the next sign-in.
+          }
+        }
+        await startSession(request, response, person.id, 200, {ok: true}, reply);
+        return true;
+      }
+
+      // Register and recover both spend a code and set a password.
+      const counted = bucketKey('code-address', place);
+      const attempts = bucketKey('register-address', place);
+      const refused = async (status, title, code) => {
+        const after = await limits.fail(counted, rules.address);
+        if (after) wait(after);
+        else refuse(status, title, code);
+      };
+      const held = Math.max(await limits.check(counted), await limits.check(attempts));
+      if (held) {
+        wait(held);
+        return true;
+      }
+      try {
+        checkPassword(password);
+      } catch (error) {
+        if (!(error instanceof PasswordRejected)) throw error;
+        refuse(400, error.message, 'password');
+        return true;
+      }
+
+      if (path === '/auth/recover') {
+        if (!(await people.codeLive('recovery', input.code))) {
+          await refused(401, 'That code is not valid', 'code');
+          return true;
+        }
+        let hash;
+        try {
+          hash = await hasher.hash(password);
+        } catch (error) {
+          if (!(error instanceof PasswordBusy)) throw error;
+          busy();
+          return true;
+        }
+        if (!await people.recover({code: input.code, hash})) {
+          await refused(401, 'That code is not valid', 'code');
+          return true;
+        }
+        reply(response, 200, {ok: true});
+        return true;
+      }
+
+      // Registration: a setup code, or open sign-up when the operator has chosen it.
+      const withCode = input.code !== undefined && input.code !== null && input.code !== '';
+      if (!withCode && signup !== 'open') {
+        refuse(403, 'Registration needs a setup code or an invitation', 'invite_only');
+        return true;
+      }
+      if (!email) {
+        refuse(400, 'Enter a valid email address', 'email');
+        return true;
+      }
+      const name = typeof input.name === 'string' ? input.name.trim() : '';
+      if ([...name].length > 100 || /[\u0000-\u001f\u007f]/.test(name)) {
+        refuse(400, 'Use a name of at most 100 characters', 'name');
+        return true;
+      }
+      const spent = await limits.fail(attempts, rules.register);
+      if (spent) {
+        wait(spent);
+        return true;
+      }
+      if (withCode && !(await people.codeLive('setup', input.code))) {
+        await refused(401, 'That code is not valid', 'code');
+        return true;
+      }
+      let created;
+      try {
+        created = await people.register({email, name, hash: await hasher.hash(password), code: withCode ? input.code : null});
+      } catch (error) {
+        if (error instanceof PasswordBusy) {
+          busy();
+          return true;
+        }
+        if (error instanceof AddressTaken) {
+          refuse(409, 'That address is already registered', 'address_taken');
+          return true;
+        }
+        throw error;
+      }
+      if (!created) {
+        await refused(401, 'That code is not valid', 'code');
+        return true;
+      }
+      await startSession(request, response, created.id, 201, {ok: true}, reply);
+      return true;
     },
   };
 }

@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import test from 'node:test';
+import {AddressTaken, createAccounts} from '../src/server/accounts.mjs';
+import {parseTrustedProxies} from '../src/server/client-address.mjs';
+import {memoryLimits} from '../src/server/limits.mjs';
+import {createPasswordHasher} from '../src/server/passwords.mjs';
+import {application} from '../src/server/server.mjs';
+
+const origin = 'https://envsync.example.test';
+const strong = 'correct horse battery';
+
+/** A fast stand-in for scrypt that still counts its calls. */
+function fastHasher(options = {}) {
+  const calls = [];
+  const derive = options.derive ?? (async (password, salt, length) => {
+    calls.push(String(password));
+    return createHash('sha256').update(String(password)).update(salt).digest().subarray(0, length);
+  });
+  return {hasher: createPasswordHasher({...options, derive}), calls};
+}
+
+/** In-memory people and sessions with the same methods as the PostgreSQL ones. */
+function fakePeople(hasher) {
+  const users = new Map();
+  const codes = new Map();
+  const sessions = new Map();
+  let counter = 0;
+  const people = {
+    users, codes,
+    async findByAddress(email) {
+      const user = [...users.values()].find(item => item.email === email);
+      return user ? {id: user.id, name: user.name, hash: user.hash} : null;
+    },
+    async upgradeHash(id, hash) { users.get(id).hash = hash; },
+    async codeLive(purpose, code) { return codes.get(purpose + ':' + String(code).toUpperCase().replace(/[\s-]/g, '')) !== undefined; },
+    async register({email, name, hash, code}) {
+      let organizations = [];
+      if (code) {
+        const key = 'setup:' + String(code).toUpperCase().replace(/[\s-]/g, '');
+        if (!codes.has(key)) return null;
+        organizations = codes.get(key).organizations ?? [];
+      }
+      if ([...users.values()].some(user => user.email === email)) throw new AddressTaken();
+      if (code) codes.delete('setup:' + String(code).toUpperCase().replace(/[\s-]/g, ''));
+      const id = 'user-' + ++counter;
+      users.set(id, {id, email, name, hash});
+      return {id, organizations};
+    },
+    async recover({code, hash}) {
+      const key = 'recovery:' + String(code).toUpperCase().replace(/[\s-]/g, '');
+      const found = codes.get(key);
+      if (!found) return null;
+      codes.delete(key);
+      users.get(found.userId).hash = hash;
+      for (const [token, session] of sessions) if (session.userId === found.userId) sessions.delete(token);
+      return found.userId;
+    },
+  };
+  const store = {
+    sessions,
+    async create(userId, details) { const token = 'token-' + ++counter + '-'.padEnd(30, 'x'); sessions.set(token, {userId, ...details}); return token; },
+    async end(token) { sessions.delete(token); },
+  };
+  return {people, sessions: store, async addUser(email, password) {
+    const id = 'seed-' + ++counter;
+    users.set(id, {id, email, name: '', hash: await hasher.hash(password)});
+    return id;
+  }};
+}
+
+async function running({signup = 'invite', hasherOptions, limits = memoryLimits(), trusted = 'none'} = {}) {
+  const {hasher, calls} = fastHasher(hasherOptions);
+  const fake = fakePeople(hasher);
+  const signedOut = [];
+  const accounts = createAccounts({
+    people: fake.people, sessions: fake.sessions, hasher, limits, origin,
+    trustedProxies: parseTrustedProxies(trusted), signup, onSignOut: request => signedOut.push(request.url),
+  });
+  const server = application({projects: new Map(), store: {}, accounts, trustedProxies: parseTrustedProxies(trusted)});
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const post = (path, body, headers = {}) => fetch(base + path, {
+    method: 'POST', redirect: 'manual',
+    headers: {origin, 'content-type': 'application/json', ...headers},
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  const answer = async response => ({status: response.status, retry: response.headers.get('retry-after'), cookie: response.headers.get('set-cookie'), body: await response.json().catch(() => null)});
+  return {...fake, hasher, calls, limits, signedOut, base, post, answer, close: () => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); })};
+}
+
+test('unknown and wrong-password sign-ins look the same, and cost the same hashing', async () => {
+  const app = await running();
+  try {
+    await app.addUser('ann@example.test', strong);
+    app.calls.length = 0;
+    const attempts = {};
+    for (const [name, body] of Object.entries({
+      wrong: {email: 'ann@example.test', password: 'not the password'},
+      unknown: {email: 'nobody@example.test', password: 'not the password'},
+      malformed: {email: 'nobody', password: 'not the password'},
+      empty: {email: 'ann@example.test', password: ''},
+    })) {
+      const before = app.calls.length;
+      attempts[name] = {...await app.answer(await app.post('/auth/password', body)), work: app.calls.length - before};
+    }
+    const {wrong, unknown, malformed, empty} = attempts;
+    for (const other of [unknown, malformed, empty]) {
+      assert.deepEqual([other.status, other.body, other.cookie, other.work], [wrong.status, wrong.body, null, 1]);
+    }
+    assert.deepEqual(wrong.body, {title: 'Email or password is incorrect', status: 401, code: 'credentials'});
+  } finally {
+    await app.close();
+  }
+});
+
+test('the right password starts a session and sets a host-bound cookie; the case of the address does not matter', async () => {
+  const app = await running();
+  try {
+    const id = await app.addUser('ann@example.test', strong);
+    const good = await app.answer(await app.post('/auth/password', {email: ' ANN@example.test ', password: strong}, {'user-agent': 'TestBrowser/1'}));
+    assert.deepEqual([good.status, good.body], [200, {ok: true}]);
+    assert.match(good.cookie, /^__Host-envsync=token-\d+-x+; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=604800$/);
+    const [session] = [...app.sessions.sessions.values()];
+    assert.deepEqual([session.userId, session.label, session.address], [id, 'TestBrowser/1', '127.0.0.1']);
+    assert.ok(!good.cookie.includes(strong));
+  } finally {
+    await app.close();
+  }
+});
+
+test('a sign-in must come from the origin, as JSON, by POST', async () => {
+  const app = await running();
+  try {
+    await app.addUser('ann@example.test', strong);
+    const body = {email: 'ann@example.test', password: strong};
+    assert.equal((await app.post('/auth/password', body, {origin: 'https://evil.example.test'})).status, 403);
+    assert.equal((await fetch(app.base + '/auth/password', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)})).status, 403);
+    assert.equal((await app.post('/auth/password', body, {'content-type': 'text/plain'})).status, 415);
+    assert.equal((await app.post('/auth/password', '{bad')).status, 400);
+    assert.equal((await app.post('/auth/password', '[]')).status, 400);
+    assert.equal((await fetch(app.base + '/auth/password', {headers: {origin}})).status, 404);
+    assert.equal(app.sessions.sessions.size, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a full hashing queue answers 429 with a retry time', async () => {
+  const release = [];
+  const app = await running({hasherOptions: {concurrency: 1, queue: 1, derive: (password) => new Promise(resolve => release.push(() => resolve(Buffer.alloc(32, password.length))))}});
+  try {
+    const sign = () => app.post('/auth/password', {email: 'x@example.test', password: 'abc'});
+    const first = sign();
+    const second = sign();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const third = await app.answer(await sign());
+    assert.deepEqual([third.status, third.retry, third.body.code], [429, '2', 'busy']);
+    while (release.length) release.shift()();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    while (release.length) release.shift()();
+    assert.deepEqual([(await first).status, (await second).status], [401, 401]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('ten wrong passwords block that address and account pair, even for the right password, and a sign-in elsewhere still works', async () => {
+  const app = await running({trusted: '127.0.0.1'});
+  try {
+    await app.addUser('ann@example.test', strong);
+    const from = address => ({'x-forwarded-for': address});
+    const attempt = (password, address) => app.post('/auth/password', {email: 'ann@example.test', password}, from(address)).then(app.answer);
+    for (let index = 0; index < 9; index++) assert.equal((await attempt('nope', '203.0.113.7')).status, 401);
+    const tenth = await attempt('nope', '203.0.113.7');
+    assert.equal(tenth.status, 429);
+    assert.ok(Number(tenth.retry) > 800 && Number(tenth.retry) <= 900, 'retry-after ' + tenth.retry);
+    assert.equal((await attempt(strong, '203.0.113.7')).status, 429, 'the right password does not get past a block');
+    assert.equal((await attempt(strong, '203.0.113.8')).status, 200, 'the owner elsewhere is not locked out');
+  } finally {
+    await app.close();
+  }
+});
+
+test('many addresses guessing one account only ever delay it briefly', async () => {
+  const app = await running({trusted: '127.0.0.1'});
+  try {
+    await app.addUser('ann@example.test', strong);
+    let last;
+    for (let index = 0; index < 30; index++) {
+      last = await app.post('/auth/password', {email: 'ann@example.test', password: 'nope' + index}, {'x-forwarded-for': '198.51.100.' + (index + 1)}).then(app.answer);
+    }
+    assert.equal(last.status, 429);
+    assert.ok(Number(last.retry) <= 30, 'capped at 30 seconds, got ' + last.retry);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a success clears its own pair only', async () => {
+  const app = await running({trusted: '127.0.0.1'});
+  try {
+    await app.addUser('ann@example.test', strong);
+    await app.addUser('bob@example.test', strong);
+    const attempt = (email, password, address) => app.post('/auth/password', {email, password}, {'x-forwarded-for': address}).then(app.answer);
+    for (let index = 0; index < 5; index++) await attempt('ann@example.test', 'nope', '203.0.113.7');
+    for (let index = 0; index < 5; index++) await attempt('bob@example.test', 'nope', '203.0.113.7');
+    assert.equal((await attempt('ann@example.test', strong, '203.0.113.7')).status, 200);
+    // Ann's pair is clear (5 more wrong passwords are allowed again), Bob's still holds five.
+    for (let index = 0; index < 4; index++) assert.equal((await attempt('ann@example.test', 'nope', '203.0.113.7')).status, 401);
+    for (let index = 0; index < 4; index++) assert.equal((await attempt('bob@example.test', 'nope', '203.0.113.7')).status, 401);
+    assert.equal((await attempt('bob@example.test', 'nope', '203.0.113.7')).status, 429, 'Bob\'s count carried on from five');
+  } finally {
+    await app.close();
+  }
+});
+
+test('signing out ends the session, clears the cookie and needs the origin', async () => {
+  const app = await running();
+  try {
+    await app.addUser('ann@example.test', strong);
+    const signedIn = await app.answer(await app.post('/auth/password', {email: 'ann@example.test', password: strong}));
+    const cookie = signedIn.cookie.split(';')[0];
+    const token = cookie.split('=')[1];
+    assert.ok(app.sessions.sessions.has(token));
+    const foreign = await fetch(app.base + '/auth/logout', {method: 'POST', redirect: 'manual', headers: {cookie, origin: 'https://evil.example.test'}});
+    assert.equal(foreign.status, 403);
+    assert.ok(app.sessions.sessions.has(token), 'a cross-site post cannot sign anyone out');
+    const out = await fetch(app.base + '/auth/logout', {method: 'POST', redirect: 'manual', headers: {cookie, origin}});
+    assert.equal(out.status, 303);
+    assert.equal(out.headers.get('location'), '/');
+    assert.match(out.headers.get('set-cookie'), /^__Host-envsync=; .*Max-Age=0$/);
+    assert.equal(app.sessions.sessions.size, 0);
+    assert.deepEqual(app.signedOut, ['/auth/logout'], 'the in-memory OIDC session is dropped too');
+  } finally {
+    await app.close();
+  }
+});
+
+test('registration needs a setup code unless sign-up is open, and a weak password is refused before any code is spent', async () => {
+  const app = await running();
+  try {
+    const body = {email: 'new@example.test', name: 'New', password: strong};
+    assert.deepEqual((await app.answer(await app.post('/auth/register', body))).body.code, 'invite_only');
+    app.people.codes.set('setup:ABCDEFGHJKMNPQRS', {organizations: ['Acme']});
+    const weak = await app.answer(await app.post('/auth/register', {...body, password: 'short', code: 'ABCD-EFGH-JKMN-PQRS'}));
+    assert.deepEqual([weak.status, weak.body.code], [400, 'password']);
+    assert.equal(await app.people.codeLive('setup', 'ABCD-EFGH-JKMN-PQRS'), true);
+    const wrong = await app.answer(await app.post('/auth/register', {...body, code: 'AAAA-AAAA-AAAA-AAAA'}));
+    assert.deepEqual([wrong.status, wrong.body.code], [401, 'code']);
+    const made = await app.answer(await app.post('/auth/register', {...body, code: 'abcd efgh jkmn pqrs'}));
+    assert.deepEqual([made.status, made.body], [201, {ok: true}]);
+    assert.match(made.cookie, /^__Host-envsync=/);
+    assert.equal((await app.answer(await app.post('/auth/register', {...body, code: 'ABCD-EFGH-JKMN-PQRS'}))).status, 401, 'the code worked once');
+    assert.equal((await app.answer(await app.post('/auth/register', {...body, email: 'bad'}))).status, 403);
+  } finally {
+    await app.close();
+  }
+});
+
+test('open sign-up registers without a code, refuses a taken address and bad input, and rate-limits itself', async () => {
+  const app = await running({signup: 'open'});
+  try {
+    const register = body => app.post('/auth/register', body).then(app.answer);
+    assert.equal((await register({email: 'a@example.test', name: 'A', password: strong})).status, 201);
+    assert.equal((await register({email: 'a@example.test', name: 'A', password: strong})).body.code, 'address_taken');
+    assert.equal((await register({email: 'nope', password: strong})).body.code, 'email');
+    assert.equal((await register({email: 'b@example.test', name: 'x'.repeat(101), password: strong})).body.code, 'name');
+    assert.equal((await register({email: 'b@example.test', password: 'x'.repeat(300)})).body.code, 'password');
+    for (let index = 0; index < 7; index++) assert.equal((await register({email: 'c' + index + '@example.test', password: strong})).status, 201);
+    const limited = await register({email: 'd@example.test', password: strong});
+    assert.deepEqual([limited.status, limited.body.code], [429, 'limited']);
+    assert.ok(Number(limited.retry) > 3000);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a recovery code sets a new password once and starts no session', async () => {
+  const app = await running();
+  try {
+    const id = await app.addUser('ann@example.test', strong);
+    app.people.codes.set('recovery:ABCDEFGHJKMNPQRS', {userId: id});
+    const weak = await app.answer(await app.post('/auth/recover', {code: 'ABCD-EFGH-JKMN-PQRS', password: 'short'}));
+    assert.equal(weak.body.code, 'password');
+    const done = await app.answer(await app.post('/auth/recover', {code: 'abcd-efgh-jkmn-pqrs', password: 'a brand new passphrase'}));
+    assert.deepEqual([done.status, done.cookie], [200, null]);
+    assert.equal((await app.answer(await app.post('/auth/recover', {code: 'ABCD-EFGH-JKMN-PQRS', password: 'a brand new passphrase'}))).status, 401);
+    assert.equal((await app.answer(await app.post('/auth/password', {email: 'ann@example.test', password: strong}))).status, 401);
+    assert.equal((await app.answer(await app.post('/auth/password', {email: 'ann@example.test', password: 'a brand new passphrase'}))).status, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test('guessing codes is counted by address and ends in 429', async () => {
+  const app = await running();
+  try {
+    let last;
+    for (let index = 0; index < 60; index++) last = await app.post('/auth/recover', {code: 'AAAA-AAAA-AAAA-AAAA', password: strong}).then(app.answer);
+    assert.equal(last.status, 429);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a hash made with older parameters is upgraded after a good sign-in', async () => {
+  const app = await running();
+  try {
+    const id = await app.addUser('ann@example.test', strong);
+    const current = app.people.users.get(id).hash;
+    app.people.users.get(id).hash = current.replace('scrypt$32768$8$3$', 'scrypt$16384$8$1$');
+    assert.ok(app.hasher.needsRehash(app.people.users.get(id).hash));
+    // The stand-in derives the same bytes whatever the parameters, so the old-form hash still verifies.
+    assert.equal((await app.answer(await app.post('/auth/password', {email: 'ann@example.test', password: strong}))).status, 200);
+    assert.equal(app.hasher.needsRehash(app.people.users.get(id).hash), false);
+  } finally {
+    await app.close();
+  }
+});
+
+test('without accounts the password routes do not exist and the methods answer is unchanged', async () => {
+  const server = application({projects: new Map(), store: {}});
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const post = await fetch(base + '/auth/password', {method: 'POST', headers: {origin, 'content-type': 'application/json'}, body: '{}'});
+    assert.equal(post.status, 404);
+    assert.deepEqual(await (await fetch(base + '/v1/auth/methods')).json(), {oidc: false});
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('accounts mode adds password and sign-up to the methods answer', async () => {
+  const app = await running({signup: 'open'});
+  try {
+    assert.deepEqual(await (await fetch(app.base + '/v1/auth/methods')).json(), {oidc: false, password: true, signup: 'open'});
+  } finally {
+    await app.close();
+  }
+});

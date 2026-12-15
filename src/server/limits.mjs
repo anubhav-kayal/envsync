@@ -7,6 +7,13 @@ import {createHash} from 'node:crypto';
 export const rules = {
   credential: {max: 20, window: 900, block: 900},
   address: {max: 60, window: 900, block: 900},
+  // Password sign-in: ten wrong passwords for one address from one place block that pair for 15 minutes.
+  password: {max: 10, window: 900, block: 900},
+  // Across every place, an account only ever waits a short, capped time, so guessing from many addresses
+  // is slowed without letting a stranger lock the owner out.
+  account: {max: 30, window: 900, block: 30},
+  // Creating accounts and spending codes, counted per address whether or not they succeed.
+  register: {max: 10, window: 3600, block: 3600},
 };
 
 /** A fixed-length, non-reversible bucket name, so stored rows never hold a credential or address. */

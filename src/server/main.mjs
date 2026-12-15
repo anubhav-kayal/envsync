@@ -1,6 +1,9 @@
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
+import {createAccounts, postgresPeople} from './accounts.mjs';
 import {createOIDC} from './oidc.mjs';
+import {createPasswordHasher} from './passwords.mjs';
+import {postgresSessions} from './sessions.mjs';
 import {application} from './server.mjs';
 import {runRetention} from './retention.mjs';
 import {readProjects} from './report.mjs';
@@ -72,9 +75,14 @@ async function start() {
     process.env.ENVSYNC_OIDC_SECRET,
     projects,
   );
+  const accounts = settings.accounts ? createAccounts({
+    people: postgresPeople(store), sessions: postgresSessions(store), hasher: createPasswordHasher(), limits: store.limits,
+    origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup,
+    onSignOut: request => oidc?.endSession(request),
+  }) : undefined;
   const server = application({
     store, projects, assets, oidc, metricsToken: process.env.ENVSYNC_METRICS_TOKEN || undefined,
-    limits: store.limits, trustedProxies,
+    limits: store.limits, trustedProxies, accounts,
   });
   server.on('error', () => {
     console.error('EnvSync could not start listening.');

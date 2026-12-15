@@ -82,6 +82,11 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
       return session && session.expires > Date.now() ? session.subject : null;
     },
 
+    /** Forgets the in-memory session a request carries; used when another sign-out route handles the request. */
+    endSession(req) {
+      sessions.delete(cookie(req, cookieName));
+    },
+
     /** Project activity is for maintainers; reading it changes nothing, so no origin check. */
     canViewActivity(req, project) {
       return memberships(req)?.get(project) === 'maintainer';

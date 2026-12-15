@@ -1,7 +1,7 @@
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
 import {activityItem, parseActivityQuery, publicationEvent} from './activity.mjs';
-import {clientAddress} from './client-address.mjs';
+import {addressBucket, clientAddress} from './client-address.mjs';
 import {bucketKey, memoryLimits, rules} from './limits.mjs';
 import {filePrincipal, oidcPrincipal} from './principal.mjs';
 import {metadataMetrics, metricRoute} from './metrics.mjs';
@@ -10,19 +10,10 @@ import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const limit = 1024 * 1024;
-/** One client normally controls a whole IPv6 /64, so that prefix is the bucket; IPv4 and others are whole. */
-function addressBucket(address) {
-  if (!address.includes(':') || address.includes('.')) return address;
-  const [head, tail = ''] = address.split('::');
-  const left = head ? head.split(':') : [];
-  const right = tail ? tail.split(':') : [];
-  const groups = address.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
-  return groups.slice(0, 4).map(group => group.replace(/^0+(?=.)/, '')).join(':') + '::/64';
-}
 const digest = input => createHash('sha256').update(input).digest();
 
-function problem(response, status, title, headers = {}) {
-  reply(response, status, {title, status}, 'application/problem+json', headers);
+function problem(response, status, title, headers = {}, code = undefined) {
+  reply(response, status, code ? {title, status, code} : {title, status}, 'application/problem+json', headers);
 }
 
 function reply(response, status, data, contentType = 'application/json', headers = {}) {
@@ -56,6 +47,8 @@ export function application({
   // Without an address limit nothing bounds how many tokens a caller can invent, so those buckets stay
   // in a bounded memory store. With one, an address stops adding rows after 60 failures per window.
   credentialLimits = trustedProxies ? limits : memoryLimits(),
+  // Accounts mode only: the password routes. Without it nothing below changes.
+  accounts = undefined,
 }) {
   if (metricsToken !== undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(metricsToken)) {
     throw new Error('Invalid metrics credential.');
@@ -119,9 +112,10 @@ export function application({
           return problem(response, 503, 'Metadata storage is unavailable');
         }
       }
+      if (accounts && await accounts.route({request, response, url, parseBody, reply, problem})) return;
       if (oidc && await oidc.route(request, response, url)) return;
       if (request.method === 'GET' && url.pathname === '/v1/auth/methods') {
-        return reply(response, 200, {oidc: Boolean(oidc)});
+        return reply(response, 200, accounts ? {oidc: Boolean(oidc), password: true, signup: accounts.signup} : {oidc: Boolean(oidc)});
       }
       if (request.method === 'GET' && url.pathname === '/v1/me/projects') {
         const memberships = oidc?.projects(request);

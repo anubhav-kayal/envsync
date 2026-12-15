@@ -76,3 +76,13 @@ export function clientAddress(request, proxies) {
   }
   return nearest;
 }
+
+/** One client normally controls a whole IPv6 /64, so that prefix is the bucket; IPv4 and others are whole. */
+export function addressBucket(address) {
+  if (!address.includes(':') || address.includes('.')) return address;
+  const [head, tail = ''] = address.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = address.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
+  return groups.slice(0, 4).map(group => group.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
