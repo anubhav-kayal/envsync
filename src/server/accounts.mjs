@@ -102,6 +102,12 @@ export function postgresPeople(store) {
       }
     },
 
+    /** The provider subjects a person has linked for one issuer. */
+    identitySubjects: (userId, issuer) => store.within({'envsync.user': userId}, async client => {
+      const {rows} = await client.query('SELECT subject FROM envsync_identities WHERE user_id = $1 AND issuer = $2', [userId, issuer]);
+      return rows.map(row => row.subject);
+    }),
+
     /** Adds an identity to a person: 'linked', 'already' (theirs already) or 'taken' (another person's). */
     linkIdentity: (userId, issuer, subject) => store.within({'envsync.user': userId, 'envsync.identity': identityKey(issuer, subject)}, async client => {
       const added = await client.query('INSERT INTO envsync_identities(issuer, subject, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [issuer, subject, userId]);
@@ -241,6 +247,15 @@ export function postgresPeople(store) {
     },
   };
 }
+
+/**
+ * For the OIDC module: the provider subjects linked by the person behind a request's live database
+ * session, or none. Nothing is remembered, so project access ends with the session or the identity.
+ */
+export const liveSubjects = (sessions, people, issuer) => async request => {
+  const session = await sessions.find(readCookie(request, sessionCookieName));
+  return session ? people.identitySubjects(session.userId, issuer) : [];
+};
 
 const clip = (value, size) => String(value ?? '').slice(0, size);
 

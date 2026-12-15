@@ -1,4 +1,4 @@
-import {createAccounts, postgresPeople} from '../../src/server/accounts.mjs';
+import {createAccounts, liveSubjects, postgresPeople} from '../../src/server/accounts.mjs';
 import {parseTrustedProxies} from '../../src/server/client-address.mjs';
 import {createOIDC} from '../../src/server/oidc.mjs';
 import {createPasswordHasher} from '../../src/server/passwords.mjs';
@@ -10,7 +10,7 @@ export const strong = 'correct horse battery';
 const config = {
   origin, issuer: 'https://login.example.test', authorizationEndpoint: 'https://login.example.test/auth',
   tokenEndpoint: 'https://login.example.test/token', jwksUri: 'https://login.example.test/jwks', clientId: 'envsync',
-  members: {'listed-subject': [{project: 'billing', role: 'viewer'}]},
+  members: {'listed-subject': [{project: 'billing', role: 'viewer'}], 'maintainer-subject': [{project: 'billing', role: 'maintainer'}]},
 };
 const running = [];
 
@@ -31,13 +31,15 @@ export async function boot(store, options = {}) {
   /** @type {any} */
   const app = {claims: {}, nonce: ''};
   let accounts;
+  const people = postgresPeople(store);
+  const sessions = postgresSessions(store);
   const oidc = createOIDC(config, 'secret', new Map([['billing', {}]]),
     async () => Response.json({id_token: 'fixture'}), /** @type {any} */ (async () => ({payload: {...app.claims, nonce: app.nonce}})),
-    {accounts: true, onSignIn: (claims, request, flow) => accounts.oidcSignIn(claims, request, flow)});
+    {accounts: true, subjects: liveSubjects(sessions, people, config.issuer), onSignIn: (claims, request, flow) => accounts.oidcSignIn(claims, request, flow)});
   const trustedProxies = parseTrustedProxies('none');
   accounts = createAccounts({
-    people: postgresPeople(store), sessions: postgresSessions(store), hasher: createPasswordHasher(), limits: store.limits,
-    origin, trustedProxies, signup, listed: subject => oidc.listed(subject), oidc,
+    people, sessions, hasher: createPasswordHasher(), limits: store.limits,
+    origin, trustedProxies, signup, onSignOut: request => oidc.endSession(request), listed: subject => oidc.listed(subject), oidc,
   });
   const server = application({metricsToken: undefined, projects: new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]), store, oidc, accounts, limits: store.limits, trustedProxies});
   running.push(server);

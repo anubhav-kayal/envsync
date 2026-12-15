@@ -118,6 +118,7 @@ export function application({
         return reply(response, 200, accounts ? {oidc: Boolean(oidc), password: true, signup: accounts.signup} : {oidc: Boolean(oidc)});
       }
       if (request.method === 'GET' && url.pathname === '/v1/me/projects') {
+        await oidc?.refresh?.(request);
         const memberships = oidc?.projects(request);
         if (!memberships) return problem(response, 401, 'Sign in to list your projects');
         return reply(response, 200, {items: memberships});
@@ -150,6 +151,7 @@ export function application({
       const bearer = credentials?.[role] && tokenDigest && timingSafeEqual(tokenDigest, credentials[role]);
       const maintainerRead = policy && !editPolicy && credentials?.maintainer && tokenDigest
         && timingSafeEqual(tokenDigest, credentials.maintainer);
+      await oidc?.refresh?.(request);
       const browserAccess = editPolicy ? oidc?.canEditPolicy(request, project)
         : activity ? oidc?.canViewActivity?.(request, project)
           : !write && oidc?.canRead(request, project);

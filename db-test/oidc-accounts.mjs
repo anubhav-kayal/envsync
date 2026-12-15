@@ -139,3 +139,66 @@ test('the choice routes check the origin and need a live choice', async () => {
   assert.equal((await app.post('/auth/oidc/continue', {})).status, 410, 'an expired choice is gone');
   assert.equal(await count('envsync_users'), 1);
 });
+
+/** Everything a stolen cookie could reach: the project list, a scan list, activity and a policy edit. */
+async function reach(app, token) {
+  const headers = {cookie: '__Host-envsync=' + token};
+  const get = async path => (await fetch(app.base + path, {headers})).status;
+  return {
+    projects: await get('/v1/me/projects'),
+    scans: await get('/v1/projects/billing/scans'),
+    activity: await get('/v1/projects/billing/activity'),
+    policy: (await fetch(app.base + '/v1/projects/billing/policy', {
+      method: 'PATCH', headers: {...headers, origin: 'https://envsync.example.test', 'if-match': '"0"', 'content-type': 'application/merge-patch+json'},
+      body: JSON.stringify({mode: 'blocking'}),
+    })).status,
+  };
+}
+const open = {projects: 200, scans: 200, activity: 200, policy: 200};
+const shut = {projects: 401, scans: 401, activity: 401, policy: 401};
+
+test('project access from oidc.json ends when the database session ends, expires or loses its identity', async () => {
+  const app = await boot();
+  const claims = {sub: 'maintainer-subject', email: 'm@example.test', email_verified: true, name: 'Mo'};
+  assert.equal((await app.signInWith(claims)).headers.get('location'), '/');
+  const token = app.jar.get('__Host-envsync');
+  assert.deepEqual(await reach(app, token), open, 'a live session reaches the project');
+
+  await db.admin.query("UPDATE envsync_sessions SET expires_at = now() - interval '1 minute'");
+  assert.deepEqual(await reach(app, token), shut, 'an expired session reaches nothing');
+
+  app.jar.clear();
+  await app.signInWith(claims);
+  const second = app.jar.get('__Host-envsync');
+  await db.admin.query('DELETE FROM envsync_sessions');
+  assert.deepEqual(await reach(app, second), shut, 'a deleted session reaches nothing');
+
+  app.jar.clear();
+  await app.signInWith(claims);
+  const third = app.jar.get('__Host-envsync');
+  assert.equal((await reach(app, third)).projects, 200);
+  await db.admin.query('DELETE FROM envsync_identities');
+  assert.equal((await reach(app, third)).projects, 401, 'a session whose identity was removed has no projects');
+});
+
+test('a stolen cookie loses project access when its owner ends other sessions', async () => {
+  const app = await boot();
+  const claims = {sub: 'maintainer-subject', email: 'm@example.test', email_verified: true};
+  await app.signInWith(claims);
+  const stolen = app.jar.get('__Host-envsync');
+  const {rows: [user]} = await db.admin.query('SELECT id FROM envsync_users');
+  const phone = await postgresSessions(store).create(user.id);
+  app.jar.set('__Host-envsync', phone);
+  assert.equal((await app.send('DELETE', '/v1/me/sessions')).status, 200);
+  assert.deepEqual(await reach(app, stolen), shut);
+  assert.equal((await reach(app, phone)).projects, 200, 'the session that asked keeps its access');
+});
+
+test('a person who signs in by password has the projects of their linked identity', async () => {
+  const app = await boot();
+  await app.signInWith({sub: 'maintainer-subject', email: 'pw@example.test', email_verified: true});
+  assert.equal((await app.post('/v1/me/password', {password: strong})).status, 200);
+  app.jar.clear();
+  assert.equal((await app.post('/auth/password', {email: 'pw@example.test', password: strong})).status, 200);
+  assert.deepEqual((await (await app.get('/v1/me/projects')).json()).items, [{project: 'billing', role: 'maintainer'}]);
+});

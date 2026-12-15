@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
-import {createAccounts, postgresPeople} from './accounts.mjs';
+import {createAccounts, liveSubjects, postgresPeople} from './accounts.mjs';
 import {createOIDC} from './oidc.mjs';
 import {createPasswordHasher} from './passwords.mjs';
 import {postgresSessions} from './sessions.mjs';
@@ -65,15 +65,19 @@ async function start() {
   const assets = await loadAssets();
   let oidc;
   let accounts;
+  const people = postgresPeople(store);
+  const sessions = postgresSessions(store);
   if (process.env.ENVSYNC_OIDC_FILE) {
     const config = JSON.parse(await readFile(process.env.ENVSYNC_OIDC_FILE, 'utf8'));
     if (settings.accounts) checkOidcOrigin(config, /** @type {string} */ (settings.origin));
     oidc = createOIDC(config, process.env.ENVSYNC_OIDC_SECRET, projects, undefined, undefined, {
-      accounts: settings.accounts, onSignIn: settings.accounts ? (claims, request, flow) => accounts.oidcSignIn(claims, request, flow) : undefined,
+      accounts: settings.accounts,
+      subjects: settings.accounts ? liveSubjects(sessions, people, config.issuer) : undefined,
+      onSignIn: settings.accounts ? (claims, request, flow) => accounts.oidcSignIn(claims, request, flow) : undefined,
     });
   }
   accounts = settings.accounts ? createAccounts({
-    people: postgresPeople(store), sessions: postgresSessions(store), hasher: createPasswordHasher(), limits: store.limits,
+    people, sessions, hasher: createPasswordHasher(), limits: store.limits,
     origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup,
     onSignOut: request => oidc?.endSession(request), listed: subject => oidc?.listed(subject) ?? false, oidc,
   }) : undefined;

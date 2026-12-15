@@ -36,12 +36,17 @@ function redirect(response, location, cookies) {
  * browser, any cookies to set, and the session token when one was started, which also keys the in-memory
  * session that opens the projects `oidc.json` lists for that subject. Without it, accounts mode behaves
  * as today's mode does: only listed subjects sign in, with an in-memory session.
+ * `subjects` (accounts mode) answers which provider subjects the person behind a request's live database
+ * session has linked for this issuer, or an empty list without a live session. When it is given, project
+ * access comes only from those subjects and only after `refresh(request)` has asked it, so ending a session,
+ * expiring it or removing the identity ends the access at once. The in-memory session is not used then.
  * @param {{accounts?: boolean, warn?: (message: string) => void,
+ *   subjects?: (request: object) => Promise<string[]>,
  *   onSignIn?: (claims: {issuer: string, subject: string, email?: unknown, emailVerified: boolean, name?: unknown},
  *     request: object, flow: {link?: string}) => Promise<{location: string, cookies?: string[], token?: string}>}} [options]
  */
 export function createOIDC(config, clientSecret, projects, request = fetch, verify = jwtVerify, options = {}) {
-  const {accounts = false, warn = console.warn, onSignIn = undefined} = options;
+  const {accounts = false, warn = console.warn, onSignIn = undefined, subjects = undefined} = options;
   https(config.issuer);
   const authorization = https(config.authorizationEndpoint);
   const tokenEndpoint = https(config.tokenEndpoint);
@@ -80,7 +85,23 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
     map.set(key, {...value, expires: now + duration * 1000});
   }
 
+  /** The subjects that `refresh` resolved for each request, when project access follows the database session. */
+  const resolved = new WeakMap();
+
+  /** The projects `oidc.json` lists for those subjects, the higher role winning. Null when none is listed. */
+  function merged(list) {
+    let roles = null;
+    for (const subject of list) {
+      for (const [project, role] of members.get(subject) ?? []) {
+        roles ??= new Map();
+        if (roles.get(project) !== 'maintainer') roles.set(project, role);
+      }
+    }
+    return roles;
+  }
+
   function memberships(request) {
+    if (subjects) return merged(resolved.get(request) ?? []);
     const session = sessions.get(cookie(request, cookieName));
     if (!session || session.expires <= Date.now()) return null;
     return members.get(session.subject);
@@ -112,6 +133,11 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
     /** Starts a flow whose result is added to an account that is already signed in. Returns the provider address and the flow cookie. */
     startLink: userId => begin(userId),
 
+    /** Looks up the person's live session and linked identities; call before asking about access, once per request. */
+    async refresh(req) {
+      if (subjects) resolved.set(req, await subjects(req));
+    },
+
     canRead(req, project) {
       return Boolean(memberships(req)?.has(project));
     },
@@ -122,6 +148,7 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
 
     /** The signed-in subject, for activity records; null without a live session. */
     subject(req) {
+      if (subjects) return (resolved.get(req) ?? []).find(subject => members.has(subject)) ?? null;
       const session = sessions.get(cookie(req, cookieName));
       return session && session.expires > Date.now() ? session.subject : null;
     },
@@ -180,7 +207,7 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
             }, req, {link: flow.link});
             if (result.token) {
               sessions.delete(cookie(req, cookieName));
-              if (members.has(payload.sub)) save(sessions, result.token, {subject: payload.sub}, 12 * 3600);
+              if (!subjects && members.has(payload.sub)) save(sessions, result.token, {subject: payload.sub}, 12 * 3600);
             }
             redirect(res, result.location, [setCookie(flowCookie, '', 0), ...(result.cookies ?? [])]);
             return true;
