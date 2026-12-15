@@ -38,3 +38,36 @@ test('metrics endpoint is disabled by default and rejects other credentials', as
   assert.match(result.body, /route="health",status_class="2xx"} 1/);
   assert(!result.body.includes(token));
 });
+
+test('deployment requests have their own metric route', () => {
+  const metrics = metadataMetrics();
+  metrics.observe('POST', '/v1/projects/private-name/deployments', 201, 0.02);
+  const body = metrics.render();
+  assert.match(body, /envsync_http_requests_total\{method="POST",route="deployments",status_class="2xx"} 1/);
+  assert.equal(body.includes('route="other"'), false);
+});
+
+test('a failed request logs only its id and route, and returns the id', async t => {
+  const logged = [];
+  t.mock.method(console, 'error', (...args) => logged.push(args.join(' ')));
+  const secret = 'a'.repeat(40);
+  const server = application({
+    projects: new Map([['billing', {reader: secret, writer: 'w'.repeat(40)}]]),
+    store: {async list() { throw new Error('canary-failure-detail'); }},
+  });
+  const result = await new Promise(resolve => {
+    const response = Object.assign(new EventEmitter(), {
+      writeHead(status, headers) { this.statusCode = status; this.headers = headers; },
+      end(body) { resolve({status: this.statusCode, body, headers: this.headers}); },
+    });
+    server.emit('request', {method: 'GET', url: '/v1/projects/billing/scans', headers: {authorization: 'Bearer ' + secret}}, response);
+  });
+  assert.equal(result.status, 500);
+  const id = result.headers['x-request-id'];
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(logged, ['EnvSync request failed. id=' + id + ' route=scans']);
+  for (const canary of ['canary-failure-detail', 'billing', secret]) {
+    assert.equal(logged[0].includes(canary), false);
+    assert.equal(result.body.includes(canary), false);
+  }
+});

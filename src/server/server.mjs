@@ -1,6 +1,6 @@
-import {createHash, timingSafeEqual} from 'node:crypto';
+import {createHash, randomUUID, timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
-import {metadataMetrics} from './metrics.mjs';
+import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
 
@@ -144,8 +144,16 @@ export function application({store, projects, oidc, metricsToken, assets = new M
       if (!report) return problem(response, 404, 'Scan not found');
       return reply(response, 200, graphPath ? graph(report, url.searchParams.get('key') ?? '') : report);
     } catch {
-      if (!response.headersSent) problem(response, 500, 'Request failed');
-      else response.end();
+      // Only a request id and the grouped route are logged, never the error, URL or credentials.
+      const requestId = randomUUID();
+      let route = 'other';
+      try {
+        route = metricRoute(new URL(request.url, 'http://localhost').pathname);
+      } catch {}
+      console.error('EnvSync request failed. id=' + requestId + ' route=' + route);
+      if (!response.headersSent) {
+        reply(response, 500, {title: 'Request failed', status: 500}, 'application/problem+json', {'x-request-id': requestId});
+      } else response.end();
     }
   });
 }
