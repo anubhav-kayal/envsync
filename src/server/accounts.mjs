@@ -9,7 +9,7 @@ import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem
 export function normalizeEmail(text) {
   if (typeof text !== 'string') return null;
   const email = text.trim().toLowerCase();
-  return email.length <= 254 && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email) ? email : null;
+  return email.length <= 254 && !/[\u0000-\u001f\u007f]/.test(email) && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email) ? email : null;
 }
 
 /** The sign-in address is already used by another password account. */

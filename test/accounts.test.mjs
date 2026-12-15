@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
-import {AddressTaken, createAccounts} from '../src/server/accounts.mjs';
+import {AddressTaken, createAccounts, normalizeEmail} from '../src/server/accounts.mjs';
 import {parseTrustedProxies} from '../src/server/client-address.mjs';
 import {memoryLimits} from '../src/server/limits.mjs';
 import {createPasswordHasher} from '../src/server/passwords.mjs';
@@ -415,4 +415,10 @@ test('a stale session cannot change a password until the person proves who they 
   } finally {
     await app.close();
   }
+});
+
+test('an address with a control character, such as NUL, is not an address', () => {
+  assert.equal(normalizeEmail('a\u0000@b.co'), null);
+  assert.equal(normalizeEmail('a\t@b.co'), null);
+  assert.equal(normalizeEmail('  A@B.co '), 'a@b.co');
 });
