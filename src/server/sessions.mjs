@@ -71,15 +71,26 @@ export function postgresSessions(store) {
      * Starts a session for a person and returns the cookie secret. `authenticatedAt` is when they proved
      * who they are, which the recent-sign-in rule reads; it defaults to now.
      * @param {string} userId
-     * @param {{label?: string, address?: string | null}} [details]
+     * With `passwordHash` the session is made only while that is still the person's stored password hash:
+     * the credentials row is locked in the same transaction, so a password change cannot slip in between
+     * checking the password and starting the session (a change that follows ends this session too).
+     * Returns null, and makes nothing, when the password has changed since.
+     * @param {{label?: string, address?: string | null, passwordHash?: string}} [details]
      */
-    async create(userId, {label = '', address = null} = {}) {
+    async create(userId, {label = '', address = null, passwordHash = undefined} = {}) {
       const token = newToken();
-      await store.within({'envsync.user': userId}, client => client.query(`
-        INSERT INTO envsync_sessions(digest, user_id, expires_at, label, address)
-        VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5)`,
-      [tokenDigest(token), userId, idleSeconds, label.slice(0, 200), address]));
-      return token;
+      const made = await store.within({'envsync.user': userId}, async client => {
+        if (passwordHash !== undefined) {
+          const {rowCount} = await client.query('SELECT 1 FROM envsync_credentials WHERE user_id = $1 AND password_hash = $2 FOR SHARE', [userId, passwordHash]);
+          if (rowCount !== 1) return false;
+        }
+        await client.query(`
+          INSERT INTO envsync_sessions(digest, user_id, expires_at, label, address)
+          VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5)`,
+        [tokenDigest(token), userId, idleSeconds, label.slice(0, 200), address]);
+        return true;
+      });
+      return made ? token : null;
     },
 
     /**

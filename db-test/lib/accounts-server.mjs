@@ -25,7 +25,7 @@ export async function stopAll() {
 /**
  * A server whose provider answers with whatever `app.claims` holds, so no network is involved. Cookies are
  * kept in `app.jar`; `app.send(method, path, body, headers)` makes a change with the right origin.
- * @param {{signup?: 'invite' | 'open'}} [options] */
+ * @param {{signup?: 'invite' | 'open', afterVerify?: () => Promise<void>}} [options] */
 export async function boot(store, options = {}) {
   const signup = options.signup ?? 'open';
   /** @type {any} */
@@ -33,12 +33,19 @@ export async function boot(store, options = {}) {
   let accounts;
   const people = postgresPeople(store);
   const sessions = postgresSessions(store);
+  const real = createPasswordHasher();
+  // `afterVerify` runs once a password has been checked, to put a change between the check and the session.
+  const hasher = {...real, verify: async (password, stored) => {
+    const good = await real.verify(password, stored);
+    await options.afterVerify?.();
+    return good;
+  }};
   const oidc = createOIDC(config, 'secret', new Map([['billing', {}]]),
     async () => Response.json({id_token: 'fixture'}), /** @type {any} */ (async () => ({payload: {...app.claims, nonce: app.nonce}})),
     {accounts: true, subjects: liveSubjects(sessions, people, config.issuer), onSignIn: (claims, request, flow) => accounts.oidcSignIn(claims, request, flow)});
   const trustedProxies = parseTrustedProxies('none');
   accounts = createAccounts({
-    people, sessions, hasher: createPasswordHasher(), limits: store.limits,
+    people, sessions, hasher, limits: store.limits,
     origin, trustedProxies, signup, onSignOut: request => oidc.endSession(request), listed: subject => oidc.listed(subject), oidc,
   });
   const server = application({metricsToken: undefined, projects: new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]), store, oidc, accounts, limits: store.limits, trustedProxies});

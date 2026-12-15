@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {after, before, beforeEach, test} from 'node:test';
 import {migrate} from '../src/server/migrations.mjs';
+import {createPasswordHasher} from '../src/server/passwords.mjs';
+import {postgresPeople} from '../src/server/accounts.mjs';
 import {postgresSessions} from '../src/server/sessions.mjs';
 import {postgresStore, verifyRestrictedRole} from '../src/server/store.mjs';
 import {boot as bootServer, strong, stopAll} from './lib/accounts-server.mjs';
@@ -25,7 +27,7 @@ after(async () => {
   await db.drop();
 });
 
-/** @param {{signup?: 'invite' | 'open'}} [options] */
+/** @param {{signup?: 'invite' | 'open', afterVerify?: () => Promise<void>}} [options] */
 const boot = options => bootServer(store, options);
 /** A server with Ann registered and signed in. */
 async function withAnn() {
@@ -308,4 +310,39 @@ test('a first password is refused, without saying who holds the address, when it
   assert.equal(mine.hasPassword, false);
   assert.equal(mine.signInEmail, null);
   assert.equal((await (await boot()).post('/auth/password', {email: 'gus@example.test', password: strong})).status, 200, 'the holder is unchanged');
+});
+
+test('a password changed between the check and the session leaves no session made with the old password', async () => {
+  let change;
+  const app = await boot({afterVerify: async () => { await change?.(); }});
+  assert.equal((await app.post('/auth/register', {email: 'race@example.test', name: 'Rae', password: strong})).status, 201);
+  const {rows: [user]} = await db.admin.query('SELECT id FROM envsync_users');
+  app.jar.clear();
+  await db.admin.query('DELETE FROM envsync_sessions');
+  change = async () => {
+    change = undefined;
+    await postgresPeople(store).setPassword(user.id, await createPasswordHasher().hash('a completely new password'));
+  };
+  const attempt = await app.post('/auth/password', {email: 'race@example.test', password: strong});
+  assert.equal(attempt.status, 401);
+  assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_sessions')).rows[0].n, 0, 'no session was made');
+  assert.equal(app.jar.get('__Host-envsync'), undefined);
+  assert.equal((await app.post('/auth/password', {email: 'race@example.test', password: 'a completely new password'})).status, 200);
+});
+
+test('a hash upgrade, a session and a link each refuse a hash that is no longer the stored one', async () => {
+  const people = postgresPeople(store);
+  const sessions = postgresSessions(store);
+  const hasher = createPasswordHasher();
+  const old = await hasher.hash('the old password here');
+  const made = await people.register({email: 'ver@example.test', name: 'Vee', hash: old});
+  const fresh = await hasher.hash('the new password here');
+  await people.setPassword(made.id, fresh);
+  assert.equal(await people.upgradeHash(made.id, old, await hasher.hash('the old password here')), false, 'an old password is not written back');
+  assert.equal(await sessions.create(made.id, {passwordHash: old}), null);
+  assert.equal(await people.linkIdentity(made.id, 'https://login.example.test', 'late', old), 'changed');
+  assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_identities')).rows[0].n, 0);
+  assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_sessions')).rows[0].n, 0);
+  assert.ok(await sessions.create(made.id, {passwordHash: fresh}));
+  assert.equal(await people.upgradeHash(made.id, fresh, old), true);
 });

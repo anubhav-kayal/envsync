@@ -108,8 +108,15 @@ export function postgresPeople(store) {
       return rows.map(row => row.subject);
     }),
 
-    /** Adds an identity to a person: 'linked', 'already' (theirs already) or 'taken' (another person's). */
-    linkIdentity: (userId, issuer, subject) => store.within({'envsync.user': userId, 'envsync.identity': identityKey(issuer, subject)}, async client => {
+    /**
+     * Adds an identity to a person: 'linked', 'already' (theirs already) or 'taken' (another person's).
+     * With `passwordHash` it is done only while that is still their password hash, otherwise 'changed'.
+     */
+    linkIdentity: (userId, issuer, subject, passwordHash = undefined) => store.within({'envsync.user': userId, 'envsync.identity': identityKey(issuer, subject)}, async client => {
+      if (passwordHash !== undefined) {
+        const {rowCount} = await client.query('SELECT 1 FROM envsync_credentials WHERE user_id = $1 AND password_hash = $2 FOR SHARE', [userId, passwordHash]);
+        if (rowCount !== 1) return 'changed';
+      }
       const added = await client.query('INSERT INTO envsync_identities(issuer, subject, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [issuer, subject, userId]);
       if (added.rowCount) return 'linked';
       const {rows: [row]} = await client.query('SELECT user_id AS "userId" FROM envsync_identities WHERE issuer = $1 AND subject = $2', [issuer, subject]);
@@ -186,9 +193,13 @@ export function postgresPeople(store) {
       }
     },
 
-    /** Replaces a hash made with older parameters. Unlike a password change it leaves every session alone. */
-    upgradeHash: (userId, hash) => store.within({'envsync.user': userId}, client =>
-      client.query('UPDATE envsync_credentials SET password_hash = $2 WHERE user_id = $1', [userId, hash])),
+    /**
+     * Replaces a hash made with older parameters, only while the stored hash is still `old`, so it can never
+     * write an old password back over a new one. Unlike a password change it leaves every session alone.
+     * True when it replaced the hash.
+     */
+    upgradeHash: (userId, old, hash) => store.within({'envsync.user': userId}, async client =>
+      (await client.query('UPDATE envsync_credentials SET password_hash = $3 WHERE user_id = $1 AND password_hash = $2', [userId, old, hash])).rowCount === 1),
 
     /** Whether a code is live, without spending it. */
     async codeLive(purpose, code) {
@@ -273,11 +284,14 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  *   oidc?: {startLink(userId: string): {location: string, cookie: string}}}} options
  */
 export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined}) {
-  /** Starts a session and answers with its cookie. Any session this browser already had ends first. */
-  async function startSession(request, response, userId, status, body, reply, more = []) {
+  /** Starts a session and answers with its cookie, returning true. Any session this browser already had ends first. */
+  async function startSession(request, response, userId, status, body, reply, more = [], passwordHash = undefined) {
     await sessions.end(readCookie(request, sessionCookieName));
-    const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies)});
+    const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies), passwordHash});
+    // False when the password changed after it was checked: nothing was started and the caller must refuse.
+    if (!token) return false;
     reply(response, status, body, 'application/json', {'set-cookie': [sessionCookie(token), ...more]});
+    return true;
   }
 
   /** Starts a session for the browser that made the request and says where to send it. */
@@ -529,6 +543,8 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       const password = typeof input.password === 'string' ? input.password : '';
       const tooLong = Buffer.byteLength(password) > 256;
 
+      /** The password was changed after it was checked, so nothing is started or linked. */
+      const changed = () => refuse(401, 'Email or password is incorrect', 'credentials');
       /** Sends the answer for anything but 'ok'; returns true when it did. */
       function answered(outcome) {
         if (outcome === 'ok') return false;
@@ -560,14 +576,16 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       if (path === '/auth/password') {
         const {outcome, person} = await checkLogin(input.email, password);
         if (answered(outcome) || !person) return true;
+        let current = person.hash;
         if (hasher.needsRehash(person.hash)) {
           try {
-            await people.upgradeHash(person.id, await hasher.hash(password));
+            const upgraded = await hasher.hash(password);
+            if (await people.upgradeHash(person.id, person.hash, upgraded)) current = upgraded;
           } catch {
             // Keeping the old hash is safe; it is upgraded at the next sign-in.
           }
         }
-        await startSession(request, response, person.id, 200, {ok: true}, reply);
+        if (!await startSession(request, response, person.id, 200, {ok: true}, reply, [], current)) changed();
         return true;
       }
 
@@ -579,11 +597,13 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
           return true;
         }
         let userId;
+        let linkedHash;
         if (path === '/auth/oidc/link') {
           // Linking needs the password of the account it joins, checked under the same limits as signing in.
           const {outcome, person} = await checkLogin(input.email, password);
           if (answered(outcome) || !person) return true;
           userId = person.id;
+          linkedHash = person.hash;
         }
         const chosen = await people.pending.spend(secret);
         if (!chosen) {
@@ -597,11 +617,18 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
             return true;
           }
           userId = made.id;
-        } else if (await people.linkIdentity(userId, chosen.issuer, chosen.subject) === 'taken') {
-          refuse(409, 'That identity belongs to another account', 'identity_taken');
-          return true;
+        } else {
+          const linked = await people.linkIdentity(userId, chosen.issuer, chosen.subject, linkedHash);
+          if (linked === 'changed') {
+            changed();
+            return true;
+          }
+          if (linked === 'taken') {
+            refuse(409, 'That identity belongs to another account', 'identity_taken');
+            return true;
+          }
         }
-        await startSession(request, response, userId, path === '/auth/oidc/link' ? 200 : 201, {ok: true}, reply, [pendingCookie('', 0)]);
+        if (!await startSession(request, response, userId, path === '/auth/oidc/link' ? 200 : 201, {ok: true}, reply, [pendingCookie('', 0)], linkedHash)) changed();
         return true;
       }
 

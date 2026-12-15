@@ -32,7 +32,7 @@ function fakePeople(hasher) {
       const user = [...users.values()].find(item => item.email === email);
       return user ? {id: user.id, name: user.name, hash: user.hash} : null;
     },
-    async upgradeHash(id, hash) { users.get(id).hash = hash; },
+    async upgradeHash(id, old, hash) { const user = users.get(id); if (user.hash !== old) return false; user.hash = hash; return true; },
     async codeLive(purpose, code) { return codes.get(purpose + ':' + String(code).toUpperCase().replace(/[\s-]/g, '')) !== undefined; },
     async register({email, name, hash, code}) {
       let organizations = [];
