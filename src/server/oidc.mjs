@@ -76,6 +76,12 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
       return req.headers.origin === origin.origin && memberships(req)?.get(project) === 'maintainer';
     },
 
+    /** The signed-in subject, for activity records; null without a live session. */
+    subject(req) {
+      const session = sessions.get(cookie(req, cookieName));
+      return session && session.expires > Date.now() ? session.subject : null;
+    },
+
     projects(req) {
       const roles = memberships(req);
       if (!roles) return null;

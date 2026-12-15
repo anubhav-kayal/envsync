@@ -61,3 +61,55 @@ test('the recorded address follows the trusted proxy rules, so a forged header i
   await post(server, '/v1/projects/billing/scans', report, {remoteAddress: '198.51.100.7'});
   assert.deepEqual(events.map(event => event.address), ['203.0.113.9', '198.51.100.7']);
 });
+
+function patch(server, headers, body = {mode: 'blocking', requireFreshInventory: null}) {
+  return new Promise(resolve => {
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: 'PATCH', url: '/v1/projects/billing/policy',
+      headers: {'content-type': 'application/merge-patch+json', 'if-match': '"0"', ...headers},
+    });
+    server.emit('request', request, {writeHead(status) { this.status = status; }, end() { resolve(this.status); }});
+  });
+}
+
+test('a policy edit by a maintainer credential records the changed keys and the previous version', async () => {
+  const maintainer = 'm'.repeat(32);
+  const events = [];
+  const server = application({
+    projects: new Map([['billing', {reader: 'r'.repeat(32), writer, maintainer}]]),
+    store: {
+      getPolicy: async () => undefined,
+      updatePolicy: async (_project, _version, policy, event) => { events.push(event); return {version: 1, policy}; },
+    },
+  });
+  assert.equal(await patch(server, {authorization: 'Bearer ' + maintainer}), 200);
+  assert.deepEqual(events[0], {
+    actor: {kind: 'file_credential', id: 'maintainer', label: 'maintainer credential'}, action: 'policy.updated',
+    subject: {kind: 'policy', id: 'billing'}, detail: {from: 0, to: 1, changed: ['mode', 'requireFreshInventory']}, address: null,
+  });
+  assert.equal(JSON.stringify(events).includes(maintainer), false);
+});
+
+test('a policy edit from a browser session records the OIDC subject', async () => {
+  const events = [];
+  const server = application({
+    projects: new Map(), store: {
+      getPolicy: async () => undefined,
+      updatePolicy: async (_project, _version, policy, event) => { events.push(event); return {version: 1, policy}; },
+    },
+    oidc: {route: async () => false, canEditPolicy: () => true, subject: () => 'subject-42'},
+  });
+  assert.equal(await patch(server, {cookie: 'session', origin: 'https://x'}), 200);
+  assert.deepEqual(events[0].actor, {kind: 'oidc', id: 'subject-42', label: 'subject-42'});
+});
+
+test('a rejected policy edit records nothing', async () => {
+  const events = [];
+  const server = application({
+    projects: new Map([['billing', {reader: 'r'.repeat(32), writer, maintainer: 'm'.repeat(32)}]]),
+    store: {getPolicy: async () => ({version: 3, policy: {}}), updatePolicy: async (...args) => { events.push(args); return null; }},
+  });
+  assert.equal(await patch(server, {authorization: 'Bearer ' + 'm'.repeat(32)}), 412, 'stale version');
+  assert.equal(await patch(server, {authorization: 'Bearer ' + writer}), 401);
+  assert.deepEqual(events, []);
+});

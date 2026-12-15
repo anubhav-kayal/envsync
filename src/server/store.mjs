@@ -326,14 +326,16 @@ export function postgresStore(pool) {
       const {rows} = await scoped(project, 'SELECT version, policy FROM envsync_policies WHERE project = $1', [project]);
       return rows[0] ?? null;
     },
-    async updatePolicy(project, expectedVersion, policy) {
+    async updatePolicy(project, expectedVersion, policy, event = null) {
       const query = expectedVersion === 0
         ? `INSERT INTO envsync_policies(project, version, policy)
            SELECT $1, 1, $3::jsonb WHERE $2::integer = 0
-           ON CONFLICT (project) DO NOTHING RETURNING version, policy`
+           ON CONFLICT (project) DO NOTHING RETURNING project, version, policy`
         : `UPDATE envsync_policies SET version = version + 1, policy = $3
-           WHERE project = $1 AND version = $2 RETURNING version, policy`;
-      const {rows} = await scoped(project, query, [project, expectedVersion, policy]);
+           WHERE project = $1 AND version = $2 RETURNING project, version, policy`;
+      // The activity row is part of the same statement, so the edit and its record commit together.
+      const {rows} = await scoped(project, `WITH changed AS (${query}), noted AS (${logged('changed', 4)})
+        SELECT version, policy FROM changed`, [project, expectedVersion, policy, event]);
       return rows[0] ?? null;
     },
     async prune(project) {

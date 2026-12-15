@@ -9,6 +9,14 @@ export const publicationActions = ['scan.published', 'inventory.published', 'dep
  * }} ActivityEvent
  */
 
+/** The project policy changed from version `from` to `from + 1`; `changed` lists the keys touched, never values. */
+export function policyEvent(principal, address, project, from, changed) {
+  return {
+    actor: principal, action: 'policy.updated', subject: {kind: 'policy', id: project},
+    detail: {from, to: from + 1, changed}, address: address ?? null,
+  };
+}
+
 /** @returns {ActivityEvent} */
 export function publicationEvent(principal, address, kind, id, detail = {}) {
   return {actor: principal, action: kind + '.published', subject: {kind, id}, detail, address: address ?? null};

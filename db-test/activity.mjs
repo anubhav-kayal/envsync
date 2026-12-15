@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {after, before, test} from 'node:test';
-import {publicationEvent} from '../src/server/activity.mjs';
+import {policyEvent, publicationEvent} from '../src/server/activity.mjs';
 import {migrate} from '../src/server/migrations.mjs';
 import {filePrincipal} from '../src/server/principal.mjs';
 import {postgresStore} from '../src/server/store.mjs';
@@ -87,4 +87,31 @@ test('activity is invisible and unwritable outside its project', async () => {
   assert.equal(other.rowCount, 0);
   await assert.rejects(store.within({'envsync.project': 'elsewhere'}, client => client.query(
     "INSERT INTO envsync_activity(project, actor_kind, actor_id, actor_label, action, subject_kind, subject_id) VALUES ('visible', 'a', 'b', 'c', 'd', 'e', 'f')")), {code: '42501'});
+});
+
+test('a policy edit and its activity row commit together', async () => {
+  const edit = version => policyEvent(filePrincipal('maintainer'), null, 'edited', version, ['mode']);
+  assert.deepEqual(await store.updatePolicy('edited', 0, {mode: 'blocking'}, edit(0)), {version: 1, policy: {mode: 'blocking'}});
+  assert.deepEqual(await store.updatePolicy('edited', 1, {}, edit(1)), {version: 2, policy: {}});
+  const {rows: found} = await rows('edited');
+  assert.deepEqual(found.map(row => row.detail), [{from: 0, to: 1, changed: ['mode']}, {from: 1, to: 2, changed: ['mode']}]);
+  assert.ok(found.every(row => row.action === 'policy.updated' && row.actor_id === 'maintainer' && row.subject_id === 'edited'));
+  // A stale edit changes nothing and records nothing.
+  assert.equal(await store.updatePolicy('edited', 1, {mode: 'x'}, edit(1)), null);
+  assert.equal((await rows('edited')).rowCount, 2);
+  // If the activity row cannot be written the policy edit is rolled back with it.
+  await db.admin.query(`REVOKE INSERT ON envsync_activity FROM "${db.roleName}"`);
+  try {
+    await assert.rejects(store.updatePolicy('edited', 2, {mode: 'late'}, edit(2)), {code: '42501'});
+  } finally {
+    await db.admin.query(`GRANT INSERT ON envsync_activity TO "${db.roleName}"`);
+  }
+  assert.deepEqual(await store.getPolicy('edited'), {version: 2, policy: {}});
+});
+
+test('concurrent policy edits record exactly one activity row for the winner', async () => {
+  const results = await Promise.all([1, 2, 3, 4].map(n =>
+    store.updatePolicy('raced', 0, {n}, policyEvent(filePrincipal('maintainer'), null, 'raced', 0, ['n']))));
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal((await rows('raced')).rowCount, 1);
 });

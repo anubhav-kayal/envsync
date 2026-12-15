@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {publicationEvent} from './activity.mjs';
 import {clientAddress} from './client-address.mjs';
 import {bucketKey, memoryLimits, rules} from './limits.mjs';
-import {filePrincipal} from './principal.mjs';
+import {filePrincipal, oidcPrincipal} from './principal.mjs';
 import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
@@ -139,7 +139,11 @@ export function application({store, projects, oidc, metricsToken, assets = new M
       const browserAccess = editPolicy ? oidc?.canEditPolicy(request, project)
         : !write && oidc?.canRead(request, project);
       if (!bearer && !maintainerRead && !browserAccess) return await rejectCredential(request, response, project, token?.[1]);
-      if (policy) return await servePolicy({request, response, project, store, reply, problem, parseBody});
+      if (policy) {
+        const principal = bearer ? filePrincipal('maintainer') : oidcPrincipal(oidc?.subject?.(request) ?? 'unknown');
+        const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
+        return await servePolicy({request, response, project, store, reply, problem, parseBody, principal, address});
+      }
       if (write) {
         const scanId = /** @type {string | undefined} */ (request.headers['idempotency-key']);
         if (!uuid.test(scanId ?? '')) return problem(response, 400, 'A UUID idempotency key is required');
