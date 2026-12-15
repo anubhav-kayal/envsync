@@ -9,11 +9,15 @@ export const migrations = [
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
 const lockKey = 7458319001;
 
-const rolePattern = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+/** A problem the operator can fix; its message is safe to print. */
+export class ConfigError extends Error {}
 
+/** Quotes a PostgreSQL identifier. Any name is valid once quoted, except empty, NUL or over 63 bytes. */
 export function quoteRole(role) {
-  if (typeof role !== 'string' || !rolePattern.test(role)) throw new Error('ENVSYNC_RUNTIME_ROLE must be a simple role name.');
-  return '"' + role + '"';
+  if (typeof role !== 'string' || role === '' || role.includes('\0') || Buffer.byteLength(role) > 63) {
+    throw new ConfigError('ENVSYNC_RUNTIME_ROLE must be a role name of 1 to 63 bytes.');
+  }
+  return '"' + role.replaceAll('"', '""') + '"';
 }
 
 /**
@@ -44,6 +48,8 @@ export async function migrate(pool, steps = migrations, /** @type {{runtimeRole?
   const client = await pool.connect();
   let broken;
   const applied = [];
+  // A failed rollback must not hide the error that caused it; the connection is discarded instead.
+  const rollback = () => client.query('ROLLBACK').catch(error => { broken = error; });
   try {
     await client.query('SET statement_timeout = 0');
     await client.query('SELECT pg_advisory_lock($1)', [lockKey]);
@@ -65,28 +71,35 @@ export async function migrate(pool, steps = migrations, /** @type {{runtimeRole?
           await client.query('INSERT INTO envsync_migrations(version, name) VALUES ($1, $2)', [step.version, step.name]);
           await client.query('COMMIT');
         } catch (error) {
-          await client.query('ROLLBACK');
+          await rollback();
           throw error;
         }
         applied.push(step.version);
       }
       if (grants.length) {
+        const {rowCount} = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [runtimeRole]);
+        if (!rowCount) throw new ConfigError('Role ' + runtimeRole + ' does not exist. Create it, or correct ENVSYNC_RUNTIME_ROLE.');
         await client.query('BEGIN');
         try {
           await client.query(grants.join('\n'));
           await client.query('COMMIT');
         } catch (error) {
-          await client.query('ROLLBACK');
+          await rollback();
           throw error;
         }
       }
     } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [lockKey]);
+      try {
+        await client.query('SELECT pg_advisory_unlock($1)', [lockKey]);
+      } catch (error) {
+        // Keep the original failure; a session that cannot unlock is discarded below.
+        broken = error;
+      }
     }
+    if (broken) throw broken;
     return applied;
   } catch (error) {
-    // A failed unlock or rollback leaves the session in an unknown state: discard it.
-    broken = error;
+    broken ??= error;
     throw error;
   } finally {
     client.release(broken);

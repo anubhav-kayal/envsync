@@ -3,18 +3,17 @@ import pg from 'pg';
 import {createOIDC} from './oidc.mjs';
 import {application} from './server.mjs';
 import {readProjects} from './report.mjs';
-import {migrate} from './migrations.mjs';
+import {ConfigError, migrate} from './migrations.mjs';
 import {startupProblems} from './startup.mjs';
 import {postgresStore, verifyRestrictedRole} from './store.mjs';
 
 async function start() {
   const {DATABASE_URL, ADMIN_DATABASE_URL, ENVSYNC_REQUIRE_RLS, ENVSYNC_RUNTIME_ROLE, ENVSYNC_PROJECTS_FILE, HOST = '127.0.0.1', PORT = '8080'} = process.env;
-  if (!DATABASE_URL || !ENVSYNC_PROJECTS_FILE) throw new Error();
-  const port = Number(PORT);
-  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error();
-  const projects = readProjects(await readFile(ENVSYNC_PROJECTS_FILE, 'utf8'));
-  const pool = new pg.Pool({connectionString: process.argv[2] === 'migrate' ? (ADMIN_DATABASE_URL || DATABASE_URL) : DATABASE_URL, max: 10, statement_timeout: 5000});
-  if (process.argv[2] === 'migrate') {
+  const migrating = process.argv[2] === 'migrate';
+  const databaseUrl = migrating ? (ADMIN_DATABASE_URL || DATABASE_URL) : DATABASE_URL;
+  if (!databaseUrl) throw new ConfigError(migrating ? 'Set ADMIN_DATABASE_URL (or DATABASE_URL) to run migrate.' : 'Set DATABASE_URL.');
+  const pool = new pg.Pool({connectionString: databaseUrl, max: 10, statement_timeout: 5000});
+  if (migrating) {
     try {
       const applied = await migrate(pool, undefined, {runtimeRole: ENVSYNC_RUNTIME_ROLE || undefined});
       console.log(applied.length ? 'EnvSync applied migrations: ' + applied.join(', ') + '.' : 'EnvSync database is up to date.');
@@ -25,6 +24,10 @@ async function start() {
     return;
   }
 
+  if (!ENVSYNC_PROJECTS_FILE) throw new ConfigError('Set ENVSYNC_PROJECTS_FILE.');
+  const port = Number(PORT);
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new ConfigError('PORT must be a number from 1 to 65535.');
+  const projects = readProjects(await readFile(ENVSYNC_PROJECTS_FILE, 'utf8'));
   pool.on('error', () => console.error('EnvSync database connection failed.'));
   const problems = await startupProblems(pool);
   if (problems.length) {
@@ -71,7 +74,8 @@ async function start() {
   process.once('SIGINT', shutDown);
 }
 
-start().catch(() => {
-  console.error('EnvSync could not start. Check database access, migrations, and project credentials.');
+start().catch(error => {
+  console.error(error instanceof ConfigError ? 'EnvSync: ' + error.message
+    : 'EnvSync could not start. Check database access, migrations, and project credentials.');
   process.exit(1);
 });

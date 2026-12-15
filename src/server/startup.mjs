@@ -8,10 +8,18 @@ export async function startupProblems(pool, steps = migrations) {
   const {rows: [{role}]} = await pool.query('SELECT current_user AS role');
   const problems = [];
   const grants = [];
+  const hint = 'Run "migrate" with the database owner role';
+  const withRole = hint + ' and ENVSYNC_RUNTIME_ROLE=' + role;
+  const {rows: [{usage}]} = await pool.query("SELECT has_schema_privilege(current_user, 'public', 'USAGE') AS usage");
+  if (!usage) {
+    // Without USAGE the tables look absent, so report the real cause and stop.
+    return ['Database role ' + role + ' cannot use schema public. ' + withRole + ', or apply these grants as the database owner:',
+      ...grantStatements(role)];
+  }
   for (const [table, privileges] of runtimeGrants()) {
     const {rows: [found]} = await pool.query('SELECT to_regclass($1) IS NOT NULL AS exists', [table]);
     if (!found?.exists) {
-      problems.push('Table ' + table + ' does not exist. Run "migrate" with the database owner role.');
+      problems.push('Table ' + table + ' does not exist. ' + withRole + '.');
       continue;
     }
     const missing = [];
@@ -22,8 +30,6 @@ export async function startupProblems(pool, steps = migrations) {
     if (missing.length) grants.push(`GRANT ${missing.join(', ')} ON ${table} TO ${quoteRole(role)};`);
   }
   if (grants.length) {
-    const {rows: [{allowed}]} = await pool.query("SELECT has_schema_privilege(current_user, 'public', 'USAGE') AS allowed");
-    if (!allowed) grants.unshift(grantStatements(role)[0]);
     problems.push('Database role ' + role + ' is missing access. Run "migrate" with ENVSYNC_RUNTIME_ROLE=' + role
       + ', or apply these grants as the database owner:', ...grants);
   }
@@ -31,7 +37,7 @@ export async function startupProblems(pool, steps = migrations) {
     const {rows} = await pool.query('SELECT version FROM envsync_migrations');
     const done = new Set(rows.map(row => row.version));
     const pending = steps.filter(step => !done.has(step.version)).map(step => step.version);
-    if (pending.length) problems.push('Database migrations ' + pending.join(', ') + ' have not been applied. Run "migrate" first.');
+    if (pending.length) problems.push('Database migrations ' + pending.join(', ') + ' have not been applied. ' + withRole + '.');
   }
   return problems;
 }

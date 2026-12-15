@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {parse} from 'yaml';
-import {grantStatements, migrate, migrations, quoteRole, runtimeGrants} from '../src/server/migrations.mjs';
+import {ConfigError, grantStatements, migrate, migrations, quoteRole, runtimeGrants} from '../src/server/migrations.mjs';
 import {startupProblems} from '../src/server/startup.mjs';
 
 function fakePool({missing = [], absent = [], done = [1], usage = true} = {}) {
@@ -11,7 +11,7 @@ function fakePool({missing = [], absent = [], done = [1], usage = true} = {}) {
       if (sql.includes('current_user AS role')) return {rows: [{role: 'envsync_runtime'}]};
       if (sql.includes('to_regclass')) return {rows: [{exists: !absent.includes(args[0])}]};
       if (sql.includes('has_table_privilege')) return {rows: [{allowed: !missing.includes(args.join(' '))}]};
-      if (sql.includes('has_schema_privilege')) return {rows: [{allowed: usage}]};
+      if (sql.includes('has_schema_privilege')) return {rows: [{usage}]};
       if (sql.includes('FROM envsync_migrations')) return {rows: done.map(version => ({version}))};
       throw new Error('unexpected ' + sql);
     },
@@ -28,15 +28,26 @@ test('startup names a missing grant', async () => {
 });
 
 test('startup asks for schema usage, missing tables, and pending migrations', async () => {
-  assert.match((await startupProblems(fakePool({missing: ['envsync_scans SELECT'], usage: false}))).join('\n'), /GRANT USAGE ON SCHEMA public/);
-  assert.match((await startupProblems(fakePool({absent: ['envsync_migrations']}))).join('\n'), /envsync_migrations does not exist\. Run "migrate"/);
-  assert.match((await startupProblems(fakePool({done: []}))).join('\n'), /migrations 1 have not been applied/);
+  assert.match((await startupProblems(fakePool({absent: ['envsync_migrations']}))).join('\n'), /envsync_migrations does not exist\. Run "migrate".*ENVSYNC_RUNTIME_ROLE=envsync_runtime/);
+  assert.match((await startupProblems(fakePool({done: []}))).join('\n'), /migrations 1 have not been applied.*ENVSYNC_RUNTIME_ROLE=envsync_runtime/);
   assert.deepEqual(await startupProblems(fakePool()), []);
 });
 
-test('runtime role names are validated and quoted', () => {
+test('a missing schema usage grant is reported once, as the cause, with every grant', async () => {
+  // PostgreSQL hides tables from a role without USAGE, so no table problem may be reported.
+  const problems = await startupProblems(fakePool({absent: ['envsync_scans'], usage: false}));
+  const text = problems.join('\n');
+  assert.match(text, /cannot use schema public/);
+  assert.match(text, /GRANT USAGE ON SCHEMA public TO "envsync_runtime";/);
+  assert.match(text, /GRANT SELECT ON envsync_migrations TO "envsync_runtime";/);
+  assert.equal(text.includes('does not exist'), false);
+});
+
+test('runtime role names are quoted, not rejected', () => {
   assert.equal(quoteRole('envsync_runtime'), '"envsync_runtime"');
-  for (const bad of ['', 'a"b', 'a b', '1a', 'x;DROP', undefined]) assert.throws(() => quoteRole(/** @type {any} */ (bad)));
+  assert.equal(quoteRole('envsync-app'), '"envsync-app"');
+  assert.equal(quoteRole('a"b; DROP'), '"a""b; DROP"');
+  for (const bad of ['', 'a\0b', 'x'.repeat(64), undefined]) assert.throws(() => quoteRole(/** @type {any} */ (bad)));
   const text = grantStatements('r1').join('\n');
   for (const [table] of runtimeGrants()) assert.match(text, new RegExp('ON ' + table + ' TO "r1";'));
 });
@@ -47,14 +58,38 @@ test('migrate grants the runtime role after the steps, even when nothing is pend
     return {
       async query(/** @type {string} */ sql) {
         calls.push(sql.trim().split('\n')[0]);
-        return {rows: sql.startsWith('SELECT version') ? [{version: 1}] : []};
+        return {rows: sql.startsWith('SELECT version') ? [{version: 1}] : [], rowCount: sql.includes('pg_roles') ? 1 : 0};
       },
       release() {},
     };
   }});
   assert.deepEqual(await migrate(pool, migrations, {runtimeRole: 'envsync_runtime'}), []);
   assert.ok(calls.some(call => call.startsWith('GRANT USAGE ON SCHEMA public TO "envsync_runtime"')));
-  await assert.rejects(migrate(pool, migrations, {runtimeRole: 'bad role'}), /simple role name/);
+  await assert.rejects(migrate(pool, migrations, {runtimeRole: 'a\0b'}), /1 to 63 bytes/);
+});
+
+test('migrate names a runtime role that does not exist', async () => {
+  const pool = /** @type {any} */ ({async connect() {
+    return {async query() { return {rows: [], rowCount: 0}; }, release() {}};
+  }});
+  await assert.rejects(migrate(pool, [], {runtimeRole: 'nobody_here'}), error =>
+    error instanceof ConfigError && /Role nobody_here does not exist/.test(error.message));
+});
+
+test('migrate keeps the original error when rollback and unlock also fail', async () => {
+  let released = false;
+  const pool = /** @type {any} */ ({async connect() {
+    return {
+      async query(/** @type {string} */ sql) {
+        if (sql.includes('ROLLBACK') || sql.includes('pg_advisory_unlock')) throw new Error('connection lost');
+        if (sql.includes('SELECT 1 FROM broken')) throw new Error('step failed');
+        return {rows: [], rowCount: 0};
+      },
+      release(/** @type {any} */ error) { released = Boolean(error); },
+    };
+  }});
+  await assert.rejects(migrate(pool, [{version: 1, name: 'x', sql: 'SELECT 1 FROM broken'}]), /step failed/);
+  assert.equal(released, true, 'the connection is discarded');
 });
 
 test('the shipped Kubernetes job grants the runtime role', () => {
