@@ -16,3 +16,9 @@ test('the hourly job runs cleanup and prune, and one failing does not stop the o
   assert.equal(await runRetention(store, message => messages.push(message)), true);
   assert.equal(messages.length, 1);
 });
+
+test('the account option reaches the cleanup', async () => {
+  const seen = [];
+  await runRetention({cleanup: async options => { seen.push(options); }, limits: {prune: async () => {}}}, () => {}, {accounts: true});
+  assert.deepEqual(seen, [{accounts: true}]);
+});

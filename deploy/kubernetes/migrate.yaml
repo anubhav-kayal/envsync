@@ -26,6 +26,10 @@ spec:
                   key: database-url
             - name: ENVSYNC_RUNTIME_ROLE
               value: envsync_runtime
+            # Set to "true" together with the Deployment's ENVSYNC_ACCOUNTS so the runtime role also
+            # gets access to the people and session tables.
+            - name: ENVSYNC_ACCOUNTS
+              value: ""
             - name: ENVSYNC_PROJECTS_FILE
               value: /config/projects.json
           securityContext:

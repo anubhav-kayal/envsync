@@ -17,7 +17,7 @@ async function start() {
   const pool = new pg.Pool({connectionString: databaseUrl, max: 10, statement_timeout: 5000});
   if (migrating) {
     try {
-      const applied = await migrate(pool, undefined, {runtimeRole: ENVSYNC_RUNTIME_ROLE || undefined});
+      const applied = await migrate(pool, undefined, {runtimeRole: ENVSYNC_RUNTIME_ROLE || undefined, accounts: process.env.ENVSYNC_ACCOUNTS?.trim().toLowerCase() === 'true'});
       console.log(applied.length ? 'EnvSync applied migrations: ' + applied.join(', ') + '.' : 'EnvSync database is up to date.');
       if (ENVSYNC_RUNTIME_ROLE) console.log('EnvSync granted database access to role ' + ENVSYNC_RUNTIME_ROLE + '.');
     } finally {
@@ -33,16 +33,16 @@ async function start() {
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new ConfigError('PORT must be a number from 1 to 65535.');
   const projects = ENVSYNC_PROJECTS_FILE ? readProjects(await readFile(ENVSYNC_PROJECTS_FILE, 'utf8')) : new Map();
   pool.on('error', () => console.error('EnvSync database connection failed.'));
-  const problems = await startupProblems(pool);
+  const problems = await startupProblems(pool, undefined, {accounts: settings.accounts});
   if (problems.length) {
     for (const line of problems) console.error('EnvSync: ' + line);
     process.exit(1);
   }
-  if (ENVSYNC_REQUIRE_RLS === 'true') await verifyRestrictedRole(pool);
+  if (ENVSYNC_REQUIRE_RLS === 'true') await verifyRestrictedRole(pool, {accounts: settings.accounts});
   const {trustedProxies} = settings;
   const store = postgresStore(pool);
   // One job for every project in the database, not only those in the projects file.
-  const retention = setInterval(() => { void runRetention(store); }, 3600000);
+  const retention = setInterval(() => { void runRetention(store, undefined, {accounts: settings.accounts}); }, 3600000);
   retention.unref();
   const files = [
     ['/', 'index.html', 'text/html; charset=utf-8'],

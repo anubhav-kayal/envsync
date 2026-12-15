@@ -1,3 +1,4 @@
+import {peopleSchema, accountTables} from './people-schema.mjs';
 import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
 // Numbered, additive steps. Version 1 is the schema that existed before numbering,
@@ -8,6 +9,8 @@ export const migrations = [
   {version: 3, name: 'activity log and settings', sql: activitySchema},
   {version: 4, name: 'cleanup across projects', sql: cleanupSchema},
   {version: 5, name: 'indexes for batched cleanup', sql: indexSchema},
+  // Always created, but only accounts mode needs it: startup in today's mode does not wait for it.
+  {version: 6, name: 'people and sessions', sql: peopleSchema, accounts: true},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
@@ -25,22 +28,24 @@ export function quoteRole(role) {
 }
 
 /**
- * Every table privilege the server needs, as [table, privileges] pairs.
+ * Every table privilege the server needs, as [table, privileges] pairs. The people and session tables
+ * are included only in accounts mode.
  * @returns {[string, string[]][]}
  */
-export function runtimeGrants() {
+export function runtimeGrants({accounts = false} = {}) {
   /** @type {[string, string[]][]} */
   const grants = isolatedTables.map(entry => [entry.table, entry.privileges]);
   for (const entry of unscopedTables) grants.push([entry.table, entry.privileges]);
+  if (accounts) for (const entry of accountTables) grants.push([entry.table, entry.privileges]);
   grants.push(['envsync_migrations', ['SELECT']]);
   return grants;
 }
 
 /** GRANT statements that give a restricted login role exactly what the server uses. */
-export function grantStatements(role) {
+export function grantStatements(role, {accounts = false} = {}) {
   const name = quoteRole(role);
   return ['GRANT USAGE ON SCHEMA public TO ' + name + ';',
-    ...runtimeGrants().map(([table, privileges]) => `GRANT ${privileges.join(', ')} ON ${table} TO ${name};`)];
+    ...runtimeGrants({accounts}).map(([table, privileges]) => `GRANT ${privileges.join(', ')} ON ${table} TO ${name};`)];
 }
 
 /**
@@ -48,8 +53,8 @@ export function grantStatements(role) {
  * advisory lock covers the whole run, and each step has its own transaction
  * without the pool's statement time limit.
  */
-export async function migrate(pool, steps = migrations, /** @type {{runtimeRole?: string}} */ {runtimeRole} = {}) {
-  const grants = runtimeRole ? grantStatements(runtimeRole) : [];
+export async function migrate(pool, steps = migrations, /** @type {{runtimeRole?: string, accounts?: boolean}} */ {runtimeRole, accounts = false} = {}) {
+  const grants = runtimeRole ? grantStatements(runtimeRole, {accounts}) : [];
   const client = await pool.connect();
   let broken;
   const applied = [];

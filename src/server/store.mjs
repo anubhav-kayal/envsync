@@ -1,4 +1,5 @@
 import {advance, retryAfter, rules} from './limits.mjs';
+import {accountTables, challengeExpired, sessionExpired} from './people-schema.mjs';
 
 export const schema = `
 CREATE TABLE IF NOT EXISTS envsync_scans (
@@ -164,8 +165,9 @@ CREATE POLICY ${policy} ON ${table} USING (
 
 export const isolation = isolationSql(1);
 
-export async function verifyRestrictedRole(pool) {
-  const names = isolatedTables.map(entry => entry.table);
+/** Checks that the role cannot bypass row policies. `accounts` adds the people and session tables to the check. */
+export async function verifyRestrictedRole(pool, {accounts = false} = {}) {
+  const names = [...isolatedTables, ...(accounts ? accountTables : [])].map(entry => entry.table);
   const result = await pool.query(`
     SELECT current_user AS role,
       bool_and(c.relrowsecurity AND NOT pg_has_role(c.relowner, 'USAGE')) AS isolated
@@ -400,13 +402,19 @@ export function postgresStore(pool) {
      * projects created in the dashboard that no file lists. Rows go in small batches, each in its own
      * transaction, so a backlog never meets the statement timeout as one statement. A table that fails
      * does not stop the others; the error is thrown at the end with `removed` attached.
+     * With `accounts`, expired sign-in sessions and one-time challenges are removed too.
      * Returns the number of rows removed per table.
      */
-    async cleanup({batch = 1000, maxBatches = 1000} = {}) {
+    async cleanup({batch = 1000, maxBatches = 1000, accounts = false} = {}) {
       const removed = {};
       let failure;
-      for (const table of [...Object.keys(expiry), 'envsync_activity']) {
-        const age = table === 'envsync_activity' ? `occurred_at < now() - ${retention}` : `received_at < now() - ${expiry[table]}`;
+      /** @type {Record<string, string>} */
+      const ages = {
+        ...Object.fromEntries(Object.entries(expiry).map(([table, age]) => [table, `received_at < now() - ${age}`])),
+        envsync_activity: `occurred_at < now() - ${retention}`,
+        ...(accounts ? {envsync_sessions: sessionExpired, envsync_challenges: challengeExpired} : {}),
+      };
+      for (const [table, age] of Object.entries(ages)) {
         removed[table] = 0;
         try {
           for (let round = 0; round < maxBatches; round++) {

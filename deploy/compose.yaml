@@ -20,6 +20,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       ADMIN_DATABASE_URL: ${ADMIN_DATABASE_URL:-}
       ENVSYNC_RUNTIME_ROLE: ${ENVSYNC_RUNTIME_ROLE:-}
+      ENVSYNC_ACCOUNTS: ${ENVSYNC_ACCOUNTS:-}
       ENVSYNC_PROJECTS_FILE: /config/projects.json
     volumes: &credentials
       - ./projects.local.json:/config/projects.json:ro

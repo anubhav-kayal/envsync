@@ -100,3 +100,18 @@ test('the shipped Kubernetes job grants the runtime role', () => {
   assert.equal(app.spec.template.spec.containers[0].env.some(/** @type {any} */ entry => entry.name === 'ADMIN_DATABASE_URL'), false);
   assert.match(readFileSync(new URL('../deploy/compose.yaml', import.meta.url), 'utf8'), /ENVSYNC_RUNTIME_ROLE: \$\{ENVSYNC_RUNTIME_ROLE:-\}/);
 });
+
+test('accounts mode needs the people and session tables and migration, today\'s mode does not', async () => {
+  const withoutAccounts = migrations.filter(step => !step.accounts).map(step => step.version);
+  assert.ok(migrations.some(step => step.accounts), 'migration 6 is marked as needed only by accounts mode');
+  assert.deepEqual(await startupProblems(fakePool({done: withoutAccounts})), []);
+  const pending = await startupProblems(fakePool({done: withoutAccounts}), undefined, {accounts: true});
+  assert.match(pending.join('\n'), /migrations 6 have not been applied.*ENVSYNC_ACCOUNTS=true/);
+  const missing = await startupProblems(fakePool({missing: ['envsync_sessions DELETE']}), undefined, {accounts: true});
+  assert.match(missing.join('\n'), /GRANT DELETE ON envsync_sessions TO "envsync_runtime";/);
+  assert.deepEqual(await startupProblems(fakePool({missing: ['envsync_sessions DELETE']})), [], 'ignored without accounts');
+  const names = runtimeGrants({accounts: true}).map(([table]) => table);
+  assert.ok(names.includes('envsync_users') && !runtimeGrants().some(([table]) => table === 'envsync_users'));
+  assert.ok(grantStatements('r1', {accounts: true}).join('\n').includes('ON envsync_challenges TO "r1"'));
+  assert.equal(grantStatements('r1').join('\n').includes('envsync_challenges'), false);
+});
