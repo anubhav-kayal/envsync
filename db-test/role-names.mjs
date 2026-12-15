@@ -47,7 +47,7 @@ test('the migrate command needs only a database URL and explains a missing role'
   const ok = await run(process.execPath, [main, 'migrate'], {env: {...env, ENVSYNC_RUNTIME_ROLE: db.roleName}});
   assert.match(ok.stdout, /up to date/);
   await assert.rejects(run(process.execPath, [main, 'migrate'], {env: {...env, ENVSYNC_RUNTIME_ROLE: 'nobody_here'}}),
-    error => /Role nobody_here does not exist/.test(error.stderr) && error.code === 1);
+    (/** @type {any} */ error) => /Role nobody_here does not exist/.test(error.stderr) && error.code === 1);
   await assert.rejects(run(process.execPath, [main, 'migrate'], {env: {PATH: process.env.PATH}}),
-    error => /ADMIN_DATABASE_URL/.test(error.stderr));
+    (/** @type {any} */ error) => /ADMIN_DATABASE_URL/.test(error.stderr));
 });
