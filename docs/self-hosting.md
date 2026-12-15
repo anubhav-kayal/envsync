@@ -67,6 +67,10 @@ In accounts mode the projects file is optional. A missing or invalid setting sto
 
 Migration 6 creates the tables for people and sign-in sessions (`envsync_users`, `envsync_identities`, `envsync_credentials`, `envsync_sessions`, `envsync_challenges`), each with row policies keyed by what the request proves: the person, the sign-in address, the OIDC identity, or the digest of a cookie or one-time code. Cookies and codes are stored only as SHA-256 digests. Sessions end after 7 days whatever their activity, and the hourly cleanup removes expired sessions and codes. Only accounts mode needs these tables: with `ENVSYNC_ACCOUNTS` off, startup neither checks their grants nor waits for the migration. To run accounts mode under a restricted role, run `migrate` with `ENVSYNC_ACCOUNTS=true` and `ENVSYNC_RUNTIME_ROLE` as well; otherwise the role is not granted access to them and startup prints the missing grants. The Compose and Kubernetes migrate jobs carry the variable.
 
+### Password storage
+
+Passwords are stored as scrypt hashes (N=2^15, r=8, p=3, a random 16-byte salt) and compared in constant time. Each hash may use up to 64 MiB, so at most two run at once and four more may wait; a further check is refused at once instead of queuing memory without bound (the sign-in routes will turn that into `429`). A sign-in for an unknown address does the same work as one for a known address. New passwords must be 12 characters to 256 bytes long.
+
 ### Compose with accounts mode
 
 `deploy/compose.accounts.yaml` is an overlay that turns accounts mode on and runs the server as a restricted database role:
