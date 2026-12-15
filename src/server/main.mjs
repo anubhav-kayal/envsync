@@ -1,11 +1,11 @@
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
-import {parseTrustedProxies, ProxyConfigError} from './client-address.mjs';
 import {createOIDC} from './oidc.mjs';
 import {application} from './server.mjs';
 import {runRetention} from './retention.mjs';
 import {readProjects} from './report.mjs';
 import {ConfigError, migrate} from './migrations.mjs';
+import {readSettings} from './settings.mjs';
 import {startupProblems} from './startup.mjs';
 import {postgresStore, verifyRestrictedRole} from './store.mjs';
 
@@ -26,10 +26,12 @@ async function start() {
     return;
   }
 
-  if (!ENVSYNC_PROJECTS_FILE) throw new ConfigError('Set ENVSYNC_PROJECTS_FILE.');
+  const settings = readSettings(process.env);
+  // Only accounts mode may run without a projects file, because projects then live in the database.
+  if (!ENVSYNC_PROJECTS_FILE && !settings.accounts) throw new ConfigError('Set ENVSYNC_PROJECTS_FILE.');
   const port = Number(PORT);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new ConfigError('PORT must be a number from 1 to 65535.');
-  const projects = readProjects(await readFile(ENVSYNC_PROJECTS_FILE, 'utf8'));
+  const projects = ENVSYNC_PROJECTS_FILE ? readProjects(await readFile(ENVSYNC_PROJECTS_FILE, 'utf8')) : new Map();
   pool.on('error', () => console.error('EnvSync database connection failed.'));
   const problems = await startupProblems(pool);
   if (problems.length) {
@@ -37,12 +39,7 @@ async function start() {
     process.exit(1);
   }
   if (ENVSYNC_REQUIRE_RLS === 'true') await verifyRestrictedRole(pool);
-  let trustedProxies;
-  try {
-    trustedProxies = parseTrustedProxies(process.env.ENVSYNC_TRUSTED_PROXIES);
-  } catch (error) {
-    throw error instanceof ProxyConfigError ? new ConfigError(error.message) : error;
-  }
+  const {trustedProxies} = settings;
   const store = postgresStore(pool);
   // One job for every project in the database, not only those in the projects file.
   const retention = setInterval(() => { void runRetention(store); }, 3600000);

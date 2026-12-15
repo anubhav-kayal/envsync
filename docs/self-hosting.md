@@ -52,6 +52,19 @@ Repeated failed project credentials are limited: after 20 failures with the same
 
 Limits by caller address need to know who the caller is. Set `ENVSYNC_TRUSTED_PROXIES` to a comma-separated list of the addresses or CIDR ranges of your reverse proxies (for example `10.0.0.0/8`), or to `none` when clients connect directly. With it set, 60 failures from one address in 15 minutes block that address's failed attempts. The address is the connection peer, unless the peer is a trusted proxy; then `X-Forwarded-For` is read from the right, skipping trusted hops, so a value a client forges is ignored. IPv6 addresses are counted by their /64 prefix. Without the setting there are no address limits, because everyone behind a proxy would otherwise share one address, and failed-credential counters then live in memory only (bounded, and reset on restart) so invented tokens cannot grow the database. The Compose file passes the variable through, and the Kubernetes Deployment carries it with an empty value.
 
+## Accounts mode settings
+
+By default EnvSync behaves as before: project credentials from the projects file, and sign-in sessions held in memory. Setting `ENVSYNC_ACCOUNTS=true` selects accounts mode, which keeps people and sessions in the database. It is off unless the value is exactly `true`; with it off, the settings below are ignored.
+
+| Variable | Needed | Meaning |
+|---|---|---|
+| `ENVSYNC_ACCOUNTS` | to switch on | `true` or `false` (empty means `false`) |
+| `ENVSYNC_ORIGIN` | accounts mode | The address people use, such as `https://envsync.example.org`. Scheme, host and optional port only. It must be `https`, or `http` on `localhost` or a loopback address for development |
+| `ENVSYNC_TRUSTED_PROXIES` | accounts mode | As above: a list of proxy addresses or CIDR ranges, or `none`. Accounts mode refuses to start without it, because sign-in limits need the caller's address |
+| `ENVSYNC_SIGNUP` | optional | `invite` (default) or `open`; who may create an account |
+
+In accounts mode the projects file is optional. A missing or invalid setting stops startup with a message naming it.
+
 ## Verify a deployment
 
 For a disposable project with a reader and writer configuration, run the live smoke test from a trusted machine.
