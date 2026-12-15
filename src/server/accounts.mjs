@@ -1,9 +1,9 @@
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {addressBucket, clientAddress} from './client-address.mjs';
 import {bucketKey, rules} from './limits.mjs';
 import {codeDigest, normalizeCode} from './operator.mjs';
 import {checkPassword, PasswordBusy, PasswordRejected} from './passwords.mjs';
-import {changeProblem, clearedSessionCookie, readCookie, sessionCookie, sessionCookieName} from './sessions.mjs';
+import {changeProblem, clearedSessionCookie, newToken, readCookie, sessionCookie, sessionCookieName} from './sessions.mjs';
 
 /** The address as people type it: trimmed and lower-case. Null when it cannot be an email address. */
 export function normalizeEmail(text) {
@@ -14,6 +14,17 @@ export function normalizeEmail(text) {
 
 /** The sign-in address is already used by another password account. */
 export class AddressTaken extends Error {}
+
+const pendingName = '__Host-envsync-signin';
+const pendingSeconds = 600;
+const pendingCookie = (token, seconds = pendingSeconds) =>
+  pendingName + '=' + token + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + seconds;
+
+const identityKey = (issuer, subject) => issuer + '\n' + subject;
+/** A short, opaque name for one identity, so the account screen can ask to remove it without the subject. */
+const identityId = (issuer, subject) => createHash('sha256').update(identityKey(issuer, subject)).digest('hex').slice(0, 16);
+/** A provider's display name, made safe to store: no control characters, at most 100 characters. */
+const cleanName = value => typeof value === 'string' ? [...value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()].slice(0, 100).join('') : '';
 
 const setUser = (client, id) => client.query("SELECT set_config('envsync.user', $1, true)", [id]);
 
@@ -49,6 +60,67 @@ export function postgresPeople(store) {
       const {rows: [stored]} = await client.query('SELECT password_hash AS hash FROM envsync_credentials WHERE user_id = $1', [user.id]);
       return {id: user.id, name: user.name, hash: stored?.hash ?? null};
     }),
+
+    /** The person an identity belongs to, or null. */
+    findIdentity: (issuer, subject) => store.within({'envsync.identity': identityKey(issuer, subject)}, async client => {
+      const {rows: [row]} = await client.query('SELECT user_id AS "userId" FROM envsync_identities WHERE issuer = $1 AND subject = $2', [issuer, subject]);
+      return row?.userId ?? null;
+    }),
+
+    /**
+     * Creates a person for an identity the provider has just proved. A verified address that another person
+     * already holds, or that is another person's password sign-in address, is a clash: nothing is created and
+     * nothing is linked, whatever the address says. `separate` skips the check: that is "continue as a separate
+     * account". It keeps the address verified unless another person already holds it verified, which only
+     * one person may. Returns {id} or {clash: true}.
+     * @param {{issuer: string, subject: string, email: string | null, emailVerified: boolean, name: string, separate?: boolean}} input
+     */
+    async signUpIdentity({issuer, subject, email, emailVerified, name, separate = false}) {
+      const attempt = async verified => {
+        const id = randomUUID();
+        return store.within({'envsync.user': id, ...(email ? {'envsync.login': email} : {})}, async client => {
+          if (verified && !separate) {
+            const {rowCount} = await client.query('SELECT 1 FROM envsync_users WHERE (email_verified AND email = $1) OR sign_in_email = $1 LIMIT 1', [email]);
+            if (rowCount) return {clash: true};
+          }
+          await client.query('INSERT INTO envsync_users(id, email, email_verified, name) VALUES ($1, $2, $3, $4)', [id, email, verified, name]);
+          await client.query('INSERT INTO envsync_identities(issuer, subject, user_id) VALUES ($1, $2, $3)', [issuer, subject, id]);
+          return {id};
+        });
+      };
+      const verified = emailVerified && email !== null;
+      try {
+        return await attempt(verified);
+      } catch (error) {
+        if (error?.code !== '23505') throw error;
+        // Two sign-ins racing: the identity may now exist.
+        const existing = await this.findIdentity(issuer, subject);
+        if (existing) return {id: existing};
+        if (!separate || !verified) return {clash: true};
+        // Another person holds this verified address, so a separate account keeps it only as an unverified label.
+        return attempt(false);
+      }
+    },
+
+    /** Adds an identity to a person: 'linked', 'already' (theirs already) or 'taken' (another person's). */
+    linkIdentity: (userId, issuer, subject) => store.within({'envsync.user': userId, 'envsync.identity': identityKey(issuer, subject)}, async client => {
+      const added = await client.query('INSERT INTO envsync_identities(issuer, subject, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [issuer, subject, userId]);
+      if (added.rowCount) return 'linked';
+      const {rows: [row]} = await client.query('SELECT user_id AS "userId" FROM envsync_identities WHERE issuer = $1 AND subject = $2', [issuer, subject]);
+      return row?.userId === userId ? 'already' : 'taken';
+    }),
+
+    /** An unfinished sign-in that needs a choice: what the provider said, kept for ten minutes under a secret. */
+    pending: {
+      save: (token, data) => store.within(credential('oidc-pending', token), client => client.query(`
+        INSERT INTO envsync_challenges(digest, purpose, data, expires_at) VALUES ($1, 'oidc-pending', $2, now() + make_interval(secs => $3))`,
+      [codeDigest('oidc-pending', token), data, pendingSeconds])),
+      peek: token => store.within(credential('oidc-pending', token), async client => {
+        const {rows: [row]} = await client.query("SELECT data FROM envsync_challenges WHERE digest = $1 AND purpose = 'oidc-pending' AND expires_at > now()", [codeDigest('oidc-pending', token)]);
+        return row?.data ?? null;
+      }),
+      spend: token => store.within(credential('oidc-pending', token), async client => (await spend(client, 'oidc-pending', token))?.data ?? null),
+    },
 
     /** Sets a new password and ends every other session. `keep` is the digest of the session to leave alone. */
     setPassword: (userId, hash, keep = null) => store.within({'envsync.user': userId}, client => savePassword(client, userId, hash, keep)),
@@ -121,26 +193,73 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  * The password routes of accounts mode: sign in, sign out, register and recover. Every change checks the
  * origin first. Failures are counted before anything is revealed, and a wrong password and an unknown
  * address answer identically, after the same amount of hashing work.
- * @param {{people: ReturnType<typeof postgresPeople>, sessions: {create(userId: string, details?: object): Promise<string>, end(token: string | undefined): Promise<void>},
+ * @param {{people: ReturnType<typeof postgresPeople>, sessions: {create(userId: string, details?: object): Promise<string>, end(token: string | undefined): Promise<void>,
+ *     find(token: string | undefined): Promise<{userId: string} | null>},
  *   hasher: ReturnType<typeof import('./passwords.mjs').createPasswordHasher>,
  *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>},
  *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
- *   onSignOut?: (request: object) => void}} options
+ *   onSignOut?: (request: object) => void, listed?: (subject: string) => boolean}} options
  */
-export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut}) {
+export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false}) {
   /** Starts a session and answers with its cookie. Any session this browser already had ends first. */
-  async function startSession(request, response, userId, status, body, reply) {
+  async function startSession(request, response, userId, status, body, reply, more = []) {
     await sessions.end(readCookie(request, sessionCookieName));
     const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies)});
-    reply(response, status, body, 'application/json', {'set-cookie': sessionCookie(token)});
+    reply(response, status, body, 'application/json', {'set-cookie': [sessionCookie(token), ...more]});
+  }
+
+  /** Starts a session for the browser that made the request and says where to send it. */
+  async function begin(request, userId) {
+    await sessions.end(readCookie(request, sessionCookieName));
+    const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies)});
+    return {location: '/', token, cookies: [sessionCookie(token)]};
   }
 
   return {
     signup,
+
+    /**
+     * What a verified provider sign-in means. A known identity signs in. An unknown one makes an account
+     * when sign-up is open or the operator listed the subject in oidc.json, and otherwise is refused.
+     * Matching email alone never links: when the address is already held, the person is asked to choose,
+     * and anything they choose is proved (a password) or separate. With `link`, the identity is added to
+     * the account that started the flow and nothing else changes.
+     * @param {{issuer: string, subject: string, email?: unknown, emailVerified: boolean, name?: unknown}} claims
+     * @param {{headers: Record<string, string | string[] | undefined>}} request
+     * @param {{link?: string}} [flow]
+     */
+    async oidcSignIn(claims, request, {link} = {}) {
+      const {issuer, subject} = claims;
+      if (link) {
+        const session = await sessions.find(readCookie(request, sessionCookieName));
+        if (!session || session.userId !== link) return {location: '/?link=failed'};
+        const result = await people.linkIdentity(link, issuer, subject);
+        return {location: '/?link=' + (result === 'taken' ? 'taken' : 'done')};
+      }
+      const existing = await people.findIdentity(issuer, subject);
+      if (existing) return begin(request, existing);
+      if (signup !== 'open' && !listed(subject)) return {location: '/?sign-in=invite_only'};
+      const email = normalizeEmail(claims.email);
+      const person = {issuer, subject, email, emailVerified: claims.emailVerified === true && email !== null, name: cleanName(claims.name)};
+      const made = await people.signUpIdentity(person);
+      if (made.id) return begin(request, made.id);
+      const secret = newToken();
+      await people.pending.save(secret, person);
+      return {location: '/?sign-in=choose', cookies: [pendingCookie(secret)]};
+    },
+
     /** Answers the account routes and returns true; returns false for any other request. */
     async route({request, response, url, parseBody, reply, problem}) {
       const path = url.pathname;
-      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout'].includes(path)) return false;
+      if (request.method === 'GET' && path === '/v1/auth/oidc/pending') {
+        const secret = readCookie(request, pendingName);
+        const waiting = secret ? await people.pending.peek(secret) : null;
+        if (!waiting) return problem(response, 404, 'No sign-in is waiting', {}, 'expired'), true;
+        // Only what the person needs to decide: the address and name the provider gave, never the subject.
+        reply(response, 200, {email: waiting.email, name: waiting.name, verified: waiting.emailVerified});
+        return true;
+      }
+      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout', '/auth/oidc/continue', '/auth/oidc/link'].includes(path)) return false;
       const refuse = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
       const busy = () => refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'});
       const wait = seconds => refuse(429, 'Too many attempts', 'limited', {'retry-after': String(seconds)});
@@ -174,39 +293,61 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       const password = typeof input.password === 'string' ? input.password : '';
       const tooLong = Buffer.byteLength(password) > 256;
 
-      if (path === '/auth/password') {
-        const keyed = String(input.email ?? '').trim().toLowerCase().slice(0, 254);
-        const pair = bucketKey('signin-pair', keyed, place);
-        /** @type {[string, {max: number, window: number, block: number}][]} */
-        const buckets = [[pair, rules.password], [bucketKey('signin-account', keyed), rules.account], [bucketKey('signin-address', place), rules.address]];
+      /**
+       * Runs a password check under limit buckets: refuses while one is blocked, counts a failure in each when
+       * the check fails and clears only `pair` when it passes. Answers 'ok', 'wrong', 'busy' or {wait}.
+       */
+      async function guarded(buckets, pair, test) {
         let seconds = 0;
         for (const [key] of buckets) seconds = Math.max(seconds, await limits.check(key));
-        if (seconds) {
-          wait(seconds);
-          return true;
-        }
+        if (seconds) return {wait: seconds};
         let good = false;
-        let person = null;
         try {
-          person = email && !tooLong ? await people.findByAddress(email) : null;
-          // The same work happens for a missing account, a missing password and a wrong one.
-          good = !tooLong && await hasher.verify(password, person?.hash) && Boolean(person);
+          good = await test();
         } catch (error) {
-          if (error instanceof PasswordBusy) {
-            busy();
-            return true;
-          }
+          if (error instanceof PasswordBusy) return 'busy';
           throw error;
         }
-        if (!good || !person) {
+        if (!good) {
           let after = 0;
           for (const [key, rule] of buckets) after = Math.max(after, await limits.fail(key, rule));
-          if (after) wait(after);
-          else refuse(401, 'Email or password is incorrect', 'credentials');
-          return true;
+          return after ? {wait: after} : 'wrong';
         }
         // A success clears only this pair, so it cannot be used to wipe the counts of other attempts.
         await limits.clear(pair);
+        return 'ok';
+      }
+      /** Sends the answer for anything but 'ok'; returns true when it did. */
+      function answered(outcome) {
+        if (outcome === 'ok') return false;
+        if (outcome === 'busy') busy();
+        else if (outcome === 'wrong') refuse(401, 'Email or password is incorrect', 'credentials');
+        else wait(outcome.wait);
+        return true;
+      }
+      /** The sign-in limit buckets for a typed address from this place. */
+      function signInBuckets(typed) {
+        const keyed = String(typed ?? '').trim().toLowerCase().slice(0, 254);
+        const pair = bucketKey('signin-pair', keyed, place);
+        /** @type {[string, {max: number, window: number, block: number}][]} */
+        const buckets = [[pair, rules.password], [bucketKey('signin-account', keyed), rules.account], [bucketKey('signin-address', place), rules.address]];
+        return {pair, buckets};
+      }
+      /** Checks an address and password together, doing the same work for an unknown address. */
+      async function checkLogin(typed, text) {
+        const {pair, buckets} = signInBuckets(typed);
+        const typedEmail = normalizeEmail(typed);
+        let person = null;
+        const outcome = await guarded(buckets, pair, async () => {
+          person = typedEmail && Buffer.byteLength(text) <= 256 ? await people.findByAddress(typedEmail) : null;
+          return Buffer.byteLength(text) <= 256 && await hasher.verify(text, person?.hash) && Boolean(person);
+        });
+        return {outcome, person};
+      }
+
+      if (path === '/auth/password') {
+        const {outcome, person} = await checkLogin(input.email, password);
+        if (answered(outcome) || !person) return true;
         if (hasher.needsRehash(person.hash)) {
           try {
             await people.upgradeHash(person.id, await hasher.hash(password));
@@ -215,6 +356,40 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
           }
         }
         await startSession(request, response, person.id, 200, {ok: true}, reply);
+        return true;
+      }
+
+      if (path === '/auth/oidc/continue' || path === '/auth/oidc/link') {
+        const secret = readCookie(request, pendingName);
+        const waiting = secret ? await people.pending.peek(secret) : null;
+        if (!waiting) {
+          refuse(410, 'This sign-in has expired. Sign in again.', 'expired');
+          return true;
+        }
+        let userId;
+        if (path === '/auth/oidc/link') {
+          // Linking needs the password of the account it joins, checked under the same limits as signing in.
+          const {outcome, person} = await checkLogin(input.email, password);
+          if (answered(outcome) || !person) return true;
+          userId = person.id;
+        }
+        const chosen = await people.pending.spend(secret);
+        if (!chosen) {
+          refuse(410, 'This sign-in has expired. Sign in again.', 'expired');
+          return true;
+        }
+        if (!userId) {
+          const made = await people.signUpIdentity({...chosen, separate: true});
+          if (!made.id) {
+            refuse(409, 'That identity is already in use', 'identity_taken');
+            return true;
+          }
+          userId = made.id;
+        } else if (await people.linkIdentity(userId, chosen.issuer, chosen.subject) === 'taken') {
+          refuse(409, 'That identity belongs to another account', 'identity_taken');
+          return true;
+        }
+        await startSession(request, response, userId, path === '/auth/oidc/link' ? 200 : 201, {ok: true}, reply, [pendingCookie('', 0)]);
         return true;
       }
 

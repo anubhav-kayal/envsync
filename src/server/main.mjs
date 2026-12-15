@@ -71,15 +71,18 @@ async function start() {
     return /** @type {const} */ ([path, {type, body}]);
   })));
   let oidc;
+  let accounts;
   if (process.env.ENVSYNC_OIDC_FILE) {
     const config = JSON.parse(await readFile(process.env.ENVSYNC_OIDC_FILE, 'utf8'));
     if (settings.accounts) checkOidcOrigin(config, /** @type {string} */ (settings.origin));
-    oidc = createOIDC(config, process.env.ENVSYNC_OIDC_SECRET, projects, undefined, undefined, {accounts: settings.accounts});
+    oidc = createOIDC(config, process.env.ENVSYNC_OIDC_SECRET, projects, undefined, undefined, {
+      accounts: settings.accounts, onSignIn: settings.accounts ? (claims, request, flow) => accounts.oidcSignIn(claims, request, flow) : undefined,
+    });
   }
-  const accounts = settings.accounts ? createAccounts({
+  accounts = settings.accounts ? createAccounts({
     people: postgresPeople(store), sessions: postgresSessions(store), hasher: createPasswordHasher(), limits: store.limits,
     origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup,
-    onSignOut: request => oidc?.endSession(request),
+    onSignOut: request => oidc?.endSession(request), listed: subject => oidc?.listed(subject) ?? false,
   }) : undefined;
   const server = application({
     store, projects, assets, oidc, metricsToken: process.env.ENVSYNC_METRICS_TOKEN || undefined,

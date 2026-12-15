@@ -31,10 +31,17 @@ function redirect(response, location, cookies) {
  * `members` may be left out of the configuration, and an entry for a project this server does not know
  * grants nothing and is reported through `warn` (a project name only, never a subject). In today's mode
  * the scope is `openid`, `members` is required and an unknown project stops startup, as before.
- * @param {{accounts?: boolean, warn?: (message: string) => void}} [options]
+ * `onSignIn` (accounts mode) decides what a verified sign-in means: it receives the provider's claims, the
+ * request and, when the flow was started to link an identity, `{link: userId}`. It answers where to send the
+ * browser, any cookies to set, and the session token when one was started, which also keys the in-memory
+ * session that opens the projects `oidc.json` lists for that subject. Without it, accounts mode behaves
+ * as today's mode does: only listed subjects sign in, with an in-memory session.
+ * @param {{accounts?: boolean, warn?: (message: string) => void,
+ *   onSignIn?: (claims: {issuer: string, subject: string, email?: unknown, emailVerified: boolean, name?: unknown},
+ *     request: object, flow: {link?: string}) => Promise<{location: string, cookies?: string[], token?: string}>}} [options]
  */
 export function createOIDC(config, clientSecret, projects, request = fetch, verify = jwtVerify, options = {}) {
-  const {accounts = false, warn = console.warn} = options;
+  const {accounts = false, warn = console.warn, onSignIn = undefined} = options;
   https(config.issuer);
   const authorization = https(config.authorizationEndpoint);
   const tokenEndpoint = https(config.tokenEndpoint);
@@ -79,7 +86,32 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
     return members.get(session.subject);
   }
 
+  /** Starts an authorization request: the flow is remembered for five minutes and bound to its browser by a cookie. */
+  function begin(link) {
+    const id = random();
+    const state = random();
+    const nonce = random();
+    const verifier = random();
+    save(flows, id, {state, nonce, verifier, link}, 300);
+    const location = new URL(authorization);
+    for (const [key, value] of Object.entries({
+      response_type: 'code', client_id: config.clientId, scope: accounts ? 'openid email profile' : 'openid',
+      redirect_uri: callback, state, nonce, code_challenge_method: 'S256',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    })) location.searchParams.set(key, value);
+    return {location: location.href, cookie: setCookie(flowCookie, id, 300)};
+  }
+
   return {
+    /** The issuer, as recorded with each identity. */
+    issuer: config.issuer,
+
+    /** Whether `oidc.json` lists this subject. Listing is an operator's grant, so it may also open an account. */
+    listed: subject => members.has(subject),
+
+    /** Starts a flow whose result is added to an account that is already signed in. Returns the provider address and the flow cookie. */
+    startLink: userId => begin(userId),
+
     canRead(req, project) {
       return Boolean(memberships(req)?.has(project));
     },
@@ -112,18 +144,8 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
 
     async route(req, res, url) {
       if (req.method === 'GET' && url.pathname === '/auth/login') {
-        const id = random();
-        const state = random();
-        const nonce = random();
-        const verifier = random();
-        save(flows, id, {state, nonce, verifier}, 300);
-        const location = new URL(authorization);
-        for (const [key, value] of Object.entries({
-          response_type: 'code', client_id: config.clientId, scope: accounts ? 'openid email profile' : 'openid',
-          redirect_uri: callback, state, nonce, code_challenge_method: 'S256',
-          code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-        })) location.searchParams.set(key, value);
-        redirect(res, location.href, [setCookie(flowCookie, id, 300)]);
+        const started = begin(undefined);
+        redirect(res, started.location, [started.cookie]);
         return true;
       }
       if (req.method === 'GET' && url.pathname === '/auth/callback') {
@@ -147,9 +169,22 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
             requiredClaims: ['sub', 'exp', 'nonce'],
             algorithms: ['RS256', 'ES256'],
           });
-          if (payload.nonce !== flow.nonce || !members.has(payload.sub)) throw new Error();
+          const decides = accounts && onSignIn;
+          if (payload.nonce !== flow.nonce || (!decides && !members.has(payload.sub))) throw new Error();
           if ((Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== config.clientId)
             || (payload.azp !== undefined && payload.azp !== config.clientId)) throw new Error();
+          if (decides) {
+            const result = await onSignIn({
+              issuer: config.issuer, subject: payload.sub, email: payload.email,
+              emailVerified: payload.email_verified === true, name: payload.name,
+            }, req, {link: flow.link});
+            if (result.token) {
+              sessions.delete(cookie(req, cookieName));
+              if (members.has(payload.sub)) save(sessions, result.token, {subject: payload.sub}, 12 * 3600);
+            }
+            redirect(res, result.location, [setCookie(flowCookie, '', 0), ...(result.cookies ?? [])]);
+            return true;
+          }
           sessions.delete(cookie(req, cookieName));
           const id = random();
           save(sessions, id, {subject: payload.sub}, 3600);

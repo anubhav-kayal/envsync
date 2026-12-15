@@ -124,3 +124,65 @@ test('an invalid role is still an error in accounts mode', () => {
     new Map([['billing', {}]]), undefined, undefined, {accounts: true}), /Invalid project membership/);
   assert.throws(() => createOIDC({...baseConfig, members: {alice: 'billing'}}, 'secret', new Map(), undefined, undefined, {accounts: true}), /Invalid project memberships/);
 });
+
+function withHook(onSignIn, claims = {}) {
+  let nonce;
+  const config = {...baseConfig, members: {listed: ['billing']}};
+  const oidc = createOIDC(config, 'secret', new Map([['billing', {}]]),
+    async () => Response.json({id_token: 'fixture'}), async () => ({payload: {nonce, ...claims}}),
+    {accounts: true, onSignIn});
+  const run = async (path, headers = {}) => {
+    const response = {writeHead(status, header) { Object.assign(this, {status, headers: header}); }, end() {}};
+    await oidc.route({method: 'GET', headers}, response, new URL(path, config.origin));
+    return response;
+  };
+  const callback = async started => {
+    const authorization = new URL(started.location ?? started.headers.location);
+    nonce = authorization.searchParams.get('nonce');
+    const cookie = (started.cookie ?? started.headers['set-cookie'][0]).split(';')[0];
+    return run('/auth/callback?code=c&state=' + authorization.searchParams.get('state'), {cookie});
+  };
+  return {oidc, run, callback};
+}
+
+test('in accounts mode the sign-in hook decides, and receives the provider claims', async () => {
+  const seen = [];
+  const {oidc, run, callback} = withHook(async (claims, _request, flow) => {
+    seen.push([claims, flow]);
+    return {location: '/?sign-in=choose', cookies: ['__Host-envsync-signin=abc; Path=/']};
+  }, {sub: 'stranger', iss: 'x', email: 'a@example.test', email_verified: true, name: 'A'});
+  const response = await callback(await run('/auth/login'));
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.location, '/?sign-in=choose');
+  assert.deepEqual(response.headers['set-cookie'].slice(1), ['__Host-envsync-signin=abc; Path=/']);
+  assert.deepEqual(seen, [[{issuer: baseConfig.issuer, subject: 'stranger', email: 'a@example.test', emailVerified: true, name: 'A'}, {link: undefined}]]);
+  assert.equal(oidc.listed('listed'), true);
+  assert.equal(oidc.listed('stranger'), false);
+  assert.equal(oidc.issuer, baseConfig.issuer);
+});
+
+test('an unverified email claim is passed on as unverified', async () => {
+  const seen = [];
+  const {run, callback} = withHook(async claims => { seen.push(claims.emailVerified); return {location: '/'}; },
+    {sub: 's', email: 'a@example.test', email_verified: 'true'});
+  await callback(await run('/auth/login'));
+  assert.deepEqual(seen, [false], 'only a real boolean true counts');
+});
+
+test('a started link flow reaches the hook with its account, and does not replace the session', async () => {
+  const seen = [];
+  const {oidc, callback} = withHook(async (_claims, _request, flow) => { seen.push(flow.link); return {location: '/?link=done'}; }, {sub: 's'});
+  const started = oidc.startLink('user-1');
+  assert.equal(new URL(started.location).searchParams.get('scope'), 'openid email profile');
+  const response = await callback(started);
+  assert.equal(response.headers.location, '/?link=done');
+  assert.deepEqual(seen, ['user-1']);
+});
+
+test('the session token the hook returns keys the in-memory session only for a listed subject', async () => {
+  for (const [subject, opens] of [['listed', true], ['stranger', false]]) {
+    const {oidc, run, callback} = withHook(async () => ({location: '/', token: 'token-' + subject, cookies: []}), {sub: subject});
+    await callback(await run('/auth/login'));
+    assert.equal(oidc.canRead({headers: {cookie: '__Host-envsync=token-' + subject}}, 'billing'), opens);
+  }
+});
