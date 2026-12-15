@@ -163,6 +163,50 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/projects/{project}/activity:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: List project activity, newest first, with the credential kind or OIDC subject behind each entry
+      description: Requires the project maintainer credential or a maintainer session. Entries never contain credentials or values.
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {in: query, name: before, description: Cursor from the previous page's next field, schema: {type: string}}
+        - {in: query, name: action, description: 'Exact action, for example scan.published or policy.updated', schema: {type: string}}
+        - {in: query, name: actor, description: 'Actor kind, file_credential or oidc', schema: {type: string}}
+        - {in: query, name: since, schema: {type: string, format: date-time}}
+        - {in: query, name: until, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: One page of activity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        occurredAt: {type: string, format: date-time}
+                        actor:
+                          type: object
+                          properties: {kind: {type: string}, id: {type: string}, label: {type: string}}
+                        action: {type: string}
+                        subject:
+                          type: object
+                          properties: {kind: {type: string}, id: {type: string}, label: {type: string}}
+                        detail: {type: object}
+                        address: {type: string}
+                  next: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/policy:
     parameters:
       - $ref: '#/components/parameters/Project'

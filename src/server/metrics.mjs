@@ -3,7 +3,7 @@ const bounds = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
 export function metricRoute(pathname) {
   if (pathname === '/healthz' || pathname === '/readyz') return 'health';
   if (pathname.startsWith('/auth/') || pathname.startsWith('/v1/me/') || pathname === '/v1/auth/methods') return 'auth';
-  const resource = /^\/v1\/projects\/[^/]+\/(scans|inventory-snapshots|audit-events|policy|deployments)(?:\/|$)/.exec(pathname);
+  const resource = /^\/v1\/projects\/[^/]+\/(scans|inventory-snapshots|audit-events|activity|policy|deployments)(?:\/|$)/.exec(pathname);
   if (resource) return resource[1];
   if (['/', '/app.js', '/styles.css'].includes(pathname)) return 'dashboard';
   return 'other';

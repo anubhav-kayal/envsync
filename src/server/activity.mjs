@@ -21,3 +21,53 @@ export function policyEvent(principal, address, project, from, changed) {
 export function publicationEvent(principal, address, kind, id, detail = {}) {
   return {actor: principal, action: kind + '.published', subject: {kind, id}, detail, address: address ?? null};
 }
+
+const word = /^[a-z][a-z0-9_]{0,31}$/;
+const actionName = /^[a-z][a-z0-9_]{0,31}(?:\.[a-z][a-z0-9_]{0,31}){0,3}$/;
+
+/**
+ * Reads the filters of an activity listing. Returns null for anything malformed, so the
+ * server can answer 400 instead of guessing.
+ * @param {URLSearchParams} params
+ * @returns {{limit: number, before: string | null, action: string | null, actorKind: string | null,
+ *   since: string | null, until: string | null} | null}
+ */
+export function parseActivityQuery(params) {
+  const known = new Set(['limit', 'before', 'action', 'actor', 'since', 'until']);
+  for (const name of params.keys()) if (!known.has(name)) return null;
+  const one = name => {
+    const values = params.getAll(name);
+    return values.length > 1 ? undefined : values[0] ?? null;
+  };
+  const [limit, before, action, actor, since, until] = ['limit', 'before', 'action', 'actor', 'since', 'until'].map(one);
+  if ([limit, before, action, actor, since, until].includes(undefined)) return null;
+  if (limit !== null && !/^\d{1,3}$/.test(limit)) return null;
+  const size = limit === null ? 50 : Number(limit);
+  if (size < 1 || size > 100) return null;
+  if (before !== null && !/^\d{1,18}$/.test(before)) return null;
+  if (action !== null && !actionName.test(action)) return null;
+  if (actor !== null && !word.test(actor)) return null;
+  const time = value => {
+    if (value === null) return null;
+    const parsed = Date.parse(value);
+    // Years 2000 to 2100 only, so a nonsense bound cannot overflow the database timestamp.
+    return /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2}))?$/.test(value) && parsed > 9.4e11 && parsed < 4.1e12
+      ? new Date(parsed).toISOString() : false;
+  };
+  const from = time(since);
+  const to = time(until);
+  if (from === false || to === false || (from && to && from > to)) return null;
+  return {limit: size, before, action, actorKind: actor, since: from, until: to};
+}
+
+/** The public shape of a stored activity row. */
+export function activityItem(row) {
+  return {
+    id: String(row.id), occurredAt: row.occurredAt,
+    actor: {kind: row.actorKind, id: row.actorId, label: row.actorLabel},
+    action: row.action,
+    subject: {kind: row.subjectKind, id: row.subjectId, ...(row.subjectLabel ? {label: row.subjectLabel} : {})},
+    detail: row.detail,
+    ...(row.address ? {address: row.address} : {}),
+  };
+}

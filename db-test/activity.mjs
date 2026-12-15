@@ -115,3 +115,27 @@ test('concurrent policy edits record exactly one activity row for the winner', a
   assert.equal(results.filter(Boolean).length, 1);
   assert.equal((await rows('raced')).rowCount, 1);
 });
+
+test('the activity listing pages newest first and filters by action, actor and time', async () => {
+  const ids = [];
+  for (let n = 0; n < 5; n++) {
+    ids.push(randomUUID());
+    await store.insert('paged', ids[n], {version: 1, n}, event('scan', ids[n]));
+  }
+  await store.updatePolicy('paged', 0, {mode: 'blocking'}, policyEvent(filePrincipal('maintainer'), null, 'paged', 0, ['mode']));
+  const none = {before: null, action: null, actorKind: null, since: null, until: null};
+  const first = await store.activity('paged', {...none, limit: 4});
+  assert.deepEqual(first.items.map(row => row.action), ['policy.updated', 'scan.published', 'scan.published', 'scan.published']);
+  assert.deepEqual(first.items.slice(1).map(row => row.subjectId), [ids[4], ids[3], ids[2]]);
+  assert.equal(first.next, String(first.items[3].id));
+  const second = await store.activity('paged', {...none, limit: 4, before: first.next});
+  assert.deepEqual(second.items.map(row => row.subjectId), [ids[1], ids[0]]);
+  assert.equal(second.next, null);
+  const policies = await store.activity('paged', {...none, limit: 10, action: 'policy.updated'});
+  assert.equal(policies.items.length, 1);
+  assert.equal((await store.activity('paged', {...none, limit: 10, actorKind: 'oidc'})).items.length, 0);
+  assert.equal((await store.activity('paged', {...none, limit: 10, since: '2999-01-01T00:00:00.000Z'})).items.length, 0);
+  assert.equal((await store.activity('paged', {...none, limit: 10, until: '2000-01-01T00:00:00.000Z'})).items.length, 0);
+  assert.equal((await store.activity('paged', {...none, limit: 10, since: '2000-01-01T00:00:00.000Z'})).items.length, 6);
+  assert.equal((await store.activity('nobody', {...none, limit: 10})).items.length, 0, 'another project sees none of it');
+});

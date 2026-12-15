@@ -113,3 +113,61 @@ test('a rejected policy edit records nothing', async () => {
   assert.equal(await patch(server, {authorization: 'Bearer ' + writer}), 401);
   assert.deepEqual(events, []);
 });
+
+import {parseActivityQuery, activityItem} from '../src/server/activity.mjs';
+
+test('activity filters accept the documented parameters and reject anything else', () => {
+  const parse = query => parseActivityQuery(new URLSearchParams(query));
+  assert.deepEqual(parse(''), {limit: 50, before: null, action: null, actorKind: null, since: null, until: null});
+  assert.deepEqual(parse('limit=10&before=42&action=scan.published&actor=oidc&since=2026-01-01&until=2026-02-01T00:00:00Z'), {
+    limit: 10, before: '42', action: 'scan.published', actorKind: 'oidc',
+    since: '2026-01-01T00:00:00.000Z', until: '2026-02-01T00:00:00.000Z',
+  });
+  for (const bad of ['limit=0', 'limit=101', 'limit=x', 'before=-1', 'before=1e3', 'action=Scan', "action=a'b", 'actor=a.b', 'since=yesterday',
+    'since=2026-02-01&until=2026-01-01', 'since=1800-01-01', 'unknown=1', 'limit=1&limit=2', 'since=9999-01-01']) {
+    assert.equal(parse(bad), null, bad);
+  }
+});
+
+test('an activity item exposes the public fields only', () => {
+  const item = activityItem({id: 7n, occurredAt: 'T', actorKind: 'oidc', actorId: 's', actorLabel: 's', action: 'policy.updated',
+    subjectKind: 'policy', subjectId: 'p', subjectLabel: null, detail: {from: 0}, address: null, organization_id: 'hidden'});
+  assert.deepEqual(item, {id: '7', occurredAt: 'T', actor: {kind: 'oidc', id: 's', label: 's'}, action: 'policy.updated',
+    subject: {kind: 'policy', id: 'p'}, detail: {from: 0}});
+});
+
+function get(server, path, headers) {
+  return new Promise(resolve => {
+    server.emit('request', {method: 'GET', url: path, headers}, {
+      writeHead(status) { this.status = status; },
+      end(data) { resolve({status: this.status, body: JSON.parse(data)}); },
+    });
+  });
+}
+
+test('project activity is readable by maintainers only, with filters passed through', async () => {
+  const maintainer = 'm'.repeat(32);
+  const reader = 'r'.repeat(32);
+  const seen = [];
+  const row = {id: 9, occurredAt: '2026-01-01T00:00:00.000Z', actorKind: 'file_credential', actorId: 'writer', actorLabel: 'writer credential',
+    action: 'scan.published', subjectKind: 'scan', subjectId: key, subjectLabel: null, detail: {}, address: '203.0.113.9'};
+  const server = application({
+    projects: new Map([['billing', {reader, writer, maintainer}]]),
+    store: {async activity(project, filter) { seen.push([project, filter]); return {items: [row], next: '9'}; }},
+    oidc: {route: async () => false, canRead: () => true, canViewActivity: (req) => req.headers.cookie === 'maintainer'},
+  });
+  const path = '/v1/projects/billing/activity?limit=5&action=scan.published';
+  assert.equal((await get(server, path, {authorization: 'Bearer ' + reader})).status, 401);
+  assert.equal((await get(server, path, {authorization: 'Bearer ' + writer})).status, 401);
+  assert.equal((await get(server, path, {cookie: 'viewer'})).status, 401, 'a viewer session cannot read activity');
+  assert.deepEqual(seen, []);
+  const fromKey = await get(server, path, {authorization: 'Bearer ' + maintainer});
+  assert.equal(fromKey.status, 200);
+  assert.deepEqual(fromKey.body.next, '9');
+  assert.equal(fromKey.body.items[0].actor.id, 'writer');
+  assert.equal(fromKey.body.items[0].address, '203.0.113.9');
+  assert.equal((await get(server, path, {cookie: 'maintainer'})).status, 200);
+  assert.deepEqual(seen[0], ['billing', {limit: 5, before: null, action: 'scan.published', actorKind: null, since: null, until: null}]);
+  assert.equal((await get(server, '/v1/projects/billing/activity?limit=0', {authorization: 'Bearer ' + maintainer})).status, 400);
+  assert.equal((await get(server, '/v1/projects/other/activity', {authorization: 'Bearer ' + maintainer})).status, 401);
+});

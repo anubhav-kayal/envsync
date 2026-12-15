@@ -70,6 +70,8 @@ The dashboard shows scan publication events. API clients can read the latest 50 
 
 Every publication (scan, inventory snapshot or deployment) is also recorded in the activity log (`envsync_activity`, added by migration 3) in the same database statement as the report. An activity row holds the credential kind and role (the project writer credential, never the token), the subject, the time, and the client address when `ENVSYNC_TRUSTED_PROXIES` is configured. Project policy edits (`PATCH .../policy`) are recorded the same way as `policy.updated`, naming the maintainer credential or the signed-in OIDC subject, the keys changed and the version change, and are committed with the new policy version. A retried publication adds no second row. The runtime role can add and read activity but not change it, and rows are deleted only after the retention period in the owner-written `envsync_settings` table (`activity_retention_days`, 365 by default). Run `migrate` after upgrading.
 
+Read the log at `GET /v1/projects/{id}/activity` with the project maintainer credential or a maintainer OIDC session. It returns up to 100 entries per page, newest first, with `next` as the cursor for the following page. Filters are `action`, `actor` (`file_credential` or `oidc`), `since`, `until` and `limit`; see the [OpenAPI interface](openapi.yaml). Reader and writer credentials cannot read it.
+
 A publication and its audit event are stored in the same database statement. Events contain the scan ID and publication timestamp. The shared writer token identifies the project-scoped capability rather than a person. These events describe report publication only. Check the provider's audit trail for secret lifecycle events.
 
 ## Restrict the database runtime role

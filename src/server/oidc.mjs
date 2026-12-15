@@ -82,6 +82,11 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
       return session && session.expires > Date.now() ? session.subject : null;
     },
 
+    /** Project activity is for maintainers; reading it changes nothing, so no origin check. */
+    canViewActivity(req, project) {
+      return memberships(req)?.get(project) === 'maintainer';
+    },
+
     projects(req) {
       const roles = memberships(req);
       if (!roles) return null;

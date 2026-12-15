@@ -277,6 +277,25 @@ export function postgresStore(pool) {
       `, [project]);
       return rows;
     },
+    /**
+     * Newest first, one page. `next` is the cursor for the following page, or null at the end.
+     * @param {string} project
+     * @param {{limit: number, before: string | null, action: string | null, actorKind: string | null, since: string | null, until: string | null}} filter
+     */
+    async activity(project, {limit, before, action, actorKind, since, until}) {
+      const {rows} = await scoped(project, `
+        SELECT id, occurred_at AS "occurredAt",
+          actor_kind AS "actorKind", actor_id AS "actorId", actor_label AS "actorLabel", action,
+          subject_kind AS "subjectKind", subject_id AS "subjectId", subject_label AS "subjectLabel", detail, address
+        FROM envsync_activity
+        WHERE project = $1 AND ($2::bigint IS NULL OR id < $2) AND ($3::text IS NULL OR action = $3)
+          AND ($4::text IS NULL OR actor_kind = $4) AND ($5::timestamptz IS NULL OR occurred_at >= $5)
+          AND ($6::timestamptz IS NULL OR occurred_at <= $6)
+        ORDER BY id DESC LIMIT $7
+      `, [project, before, action, actorKind, since, until, limit + 1]);
+      const page = rows.slice(0, limit);
+      return {items: page, next: rows.length > limit ? String(page[page.length - 1].id) : null};
+    },
     async insertDeployment(project, id, report, event = null) {
       const {rows} = await scoped(project, `
         WITH saved AS (
