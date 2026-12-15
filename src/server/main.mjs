@@ -3,6 +3,7 @@ import pg from 'pg';
 import {parseTrustedProxies, ProxyConfigError} from './client-address.mjs';
 import {createOIDC} from './oidc.mjs';
 import {application} from './server.mjs';
+import {runRetention} from './retention.mjs';
 import {readProjects} from './report.mjs';
 import {ConfigError, migrate} from './migrations.mjs';
 import {startupProblems} from './startup.mjs';
@@ -43,12 +44,8 @@ async function start() {
     throw error instanceof ProxyConfigError ? new ConfigError(error.message) : error;
   }
   const store = postgresStore(pool);
-  const retention = setInterval(() => {
-    // One job for every project in the database, not only those in the projects file.
-    Promise.allSettled([store.cleanup(), store.limits.prune()]).then(results => {
-      if (results.some(result => result.status === 'rejected')) console.error('EnvSync retention job failed.');
-    });
-  }, 3600000);
+  // One job for every project in the database, not only those in the projects file.
+  const retention = setInterval(() => { void runRetention(store); }, 3600000);
   retention.unref();
   const files = [
     ['/', 'index.html', 'text/html; charset=utf-8'],

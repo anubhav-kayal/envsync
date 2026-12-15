@@ -75,3 +75,40 @@ test('a server cannot shorten the cutoff itself', async () => {
   assert.equal(wide.rowCount, 0, 'a delete that targets fresh rows removes nothing');
   assert.equal(await count('envsync_activity', 'narrow'), 1);
 });
+
+test('a large backlog is removed in batches under a short statement timeout', async () => {
+  await db.admin.query(`INSERT INTO envsync_scans(project, id, received_at, payload)
+    SELECT 'backlog-' || (n % 20), gen_random_uuid(), now() - interval '60 days', jsonb_build_object('pad', repeat('x', 4000))
+    FROM generate_series(1, 30000) n`);
+  await db.admin.query(`INSERT INTO envsync_inventory(project, id, received_at, payload)
+    VALUES ('backlog-0', gen_random_uuid(), now() - interval '200 days', '{}')`);
+  await db.admin.query(`INSERT INTO envsync_activity(project, occurred_at, actor_kind, actor_id, actor_label, action, subject_kind, subject_id)
+    VALUES ('backlog-0', now() - interval '800 days', 'file_credential', 'writer', 'w', 'x.y', 'k', 'backlog')`);
+  const tight = postgresStore(db.runtime({statement_timeout: 400}));
+  const removed = await tight.cleanup({batch: 500});
+  assert.equal(removed.envsync_scans, 30000);
+  assert.ok(removed.envsync_inventory >= 1 && removed.envsync_activity >= 1);
+  assert.equal(await count('envsync_inventory', 'backlog-0'), 0);
+  assert.equal(await count('envsync_activity', 'backlog-0'), 0);
+  assert.equal((await db.admin.query("SELECT count(*)::int AS n FROM envsync_scans WHERE project LIKE 'backlog-%'")).rows[0].n, 0);
+});
+
+test('one table failing does not stop the others, and the error is reported at the end', async () => {
+  await plant('partial', 400);
+  const lock = await db.admin.connect();
+  try {
+    await lock.query('BEGIN');
+    await lock.query('LOCK TABLE envsync_scans IN ACCESS EXCLUSIVE MODE');
+    const tight = postgresStore(db.runtime({statement_timeout: 300}));
+    await assert.rejects(tight.cleanup(), error => {
+      assert.deepEqual(error.removed, {envsync_scans: 0, envsync_inventory: 1, envsync_deployments: 1, envsync_activity: 1});
+      return true;
+    });
+  } finally {
+    await lock.query('ROLLBACK');
+    lock.release();
+  }
+  assert.equal(await count('envsync_inventory', 'partial'), 0);
+  assert.equal(await count('envsync_activity', 'partial'), 0);
+  assert.equal(await count('envsync_scans', 'partial'), 1, 'the locked table is retried next run');
+});
