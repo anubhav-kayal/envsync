@@ -1,7 +1,12 @@
 import {api} from './api.js';
+import {createAccount} from './account.js';
 import {createReport} from './app.js';
 import {dom} from './dom.js';
 import {createSignIn} from './sign-in.js';
+import {applyTheme, chooseTheme, savedTheme} from './theme.js';
+
+/** A route this page can return to after sign-in: a fragment path, nothing that could leave the page. */
+const routePattern = /^#\/[\w\-./]*$/;
 
 /**
  * Starts the dashboard. `context` carries everything that is not a module: the document, fetch, the
@@ -12,7 +17,7 @@ import {createSignIn} from './sign-in.js';
  * account, and a signed-out visitor sees the sign-in panel beside the sample report.
  */
 export async function start(context) {
-  const {document, fetch, location, history} = context;
+  const {document, fetch, location, history, storage} = context;
   const {byId, h} = dom(document);
   const report = createReport({document, fetch});
   const methods = await fetch('/v1/auth/methods').then(response => response.ok ? response.json() : {}, () => ({}));
@@ -21,22 +26,39 @@ export async function start(context) {
     return;
   }
 
+  applyTheme(document, savedTheme(storage));
   const call = api(fetch);
   let person = null;
+  /** The page a signed-out visitor asked for, so signing in can return to it. */
+  let wanted = null;
 
+  const accountLink = new URLSearchParams(location.search).get('link');
   const signIn = createSignIn({
     document, fetch, methods,
     async signedIn() {
       await refresh();
-      location.hash = '#/';
-      byId('main').scrollIntoView?.({block: 'start'});
+      const target = wanted && routePattern.test(wanted) ? wanted : '#/';
+      wanted = null;
+      if (location.hash === target) route();
+      else location.hash = target;
       report.sessionProjects(methods, false).catch(() => {});
     },
   });
+  const account = createAccount({
+    document, fetch, methods, storage,
+    chooseTheme: choice => chooseTheme({document, storage}, choice),
+    async left() {
+      await refresh();
+      location.hash = '#/';
+    },
+    changed: () => refresh(false),
+    go: url => location.assign(url),
+  });
 
-  async function refresh() {
+  async function refresh(repaint = true) {
     person = await call('GET', '/v1/me').catch(() => null);
     paint();
+    if (repaint) route();
   }
 
   /** The top bar's account area: who is signed in and how to leave, or how to sign in. */
@@ -44,7 +66,8 @@ export async function start(context) {
     const nav = byId('account-nav');
     nav.hidden = false;
     nav.replaceChildren(...(person ? [
-      h('span', {className: 'who'}, h('span', {className: 'mark', 'aria-hidden': 'true'}, '●'), person.name || person.email || 'Signed in'),
+      h('a', {className: 'who', href: '#/account'}, h('span', {className: 'mark', 'aria-hidden': 'true'}, '●'),
+        h('span', {className: 'sr'}, 'Signed in as '), person.name || person.email || 'Signed in'),
       h('form', {method: 'post', action: '/auth/logout'}, h('button', {className: 'secondary', type: 'submit'}, 'Sign out')),
     ] : [
       h('a', {className: 'primary', href: '#/sign-in'}, 'Sign in'),
@@ -52,13 +75,42 @@ export async function start(context) {
     byId('sign-in').hidden = Boolean(person);
   }
 
-  const reason = new URLSearchParams(location.search).get('sign-in');
-  if (reason) history.replaceState(null, '', location.pathname + location.hash);
-  await refresh();
-  if (!person) signIn.show(reason);
-  else report.sessionProjects(methods, false).catch(() => {});
+  /** A signed-out visitor's request for a page other than the entry and the sign-in panel is kept for after sign-in. */
+  function remember() {
+    const here = location.hash;
+    if (!person && here !== '' && here !== '#/' && here !== '#/sign-in') wanted = here;
+  }
+
+  let open = false;
+  /** The result of a provider link attempt, said once when the panel first opens. */
+  let linkResult = accountLink;
+
+  /** Shows the account panel instead of the report while the address says so, and the report otherwise. */
+  function route() {
+    const here = location.hash;
+    const showAccount = Boolean(person) && here === '#/account';
+    for (const id of ['entry', 'reports', 'connection']) byId(id).hidden = showAccount;
+    byId('account').hidden = !showAccount;
+    if (showAccount && !open) {
+      account.show(linkResult);
+      linkResult = null;
+    } else remember();
+    open = showAccount;
+  }
+
+  const params = new URLSearchParams(location.search);
+  const reason = params.get('sign-in');
+  if (reason || accountLink) history.replaceState(null, '', location.pathname + location.hash);
+  await refresh(false);
+  if (person && accountLink) location.hash = '#/account';
+  if (!person) {
+    signIn.show(reason);
+    remember();
+  } else report.sessionProjects(methods, false).catch(() => {});
+  route();
 
   context.onHashChange?.(() => {
     if (location.hash === '#/sign-in' && !person) signIn.focus();
+    route();
   });
 }
