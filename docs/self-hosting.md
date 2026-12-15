@@ -69,7 +69,24 @@ Migration 6 creates the tables for people and sign-in sessions (`envsync_users`,
 
 ### Password storage
 
-Passwords are stored as scrypt hashes (N=2^15, r=8, p=3, a random 16-byte salt) and compared in constant time. Each hash may use up to 64 MiB, so at most two run at once and four more may wait; a further check is refused at once instead of queuing memory without bound (the sign-in routes will turn that into `429`). A sign-in for an unknown address does the same work as one for a known address. New passwords must be 12 characters to 256 bytes long.
+Passwords are stored as scrypt hashes (N=2^15, r=8, p=3, a random 16-byte salt) and compared in constant time. Each hash may use up to 64 MiB, so at most two run at once and four more may wait; a further check is refused at once instead of queuing memory without bound (the sign-in routes answer that with `429` and a `Retry-After` of two seconds). A sign-in for an unknown address does the same work as one for a known address. New passwords must be 12 characters to 256 bytes long.
+
+### Password sign-in, codes and limits
+
+In accounts mode people sign in with an email address and password at `POST /auth/password`, sign out at `POST /auth/logout`, and the server keeps their sessions in the database. The cookie is a random 256-bit secret named `__Host-envsync`; only its SHA-256 is stored. A session ends after 12 hours without use and after 7 days whatever its use. Every change made with the cookie must carry an `Origin` header equal to `ENVSYNC_ORIGIN` exactly, and JSON routes must send `Content-Type: application/json`; anything else is refused with `403` or `415`.
+
+There is no emailed reset. An operator issues one-time codes with the owner database role (`ADMIN_DATABASE_URL`), after running `migrate` with `ENVSYNC_ACCOUNTS=true`:
+
+```sh
+node src/server/main.mjs setup "Acme"      # a code for the first owner, valid 24 hours; names are optional
+node src/server/main.mjs recover ann@example.org   # a code to set a new password, valid one hour
+```
+
+A setup code lets one person register at `POST /auth/register` when `ENVSYNC_SIGNUP` is `invite`; with `open`, anyone may register without a code. A recovery code is spent at `POST /auth/recover` with a new password and ends all of that person's sessions. Codes are four groups of four characters, are stored only as digests, and work once. Organizations named in a setup code are claimed when organizations arrive in a later release.
+
+Failed sign-ins are counted in PostgreSQL, so they survive a restart: ten wrong passwords for one account from one address block that pair for 15 minutes, 60 failures from one address block it, and an account that sees 30 failures from anywhere waits only 30 seconds. A correct sign-in clears only its own pair. Creating accounts and guessing codes are limited per address too. All of this uses the address found through `ENVSYNC_TRUSTED_PROXIES`.
+
+With accounts mode on, the OIDC sign-in asks for `openid email profile`, `members` in the OIDC file may be left out, and an entry for a project this server does not know grants nothing and is reported at startup. The `origin` in the OIDC file must be the same as `ENVSYNC_ORIGIN`, or startup stops. Signing in through OIDC creates account sessions in a later release; until then only subjects listed in `members` can sign in, as today.
 
 ### Compose with accounts mode
 
