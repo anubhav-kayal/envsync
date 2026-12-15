@@ -101,7 +101,7 @@ test('one table failing does not stop the others, and the error is reported at t
     await lock.query('LOCK TABLE envsync_scans IN ACCESS EXCLUSIVE MODE');
     const tight = postgresStore(db.runtime({statement_timeout: 300}));
     await assert.rejects(tight.cleanup(), error => {
-      assert.deepEqual(error.removed, {envsync_scans: 0, envsync_inventory: 1, envsync_deployments: 1, envsync_activity: 1});
+      assert.deepEqual(/** @type {any} */ (error).removed, {envsync_scans: 0, envsync_inventory: 1, envsync_deployments: 1, envsync_activity: 1});
       return true;
     });
   } finally {
