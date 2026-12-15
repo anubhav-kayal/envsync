@@ -1,0 +1,69 @@
+import {BlockList, isIP} from 'node:net';
+
+/** Lists the proxies whose X-Forwarded-For header may be believed. An operator mistake is safe to print. */
+export class ProxyConfigError extends Error {}
+
+/** Unwraps an IPv4-mapped IPv6 address and drops a zone or brackets. Returns null when it is no address. */
+export function normalizeAddress(value) {
+  if (typeof value !== 'string') return null;
+  let text = value.trim();
+  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1);
+  text = text.replace(/%.*$/, '');
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(text);
+  if (mapped) text = mapped[1];
+  return isIP(text) ? text.toLowerCase() : null;
+}
+
+/**
+ * Parses ENVSYNC_TRUSTED_PROXIES: "none" (proxies are not used), or a comma-separated
+ * list of addresses and CIDR ranges. Unset or blank returns undefined, meaning not configured.
+ * @param {string | undefined} text
+ * @returns {{trusts(address: string): boolean} | undefined}
+ */
+export function parseTrustedProxies(text) {
+  if (text === undefined || text.trim() === '') return undefined;
+  const list = new BlockList();
+  if (text.trim().toLowerCase() === 'none') return {trusts: () => false};
+  for (const part of text.split(',').map(entry => entry.trim())) {
+    const [base, bits, extra] = part.split('/');
+    const address = normalizeAddress(base);
+    const family = address && isIP(address) === 6 ? 'ipv6' : 'ipv4';
+    const size = family === 'ipv6' ? 128 : 32;
+    const prefix = bits === undefined ? size : /^\d{1,3}$/.test(bits) ? Number(bits) : -1;
+    if (!address || extra !== undefined || prefix < 0 || prefix > size) {
+      throw new ProxyConfigError('ENVSYNC_TRUSTED_PROXIES must be "none" or a comma-separated list of addresses and CIDR ranges.');
+    }
+    if (prefix === size) list.addAddress(address, family);
+    else list.addSubnet(address, prefix, family);
+  }
+  return {
+    trusts(address) {
+      const normal = normalizeAddress(address);
+      return Boolean(normal) && list.check(normal, isIP(normal) === 6 ? 'ipv6' : 'ipv4');
+    },
+  };
+}
+
+/**
+ * The address of the caller. It is the socket address unless that peer is a trusted
+ * proxy; then X-Forwarded-For is read from the right, skipping trusted hops, so a
+ * value the client forged on the left is never reached. An entry that is not an
+ * address stops the walk and the nearest trusted hop is used instead.
+ * @param {{socket?: {remoteAddress?: string}, headers: Record<string, string | string[] | undefined>}} request
+ * @param {{trusts(address: string): boolean} | undefined} proxies
+ * @returns {string}
+ */
+export function clientAddress(request, proxies) {
+  const peer = normalizeAddress(request.socket?.remoteAddress) ?? 'unknown';
+  if (!proxies || peer === 'unknown' || !proxies.trusts(peer)) return peer;
+  const header = request.headers['x-forwarded-for'];
+  const hops = (Array.isArray(header) ? header.join(',') : header ?? '').split(',');
+  let nearest = peer;
+  for (let index = hops.length - 1; index >= 0; index--) {
+    const hop = normalizeAddress(hops[index]);
+    if (!hop) return nearest;
+    if (!proxies.trusts(hop)) return hop;
+    nearest = hop;
+  }
+  return nearest;
+}
