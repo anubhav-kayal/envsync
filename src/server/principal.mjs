@@ -13,5 +13,5 @@ export function filePrincipal(role) {
 
 /** @param {string} subject @returns {Principal} */
 export function oidcPrincipal(subject) {
-  return {kind: 'oidc', id: clip(subject), label: clip(subject)};
+  return {kind: 'oidc', id: clip(subject, 1024), label: clip(subject)};
 }

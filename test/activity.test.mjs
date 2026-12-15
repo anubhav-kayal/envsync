@@ -22,7 +22,8 @@ function post(server, path, body, socket) {
 test('principals name a credential role or an OIDC subject and never carry a secret', () => {
   assert.deepEqual(filePrincipal('writer'), {kind: 'file_credential', id: 'writer', label: 'writer credential'});
   assert.deepEqual(oidcPrincipal('sub-1'), {kind: 'oidc', id: 'sub-1', label: 'sub-1'});
-  assert.equal(oidcPrincipal('x'.repeat(500)).id.length, 200);
+  assert.equal(oidcPrincipal('x'.repeat(255)).id.length, 255, 'a full OIDC subject is kept whole');
+  assert.equal(oidcPrincipal('x'.repeat(500)).label.length, 200);
 });
 
 test('a publication event is built from the principal, subject and address', () => {
