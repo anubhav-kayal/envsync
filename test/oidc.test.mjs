@@ -50,7 +50,14 @@ test('OIDC requires a one-use browser flow and scopes the resulting read session
   const sameOrigin = {headers: {...request.headers, origin: config.origin}};
   assert.equal(oidc.canEditPolicy(sameOrigin, 'billing'), false);
   assert.equal(oidc.canEditPolicy(sameOrigin, 'other'), true);
+  assert.equal(oidc.subject(request), 'alice');
+  assert.equal(oidc.canViewActivity(request, 'billing'), false, 'a viewer cannot read activity');
+  assert.equal(oidc.canViewActivity(request, 'other'), true);
+  assert.equal(oidc.canViewActivity(request, 'unassigned'), false);
+  assert.equal(oidc.subject({headers: {}}), null);
   await route('/auth/logout', {...request.headers, origin: config.origin}, 'POST');
   assert.equal(oidc.canRead(request, 'billing'), false);
   assert.equal(oidc.projects(request), null);
+  assert.equal(oidc.subject(request), null);
+  assert.equal(oidc.canViewActivity(request, 'other'), false);
 });
