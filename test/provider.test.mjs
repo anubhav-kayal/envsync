@@ -147,3 +147,10 @@ test('server failures are told apart without echoing addresses or tokens', async
   await assert.rejects(projectInventoryRequest({address: payload.address, project: 'billing', token: 't'}, async () => new Response(null, {status: 500})),
     /failed \(status 500\)/);
 });
+
+test('a stalled or dropped response body is named like a stalled request', async () => {
+  const target = {address: 'https://envsync.example.invalid', project: 'billing', token: 'token'};
+  const stalled = error => async () => new Response(new ReadableStream({pull() { throw error; }}), {status: 200});
+  await assert.rejects(projectInventoryRequest(target, stalled(new DOMException('timed out', 'TimeoutError'))), /did not answer in time/);
+  await assert.rejects(projectInventoryRequest(target, stalled(new TypeError('terminated'))), /Could not reach the EnvSync server/);
+});

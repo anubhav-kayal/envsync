@@ -45,6 +45,17 @@ async function serverRequest(request, url, options) {
   }
 }
 
+/** Reads an EnvSync server's JSON answer, naming a timeout or dropped connection while the body arrives. */
+async function serverJson(response) {
+  try {
+    return await jsonBody(response);
+  } catch (error) {
+    if (error instanceof EnvSyncError || error instanceof SyntaxError) throw error;
+    if (error?.name === 'TimeoutError') throw new EnvSyncError('The EnvSync server did not answer in time.');
+    throw new EnvSyncError('Could not reach the EnvSync server. Check the address and that it is running.');
+  }
+}
+
 async function serverFailure(response, fallback) {
   await response.body?.cancel();
   const {status} = response;
@@ -232,7 +243,7 @@ export async function projectPolicyRequest({address, project, token, version, pa
   }
   const response = await serverRequest(request, url, options);
   if (!response.ok) await serverFailure(response, 'Project policy request failed.');
-  return jsonBody(response);
+  return serverJson(response);
 }
 
 export async function projectInventoryRequest({address, project, token, id, kind = 'inventory'}, request = fetch) {
@@ -249,5 +260,5 @@ export async function projectInventoryRequest({address, project, token, id, kind
     headers: {authorization: 'Bearer ' + token}, redirect: 'error', signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) await serverFailure(response, 'Could not retrieve inventory metadata.');
-  return jsonBody(response);
+  return serverJson(response);
 }
