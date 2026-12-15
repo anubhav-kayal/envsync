@@ -20,7 +20,7 @@ envsync doctor --ref HEAD --inventory inventory.json --json > report.json
 envsync publish --address https://envsync.example.org --project billing --file report.json
 ```
 
-Set the writer token in `ENVSYNC_PUBLISH_TOKEN` using the trusted runner's credential mechanism. The publisher accepts HTTPS and refuses redirects. For idempotent retries supply the same UUID through `--id`. The dashboard token has read permission and cannot submit reports.
+Set the writer token in `ENVSYNC_PUBLISH_TOKEN` using the trusted runner's credential mechanism. The publisher accepts HTTPS, or plain http on a loopback address (`localhost`, `127.0.0.0/8`, `[::1]`) for local development, and refuses redirects. Secret providers still require HTTPS. A failed call says whether the server was unreachable, timed out, rejected the credential, did not know the project, was limiting requests, or failed itself. For idempotent retries supply the same UUID through `--id`. The dashboard token has read permission and cannot submit reports.
 
 The latest 50 reports per project are listed. The service deletes reports older than 30 days via an hourly task. To back up the metadata store, take an encrypted off-host PostgreSQL backup. Restore into a fresh database and validate project-scoped access before routing traffic to it. Keep credential configuration separately and rotate it when restoring from a suspected compromise.
 

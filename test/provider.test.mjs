@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {openBaoInventory, publishScan} from '../src/provider.mjs';
+import {EnvSyncError} from '../src/errors.mjs';
+import {openBaoInventory, openBaoVersions, projectInventoryRequest, projectPolicyRequest, publishScan, rollbackKV} from '../src/provider.mjs';
 
 const config = {address: 'https://bao.example.invalid', mount: 'kv', prefix: 'billing/prod', scope: 'production'};
 
@@ -100,4 +101,49 @@ test('publishing deployments uses the event endpoint and retains explicit idempo
     return new Response(null, {status: 201});
   });
   assert.equal(result.id, target.id);
+});
+
+test('loopback http is accepted for EnvSync servers only', async () => {
+  const base = {project: 'billing', token: 'token', id: 'scan-id', report: {}};
+  for (const address of ['http://127.0.0.1:8080', 'http://localhost:8080/', 'http://[::1]:8080', 'http://127.1.2.3']) {
+    await publishScan({...base, address}, async url => {
+      assert.equal(url.protocol, 'http:');
+      assert.equal(url.pathname, '/v1/projects/billing/scans');
+      return new Response(null, {status: 201});
+    });
+  }
+  await projectPolicyRequest({address: 'http://localhost:8080', project: 'billing', token: 't'}, async url => {
+    assert.equal(url.href, 'http://localhost:8080/v1/projects/billing/policy');
+    return Response.json({version: 0});
+  });
+  await projectInventoryRequest({address: 'http://127.0.0.1:1', project: 'billing', token: 't'}, async () => Response.json([]));
+  for (const address of ['http://envsync.example.invalid', 'http://localhost.example.invalid', 'http://127.0.0.1.example.invalid',
+    'http://user:pw@127.0.0.1', 'http://127.0.0.1/?x=1', 'ftp://localhost', 'not a url']) {
+    await assert.rejects(publishScan({...base, address}, () => assert.fail()), EnvSyncError, address);
+  }
+});
+
+test('loopback http is refused for secret providers', async () => {
+  for (const address of ['http://127.0.0.1:8200', 'http://localhost:8200', 'http://[::1]:8200']) {
+    await assert.rejects(openBaoInventory({...config, address}, 'token', () => assert.fail()), /HTTPS provider address required/);
+    await assert.rejects(openBaoVersions({...config, address}, 'token', 'DB_URL', () => assert.fail()), /HTTPS provider address required/);
+    await assert.rejects(rollbackKV({...config, address}, 'token', {key: 'DB_URL', version: 1, expectedCurrent: 2, apply: true}, () => assert.fail()),
+      /HTTPS provider address required/);
+  }
+});
+
+test('server failures are told apart without echoing addresses or tokens', async () => {
+  const payload = {address: 'https://envsync.example.invalid', project: 'billing', token: 'secret-token', id: 'scan-id', report: {}};
+  const cases = [[401, /did not accept the credential/], [403, /not allowed/], [404, /does not know this project/],
+    [429, /limiting requests/], [503, /failed \(status 503\)/], [409, /Report was not accepted/]];
+  for (const [status, pattern] of cases) {
+    await assert.rejects(publishScan(payload, async () => new Response(null, {status})), pattern);
+  }
+  const unreachable = publishScan(payload, async () => { throw new TypeError('fetch failed: https://envsync.example.invalid secret-token'); });
+  await assert.rejects(unreachable, error => /Could not reach the EnvSync server/.test(error.message) && !/secret-token|example/.test(error.message));
+  await assert.rejects(publishScan(payload, async () => { throw new DOMException('timed out', 'TimeoutError'); }), /did not answer in time/);
+  await assert.rejects(projectPolicyRequest({address: payload.address, project: 'billing', token: 't'}, async () => new Response(null, {status: 401})),
+    /did not accept the credential/);
+  await assert.rejects(projectInventoryRequest({address: payload.address, project: 'billing', token: 't'}, async () => new Response(null, {status: 500})),
+    /failed \(status 500\)/);
 });

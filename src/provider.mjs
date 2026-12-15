@@ -13,6 +13,49 @@ function providerUrl(address, route) {
   return url;
 }
 
+const loopbackHost = /^(?:localhost|\[::1\]|127(?:\.\d{1,3}){3})$/;
+
+/**
+ * Address of an EnvSync server. HTTPS, or plain http on a loopback address for
+ * local development. Secret providers never use this: they always need HTTPS.
+ */
+function serverUrl(address, route) {
+  let url;
+  try {
+    url = new URL(address);
+  } catch {
+    throw new EnvSyncError('Invalid EnvSync address.');
+  }
+  if (url.protocol === 'http:' && loopbackHost.test(url.hostname)) {
+    if (url.username || url.password || url.search || url.hash) throw new EnvSyncError('Invalid EnvSync address.');
+    url.pathname = url.pathname.replace(/\/$/, '') + route;
+    return url;
+  }
+  if (url.protocol !== 'https:') throw new EnvSyncError('HTTPS EnvSync address required, or http on a loopback address.');
+  return providerUrl(address, route);
+}
+
+/** Calls an EnvSync server and names the kind of failure without echoing addresses or credentials. */
+async function serverRequest(request, url, options) {
+  try {
+    return await request(url, options);
+  } catch (error) {
+    if (error?.name === 'TimeoutError') throw new EnvSyncError('The EnvSync server did not answer in time.');
+    throw new EnvSyncError('Could not reach the EnvSync server. Check the address and that it is running.');
+  }
+}
+
+async function serverFailure(response, fallback) {
+  await response.body?.cancel();
+  const {status} = response;
+  if (status === 401) throw new EnvSyncError('The EnvSync server did not accept the credential.');
+  if (status === 403) throw new EnvSyncError('The credential is not allowed to do this.');
+  if (status === 404) throw new EnvSyncError('The EnvSync server does not know this project or record.');
+  if (status === 429) throw new EnvSyncError('The EnvSync server is limiting requests. Try again shortly.');
+  if (status >= 500) throw new EnvSyncError('The EnvSync server failed (status ' + status + '). Check its logs.');
+  throw new EnvSyncError(fallback);
+}
+
 async function jsonBody(response) {
   const reader = response.body.getReader();
   const chunks = [];
@@ -159,16 +202,16 @@ export async function publishScan({address, project, token, id, report, kind = '
   if (!token || !segmentPattern.test(project ?? '') || project === '.' || project === '..') throw new EnvSyncError('Invalid publisher configuration.');
   const routes = {scan: 'scans', inventory: 'inventory-snapshots', deployment: 'deployments'};
   if (!Object.hasOwn(routes, kind)) throw new EnvSyncError('Invalid report kind.');
-  const url = providerUrl(address, '/v1/projects/' + project + '/' + routes[kind]);
-  const response = await request(url, {
+  const url = serverUrl(address, '/v1/projects/' + project + '/' + routes[kind]);
+  const response = await serverRequest(request, url, {
     method: 'POST',
     redirect: 'error',
     headers: {authorization: 'Bearer ' + token, 'content-type': 'application/json', 'idempotency-key': id},
     signal: AbortSignal.timeout(10000),
     body: JSON.stringify(report),
   });
+  if (response.status !== 201) await serverFailure(response, 'Report was not accepted.');
   await response.body?.cancel();
-  if (response.status !== 201) throw new EnvSyncError('Report was not accepted.');
   return {id};
 }
 
@@ -177,7 +220,7 @@ export async function projectPolicyRequest({address, project, token, version, pa
     || project === '.' || project === '..'
     || (patch !== undefined && !/^\d+$/.test(version ?? ''))
     || (patch === undefined && version !== undefined)) throw new EnvSyncError('Invalid policy request.');
-  const url = providerUrl(address, '/v1/projects/' + project + '/policy');
+  const url = serverUrl(address, '/v1/projects/' + project + '/policy');
   const headers = {authorization: 'Bearer ' + token};
   /** @type {RequestInit} */
   const options = {headers, redirect: 'error', signal: AbortSignal.timeout(10000)};
@@ -187,11 +230,8 @@ export async function projectPolicyRequest({address, project, token, version, pa
     options.method = 'PATCH';
     options.body = JSON.stringify(patch);
   }
-  const response = await request(url, options);
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new EnvSyncError('Project policy request failed.');
-  }
+  const response = await serverRequest(request, url, options);
+  if (!response.ok) await serverFailure(response, 'Project policy request failed.');
   return jsonBody(response);
 }
 
@@ -205,12 +245,9 @@ export async function projectInventoryRequest({address, project, token, id, kind
   }
   const route = '/v1/projects/' + project + '/' + (kind === 'deployment' ? 'deployments' : 'inventory-snapshots')
     + (id ? '/' + id : '');
-  const response = await request(providerUrl(address, route), {
+  const response = await serverRequest(request, serverUrl(address, route), {
     headers: {authorization: 'Bearer ' + token}, redirect: 'error', signal: AbortSignal.timeout(10000),
   });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new EnvSyncError('Could not retrieve inventory metadata.');
-  }
+  if (!response.ok) await serverFailure(response, 'Could not retrieve inventory metadata.');
   return jsonBody(response);
 }
