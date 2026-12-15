@@ -3,7 +3,8 @@ import pg from 'pg';
 import {createOIDC} from './oidc.mjs';
 import {application} from './server.mjs';
 import {readProjects} from './report.mjs';
-import {isolation, postgresStore, schema, verifyRestrictedRole} from './store.mjs';
+import {migrate} from './migrations.mjs';
+import {postgresStore, verifyRestrictedRole} from './store.mjs';
 
 async function start() {
   const {DATABASE_URL, ADMIN_DATABASE_URL, ENVSYNC_REQUIRE_RLS, ENVSYNC_PROJECTS_FILE, HOST = '127.0.0.1', PORT = '8080'} = process.env;
@@ -14,7 +15,8 @@ async function start() {
   const pool = new pg.Pool({connectionString: process.argv[2] === 'migrate' ? (ADMIN_DATABASE_URL || DATABASE_URL) : DATABASE_URL, max: 10, statement_timeout: 5000});
   if (process.argv[2] === 'migrate') {
     try {
-      await pool.query(schema + isolation);
+      const applied = await migrate(pool);
+      console.log(applied.length ? 'EnvSync applied migrations: ' + applied.join(', ') + '.' : 'EnvSync database is up to date.');
     } finally {
       await pool.end();
     }
