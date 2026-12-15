@@ -122,3 +122,24 @@ export async function launch(request, {hash = '', search = '', stored = {}} = {}
 }
 
 export const flush = () => new Promise(resolve => setImmediate(resolve));
+
+/**
+ * A fake server for fetch. `routes` maps 'METHOD /path' to a function of the parsed JSON body that
+ * returns a Response (or a plain value, sent as JSON). Every call is recorded in `calls`.
+ */
+export function fakeServer(routes) {
+  const calls = [];
+  const request = async (path, options = {}) => {
+    const method = options.method ?? 'GET';
+    const body = options.body ? JSON.parse(options.body) : undefined;
+    calls.push({method, path, body, options});
+    const route = routes[method + ' ' + path];
+    if (!route) return Response.json({title: 'Resource not found', status: 404}, {status: 404});
+    const answer = typeof route === 'function' ? await route(body, options) : route;
+    return answer instanceof Response ? answer : Response.json(answer);
+  };
+  return {request, calls, paths: () => calls.map(call => call.method + ' ' + call.path)};
+}
+
+export const problem = (status, title, code, headers = {}) =>
+  Response.json({title, status, code}, {status, headers: {'content-type': 'application/problem+json', ...headers}});

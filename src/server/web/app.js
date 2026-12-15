@@ -18,9 +18,9 @@ const statusHelp = {
 
 /**
  * The configuration report: the sample, a project opened with a reader token, and the projects a
- * provider session can open. `sso` shows the single-sign-on form; accounts mode has its own sign-in.
+ * provider session can open.
  */
-export function createReport({document, fetch, sso = true}) {
+export function createReport({document, fetch}) {
   const {byId, element, list, message} = dom(document);
   const picker = byId('scan');
   let connection;
@@ -150,8 +150,11 @@ export function createReport({document, fetch, sso = true}) {
   byId('sample').addEventListener('click', showSample);
   showSample();
 
-  /** Lists the projects the provider session can open. `methods` is the answer of /v1/auth/methods. */
-  async function sessionProjects(methods) {
+  /**
+   * Lists the projects the provider session can open. `methods` is the answer of /v1/auth/methods.
+   * `sso` shows the single-sign-on form; accounts mode has its own sign-in and leaves it hidden.
+   */
+  async function sessionProjects(methods, sso = true) {
     if (!methods.oidc) return;
     if (sso) byId('sso').hidden = false;
     byId('token').required = false;

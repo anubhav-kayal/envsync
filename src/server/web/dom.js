@@ -39,5 +39,14 @@ export function dom(document) {
     region.textContent = text;
   }
 
-  return {byId, element, h, list, message};
+  const marks = {error: ['✕', 'Problem'], ok: ['✓', 'Done'], info: ['◆', 'Note']};
+
+  /** A message with a shape and a word as well as a colour. Errors interrupt a screen reader; the rest wait. */
+  function notice(kind, text) {
+    const [shape, word] = marks[kind];
+    return h('p', {className: 'notice ' + kind, role: kind === 'error' ? 'alert' : 'status'},
+      h('span', {className: 'mark', 'aria-hidden': 'true'}, shape), h('strong', {}, word + '. '), text);
+  }
+
+  return {byId, element, h, list, message, notice};
 }

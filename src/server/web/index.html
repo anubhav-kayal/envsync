@@ -8,17 +8,22 @@
   <script src="/boot.js" type="module"></script>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="/">Env<span>Sync</span></a>
     <button id="sample" class="secondary" type="button">Sample report</button>
     <a class="primary" href="#connection">Connect a project</a>
+    <nav id="account-nav" aria-label="Account" hidden></nav>
   </header>
-  <main>
+  <main id="main">
+    <div class="entry">
     <section class="intro">
       <p class="scope" id="scope">Sample project / Billing</p>
       <h1>Configuration review</h1>
       <p id="description">See how a missing database setting can reach production. Select a variable to follow its evidence.</p>
     </section>
+    <section class="panel sign-in" id="sign-in" hidden></section>
+    </div>
     <p id="status" role="status" hidden></p>
     <section id="reports" aria-label="Configuration report">
       <label id="scan-picker" hidden>Published scan <select id="scan"></select></label>
