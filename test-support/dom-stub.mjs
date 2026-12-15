@@ -13,12 +13,14 @@ export class Element {
     this.document = document;
   }
 
+  // A real DOM turns anything that is not a node into text, so `false` would show as the word "false".
   append(...children) {
-    this.children.push(...children);
+    this.children.push(...children.map(child => child instanceof Element ? child : String(child)));
   }
 
   replaceChildren(...children) {
-    this.children = children;
+    this.children = [];
+    this.append(...children);
   }
 
   addEventListener(name, handler) {

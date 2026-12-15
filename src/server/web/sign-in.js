@@ -1,5 +1,6 @@
 import {api, explain} from './api.js';
 import {dom} from './dom.js';
+import {makeField, makeForm} from './forms.js';
 
 const titles = {
   'sign-in': 'Sign in',
@@ -14,51 +15,22 @@ const titles = {
  * once the server has started a session.
  */
 export function createSignIn({document, fetch, methods, signedIn}) {
-  const {byId, h, notice} = dom(document);
+  const ui = dom(document);
+  const {byId, h, notice} = ui;
   const call = api(fetch);
   const panel = byId('sign-in');
   /** The field a person types into first, so a link to the panel can put the cursor there. */
   let entry;
 
-  /** A form that disables its button while it waits, shows what went wrong, and clears typed passwords on failure. */
-  function form({fields, secrets = [], label, busy, run}) {
-    const status = h('div', {});
-    const button = h('button', {className: 'primary', type: 'submit'}, label);
-    const node = h('form', {
-      className: 'stack',
-      on: {
-        async submit(event) {
-          event.preventDefault();
-          button.disabled = true;
-          button.textContent = busy;
-          status.replaceChildren();
-          try {
-            await run();
-          } catch (error) {
-            status.replaceChildren(notice('error', explain(error)));
-            for (const input of secrets) input.value = '';
-          } finally {
-            button.disabled = false;
-            button.textContent = label;
-          }
-        },
-      },
-    }, ...fields, status, button);
-    return node;
-  }
-
-  /** A labelled input: `node` goes on the page, `input` is read from. */
-  function field(text, name, props = {}, hint = undefined) {
-    const input = h('input', {name, required: true, ...props});
-    return {input, node: h('label', {}, text, input, hint && h('small', {className: 'hint'}, hint))};
-  }
+  const form = options => makeForm(ui, options);
+  const field = (...args) => makeField(ui, ...args);
   const emailField = (value = '') => field('Email address', 'email', {type: 'email', autocomplete: 'username', value});
   const link = (text, go) => h('button', {type: 'button', className: 'link', on: {click: go}}, text);
 
   function render(mode, extra = [], focus = true) {
     const heading = h('h2', {id: 'sign-in-title', tabIndex: -1}, titles[mode]);
     panel.setAttribute('aria-labelledby', 'sign-in-title');
-    panel.replaceChildren(heading, ...extra);
+    panel.replaceChildren(heading, ...extra.filter(Boolean));
     if (focus) heading.focus();
   }
 
