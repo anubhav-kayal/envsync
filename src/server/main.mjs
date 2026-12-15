@@ -82,7 +82,7 @@ async function start() {
   accounts = settings.accounts ? createAccounts({
     people: postgresPeople(store), sessions: postgresSessions(store), hasher: createPasswordHasher(), limits: store.limits,
     origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup,
-    onSignOut: request => oidc?.endSession(request), listed: subject => oidc?.listed(subject) ?? false,
+    onSignOut: request => oidc?.endSession(request), listed: subject => oidc?.listed(subject) ?? false, oidc,
   }) : undefined;
   const server = application({
     store, projects, assets, oidc, metricsToken: process.env.ENVSYNC_METRICS_TOKEN || undefined,

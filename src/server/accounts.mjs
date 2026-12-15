@@ -122,6 +122,37 @@ export function postgresPeople(store) {
       spend: token => store.within(credential('oidc-pending', token), async client => (await spend(client, 'oidc-pending', token))?.data ?? null),
     },
 
+    /** What the account screen shows. Identities carry an opaque id, never the provider's subject. */
+    account: userId => store.within({'envsync.user': userId}, async client => {
+      const {rows: [user]} = await client.query(`SELECT id, email, email_verified AS "emailVerified", sign_in_email AS "signInEmail",
+        name, has_factor AS "hasFactor", created_at AS "createdAt" FROM envsync_users WHERE id = $1`, [userId]);
+      if (!user) return null;
+      const {rowCount} = await client.query('SELECT 1 FROM envsync_credentials WHERE user_id = $1', [userId]);
+      const {rows} = await client.query('SELECT issuer, subject, created_at AS "createdAt" FROM envsync_identities WHERE user_id = $1 ORDER BY created_at, issuer, subject', [userId]);
+      return {...user, hasPassword: rowCount === 1, identities: rows.map(row => ({id: identityId(row.issuer, row.subject), issuer: row.issuer, createdAt: row.createdAt}))};
+    }),
+
+    rename: (userId, name) => store.within({'envsync.user': userId}, client => client.query('UPDATE envsync_users SET name = $2 WHERE id = $1', [userId, name])),
+
+    /** The stored password hash, or null when the person signs in only through a provider. */
+    passwordHash: userId => store.within({'envsync.user': userId}, async client => {
+      const {rows: [row]} = await client.query('SELECT password_hash AS hash FROM envsync_credentials WHERE user_id = $1', [userId]);
+      return row?.hash ?? null;
+    }),
+
+    /** Removes one identity by its opaque id: 'removed', 'missing', or 'last' when it is the only way left to sign in. */
+    unlinkIdentity: (userId, id) => store.within({'envsync.user': userId}, async client => {
+      // Locking the user row keeps two removals from each seeing the other identity still there.
+      await client.query('SELECT 1 FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
+      const {rows} = await client.query('SELECT issuer, subject FROM envsync_identities WHERE user_id = $1', [userId]);
+      const target = rows.find(row => identityId(row.issuer, row.subject) === id);
+      if (!target) return 'missing';
+      const {rowCount} = await client.query('SELECT 1 FROM envsync_credentials WHERE user_id = $1', [userId]);
+      if (rowCount === 0 && rows.length < 2) return 'last';
+      await client.query('DELETE FROM envsync_identities WHERE issuer = $1 AND subject = $2 AND user_id = $3', [target.issuer, target.subject, userId]);
+      return 'removed';
+    }),
+
     /** Sets a new password and ends every other session. `keep` is the digest of the session to leave alone. */
     setPassword: (userId, hash, keep = null) => store.within({'envsync.user': userId}, client => savePassword(client, userId, hash, keep)),
 
@@ -194,13 +225,15 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  * origin first. Failures are counted before anything is revealed, and a wrong password and an unknown
  * address answer identically, after the same amount of hashing work.
  * @param {{people: ReturnType<typeof postgresPeople>, sessions: {create(userId: string, details?: object): Promise<string>, end(token: string | undefined): Promise<void>,
- *     find(token: string | undefined): Promise<{userId: string} | null>},
+ *     find(token: string | undefined): Promise<{userId: string, digest: string} | null>,
+ *     list(userId: string): Promise<object[]>, endOthers(userId: string, keep?: string | null): Promise<number>, endOne(userId: string, digest: string): Promise<boolean>},
  *   hasher: ReturnType<typeof import('./passwords.mjs').createPasswordHasher>,
  *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>},
  *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
- *   onSignOut?: (request: object) => void, listed?: (subject: string) => boolean}} options
+ *   onSignOut?: (request: object) => void, listed?: (subject: string) => boolean,
+ *   oidc?: {startLink(userId: string): {location: string, cookie: string}}}} options
  */
-export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false}) {
+export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined}) {
   /** Starts a session and answers with its cookie. Any session this browser already had ends first. */
   async function startSession(request, response, userId, status, body, reply, more = []) {
     await sessions.end(readCookie(request, sessionCookieName));
@@ -213,6 +246,130 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
     await sessions.end(readCookie(request, sessionCookieName));
     const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies)});
     return {location: '/', token, cookies: [sessionCookie(token)]};
+  }
+
+  /**
+   * Runs a password check under limit buckets: refuses while one is blocked, counts a failure in each when
+   * the check fails and clears only `pair` when it passes. Answers 'ok', 'wrong', 'busy' or {wait}.
+   */
+  async function guarded(buckets, pair, test) {
+    let seconds = 0;
+    for (const [key] of buckets) seconds = Math.max(seconds, await limits.check(key));
+    if (seconds) return {wait: seconds};
+    let good = false;
+    try {
+      good = await test();
+    } catch (error) {
+      if (error instanceof PasswordBusy) return 'busy';
+      throw error;
+    }
+    if (!good) {
+      let after = 0;
+      for (const [key, rule] of buckets) after = Math.max(after, await limits.fail(key, rule));
+      return after ? {wait: after} : 'wrong';
+    }
+    // A success clears only this pair, so it cannot be used to wipe the counts of other attempts.
+    await limits.clear(pair);
+    return 'ok';
+  }
+
+  const ownName = value => {
+    const name = typeof value === 'string' ? value.trim() : '';
+    return [...name].length <= 100 && !/[\u0000-\u001f\u007f]/.test(name) ? name : null;
+  };
+  const meRoutes = new Set(['GET /v1/me', 'PATCH /v1/me', 'PUT /v1/me/password', 'GET /v1/me/sessions', 'DELETE /v1/me/sessions',
+    'DELETE /v1/me/sessions/:id', 'POST /v1/me/identities/link', 'DELETE /v1/me/identities/:id']);
+
+  /**
+   * The signed-in person's own account: name, password, sessions and sign-in identities. Everything here
+   * needs a live session cookie, and every change needs the exact origin first. Returns false for any
+   * path that is not one of these (`/v1/me/projects` is not).
+   */
+  async function api({request, response, url, parseBody, reply, problem}) {
+    const path = url.pathname;
+    const key = path.startsWith('/v1/me/sessions/') ? '/v1/me/sessions/:id'
+      : path.startsWith('/v1/me/identities/') && path !== '/v1/me/identities/link' ? '/v1/me/identities/:id' : path;
+    if (!['/v1/me', '/v1/me/password', '/v1/me/sessions', '/v1/me/sessions/:id', '/v1/me/identities/link', '/v1/me/identities/:id'].includes(key)) return false;
+    const refuse = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
+    const route = request.method + ' ' + key;
+    if (!meRoutes.has(route)) return refuse(405, 'Method not allowed', 'method'), true;
+    const writes = request.method !== 'GET';
+    const bodied = ['PATCH', 'PUT'].includes(request.method);
+    const refusal = writes ? changeProblem(request, origin, {json: bodied}) : null;
+    if (refusal) return refuse(refusal.status, refusal.title, refusal.code), true;
+    const token = readCookie(request, sessionCookieName);
+    const session = await sessions.find(token);
+    if (!session) return refuse(401, 'Sign in to continue', 'signin'), true;
+    const userId = session.userId;
+    let input = null;
+    if (bodied) {
+      try {
+        input = await parseBody(request);
+      } catch {
+        input = null;
+      }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) return refuse(400, 'Send a JSON object', 'body'), true;
+    }
+    const place = addressBucket(clientAddress(request, trustedProxies));
+
+    if (route === 'GET /v1/me') {
+      const account = await people.account(userId);
+      if (!account) return refuse(401, 'Sign in to continue', 'signin'), true;
+      reply(response, 200, account);
+    } else if (route === 'PATCH /v1/me') {
+      const name = ownName(input.name);
+      if (name === null) return refuse(400, 'Use a name of at most 100 characters', 'name'), true;
+      await people.rename(userId, name);
+      reply(response, 200, await people.account(userId));
+    } else if (route === 'PUT /v1/me/password') {
+      const current = typeof input.current === 'string' ? input.current : '';
+      const next = typeof input.password === 'string' ? input.password : '';
+      const hash = await people.passwordHash(userId);
+      if (!hash) return refuse(409, 'This account has no password', 'no_password'), true;
+      try {
+        checkPassword(next);
+      } catch (error) {
+        if (!(error instanceof PasswordRejected)) throw error;
+        return refuse(400, error.message, 'password'), true;
+      }
+      // Wrong guesses of the current password are counted for this person, from this place and from anywhere.
+      const pair = bucketKey('password-change-pair', userId, place);
+      const outcome = await guarded([[pair, rules.password], [bucketKey('password-change-user', userId), rules.account]], pair,
+        async () => Buffer.byteLength(current) <= 256 && await hasher.verify(current, hash));
+      if (outcome === 'busy') return refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'}), true;
+      if (outcome === 'wrong') return refuse(403, 'The current password is incorrect', 'current_password'), true;
+      if (outcome !== 'ok') return refuse(429, 'Too many attempts', 'limited', {'retry-after': String(outcome.wait)}), true;
+      let fresh;
+      try {
+        fresh = await hasher.hash(next);
+      } catch (error) {
+        if (!(error instanceof PasswordBusy)) throw error;
+        return refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'}), true;
+      }
+      // Every other session ends, so a stolen cookie stops working; this one carries on.
+      reply(response, 200, {ok: true, ended: await people.setPassword(userId, fresh, session.digest)});
+    } else if (route === 'GET /v1/me/sessions') {
+      const items = (await sessions.list(userId)).map(({digest, ...rest}) => ({id: digest, current: digest === session.digest, ...rest}));
+      reply(response, 200, {items});
+    } else if (route === 'DELETE /v1/me/sessions') {
+      reply(response, 200, {ended: await sessions.endOthers(userId, session.digest)});
+    } else if (route === 'DELETE /v1/me/sessions/:id') {
+      const id = path.slice('/v1/me/sessions/'.length);
+      if (!await sessions.endOne(userId, id)) return refuse(404, 'Session not found', 'not_found'), true;
+      const ownEnd = id === session.digest;
+      if (ownEnd) onSignOut?.(request);
+      reply(response, 200, {ok: true}, 'application/json', ownEnd ? {'set-cookie': clearedSessionCookie()} : {});
+    } else if (route === 'POST /v1/me/identities/link') {
+      if (!oidc) return refuse(404, 'Provider sign-in is not set up', 'no_oidc'), true;
+      const started = oidc.startLink(userId);
+      reply(response, 200, {url: started.location}, 'application/json', {'set-cookie': started.cookie});
+    } else {
+      const result = await people.unlinkIdentity(userId, path.slice('/v1/me/identities/'.length));
+      if (result === 'missing') return refuse(404, 'Identity not found', 'not_found'), true;
+      if (result === 'last') return refuse(409, 'Add a password or another sign-in before removing this one', 'last_sign_in_method'), true;
+      reply(response, 200, {ok: true});
+    }
+    return true;
   }
 
   return {
@@ -251,6 +408,7 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
     /** Answers the account routes and returns true; returns false for any other request. */
     async route({request, response, url, parseBody, reply, problem}) {
       const path = url.pathname;
+      if (path.startsWith('/v1/me') && await api({request, response, url, parseBody, reply, problem})) return true;
       if (request.method === 'GET' && path === '/v1/auth/oidc/pending') {
         const secret = readCookie(request, pendingName);
         const waiting = secret ? await people.pending.peek(secret) : null;
@@ -293,30 +451,6 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       const password = typeof input.password === 'string' ? input.password : '';
       const tooLong = Buffer.byteLength(password) > 256;
 
-      /**
-       * Runs a password check under limit buckets: refuses while one is blocked, counts a failure in each when
-       * the check fails and clears only `pair` when it passes. Answers 'ok', 'wrong', 'busy' or {wait}.
-       */
-      async function guarded(buckets, pair, test) {
-        let seconds = 0;
-        for (const [key] of buckets) seconds = Math.max(seconds, await limits.check(key));
-        if (seconds) return {wait: seconds};
-        let good = false;
-        try {
-          good = await test();
-        } catch (error) {
-          if (error instanceof PasswordBusy) return 'busy';
-          throw error;
-        }
-        if (!good) {
-          let after = 0;
-          for (const [key, rule] of buckets) after = Math.max(after, await limits.fail(key, rule));
-          return after ? {wait: after} : 'wrong';
-        }
-        // A success clears only this pair, so it cannot be used to wipe the counts of other attempts.
-        await limits.clear(pair);
-        return 'ok';
-      }
       /** Sends the answer for anything but 'ok'; returns true when it did. */
       function answered(outcome) {
         if (outcome === 'ok') return false;

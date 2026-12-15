@@ -98,6 +98,13 @@ export function postgresSessions(store) {
         client.query('DELETE FROM envsync_sessions WHERE digest = $1', [tokenDigest(token)]));
     },
 
+    /** Ends one of a person's sessions by its digest. False when it is not theirs. */
+    async endOne(userId, digest) {
+      const {rowCount} = await store.within({'envsync.user': userId}, client => client.query(
+        'DELETE FROM envsync_sessions WHERE user_id = $1 AND digest = $2', [userId, String(digest)]));
+      return rowCount === 1;
+    },
+
     /** Ends every session of a person except the one named by `keep` (a digest), or all of them. */
     async endOthers(userId, keep = null) {
       const {rowCount} = await store.within({'envsync.user': userId}, client => client.query(

@@ -47,6 +47,15 @@ function fakePeople(hasher) {
       users.set(id, {id, email, name, hash});
       return {id, organizations};
     },
+    async account(id) { const user = users.get(id); return user && {id, email: user.email, name: user.name, hasPassword: Boolean(user.hash), identities: []}; },
+    async rename(id, name) { users.get(id).name = name; },
+    async passwordHash(id) { return users.get(id).hash ?? null; },
+    async setPassword(id, hash, keep) {
+      users.get(id).hash = hash;
+      let ended = 0;
+      for (const [token, session] of sessions) if (session.userId === id && token !== keep) { sessions.delete(token); ended++; }
+      return ended;
+    },
     async recover({code, hash}) {
       const key = 'recovery:' + String(code).toUpperCase().replace(/[\s-]/g, '');
       const found = codes.get(key);
@@ -61,6 +70,10 @@ function fakePeople(hasher) {
     sessions,
     async create(userId, details) { const token = 'token-' + ++counter + '-'.padEnd(30, 'x'); sessions.set(token, {userId, ...details}); return token; },
     async end(token) { sessions.delete(token); },
+    async find(token) { const found = sessions.get(token); return found ? {userId: found.userId, digest: token} : null; },
+    async list(userId) { return [...sessions].filter(([, item]) => item.userId === userId).map(([token]) => ({digest: token, label: '', address: null})); },
+    async endOthers(userId, keep) { let n = 0; for (const [token, item] of sessions) if (item.userId === userId && token !== keep) { sessions.delete(token); n++; } return n; },
+    async endOne(userId, digest) { return sessions.get(digest)?.userId === userId && sessions.delete(digest); },
   };
   return {people, sessions: store, async addUser(email, password) {
     const id = 'seed-' + ++counter;
@@ -337,6 +350,47 @@ test('accounts mode adds password and sign-up to the methods answer', async () =
   const app = await running({signup: 'open'});
   try {
     assert.deepEqual(await (await fetch(app.base + '/v1/auth/methods')).json(), {oidc: false, password: true, signup: 'open'});
+  } finally {
+    await app.close();
+  }
+});
+
+test('the account routes need a session cookie, check the origin on changes, and leave /v1/me/projects alone', async () => {
+  const app = await running();
+  try {
+    const id = await app.addUser('ann@example.test', strong);
+    assert.equal((await fetch(app.base + '/v1/me')).status, 401);
+    const token = await app.sessions.create(id, {});
+    const cookie = {cookie: '__Host-envsync=' + token};
+    const me = await (await fetch(app.base + '/v1/me', {headers: cookie})).json();
+    assert.deepEqual([me.email, me.hasPassword], ['ann@example.test', true]);
+    const patch = (headers, body = {name: 'Ann'}) => fetch(app.base + '/v1/me', {method: 'PATCH', headers: {'content-type': 'application/json', ...cookie, ...headers}, body: JSON.stringify(body)});
+    assert.equal((await patch({})).status, 403, 'no origin');
+    assert.equal((await patch({origin: 'https://elsewhere.example'})).status, 403);
+    assert.equal((await patch({origin, 'content-type': 'text/plain'})).status, 415);
+    assert.equal((await patch({origin})).status, 200);
+    assert.equal(app.people.users.get(id).name, 'Ann');
+    // Not an account route, so today's answer stands: signed-in-through-OIDC only.
+    assert.equal((await fetch(app.base + '/v1/me/projects', {headers: cookie})).status, 401);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a password change checks the current password and ends the other sessions only', async () => {
+  const app = await running();
+  try {
+    const id = await app.addUser('ann@example.test', strong);
+    const mine = await app.sessions.create(id, {});
+    const theirs = await app.sessions.create(id, {});
+    const send = body => fetch(app.base + '/v1/me/password', {method: 'PUT', headers: {origin, 'content-type': 'application/json', cookie: '__Host-envsync=' + mine}, body: JSON.stringify(body)});
+    assert.equal((await send({current: 'nope nope nope', password: 'a brand new passphrase'})).status, 403);
+    assert.equal((await send({current: strong, password: 'short'})).status, 400);
+    const done = await send({current: strong, password: 'a brand new passphrase'});
+    assert.deepEqual(await done.json(), {ok: true, ended: 1});
+    assert.equal(app.sessions.sessions.has(mine), true);
+    assert.equal(app.sessions.sessions.has(theirs), false);
+    assert.equal((await app.answer(await app.post('/auth/password', {email: 'ann@example.test', password: 'a brand new passphrase'}))).status, 200);
   } finally {
     await app.close();
   }

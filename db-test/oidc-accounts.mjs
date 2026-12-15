@@ -1,25 +1,13 @@
 import assert from 'node:assert/strict';
 import {after, before, beforeEach, test} from 'node:test';
-import {createAccounts, postgresPeople} from '../src/server/accounts.mjs';
-import {parseTrustedProxies} from '../src/server/client-address.mjs';
 import {migrate} from '../src/server/migrations.mjs';
-import {createOIDC} from '../src/server/oidc.mjs';
-import {createPasswordHasher} from '../src/server/passwords.mjs';
-import {application} from '../src/server/server.mjs';
 import {postgresSessions} from '../src/server/sessions.mjs';
 import {postgresStore, verifyRestrictedRole} from '../src/server/store.mjs';
+import {boot as bootServer, strong, stopAll} from './lib/accounts-server.mjs';
 import {freshDatabase} from './lib/database.mjs';
 
-const origin = 'https://envsync.example.test';
-const strong = 'correct horse battery';
-const config = {
-  origin, issuer: 'https://login.example.test', authorizationEndpoint: 'https://login.example.test/auth',
-  tokenEndpoint: 'https://login.example.test/token', jwksUri: 'https://login.example.test/jwks', clientId: 'envsync',
-  members: {'listed-subject': [{project: 'billing', role: 'viewer'}]},
-};
 let db;
 let store;
-const running = [];
 before(async () => {
   db = await freshDatabase({role: true});
   await migrate(db.admin, undefined, {runtimeRole: db.roleName, accounts: true});
@@ -33,56 +21,12 @@ beforeEach(async () => {
   await db.admin.query('DELETE FROM envsync_limits');
 });
 after(async () => {
-  for (const server of running) {
-    server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve));
-  }
+  await stopAll();
   await db.drop();
 });
 
-/** A server whose provider answers with whatever `app.claims` holds, so no network is involved. */
 /** @param {{signup?: 'invite' | 'open'}} [options] */
-async function boot({signup = 'open'} = {}) {
-  /** @type {any} */
-  const app = {claims: {}, nonce: ''};
-  let accounts;
-  const oidc = createOIDC(config, 'secret', new Map([['billing', {}]]),
-    async () => Response.json({id_token: 'fixture'}), /** @type {any} */ (async () => ({payload: {...app.claims, nonce: app.nonce}})),
-    {accounts: true, onSignIn: (claims, request, flow) => accounts.oidcSignIn(claims, request, flow)});
-  const trustedProxies = parseTrustedProxies('none');
-  accounts = createAccounts({
-    people: postgresPeople(store), sessions: postgresSessions(store), hasher: createPasswordHasher(), limits: store.limits,
-    origin, trustedProxies, signup, listed: subject => oidc.listed(subject),
-  });
-  const server = application({metricsToken: undefined, projects: new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]), store, oidc, accounts, limits: store.limits, trustedProxies});
-  running.push(server);
-  await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
-  app.base = 'http://127.0.0.1:' + /** @type {import('node:net').AddressInfo} */ (server.address()).port;
-  app.jar = new Map();
-  const remember = response => {
-    for (const line of response.headers.getSetCookie()) {
-      const [pair] = line.split(';');
-      const [name, ...value] = pair.split('=');
-      if (/Max-Age=0/i.test(line) || !value.join('=')) app.jar.delete(name);
-      else app.jar.set(name, value.join('='));
-    }
-    return response;
-  };
-  const cookies = () => [...app.jar].map(([name, value]) => name + '=' + value).join('; ');
-  app.get = async path => remember(await fetch(app.base + path, {redirect: 'manual', headers: {cookie: cookies()}}));
-  app.post = async (path, body, extra = {}) => remember(await fetch(app.base + path, {
-    method: 'POST', redirect: 'manual', headers: {origin, 'content-type': 'application/json', cookie: cookies(), ...extra}, body: JSON.stringify(body),
-  }));
-  /** A whole provider round trip with these claims; returns the callback response. */
-  app.signInWith = async claims => {
-    const start = await app.get('/auth/login');
-    const location = new URL(start.headers.get('location'));
-    app.nonce = location.searchParams.get('nonce');
-    app.claims = claims;
-    return app.get('/auth/callback?code=c&state=' + location.searchParams.get('state'));
-  };
-  return app;
-}
+const boot = options => bootServer(store, options);
 const count = async table => (await db.admin.query('SELECT count(*)::int AS n FROM ' + table)).rows[0].n;
 
 test('a new identity makes an account and a database session, and the same identity signs in again', async () => {
