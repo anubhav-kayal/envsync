@@ -57,3 +57,70 @@ test('isolation verification rejects table owner and role bypass', async () => {
     },
   });
 });
+
+function recordingPool({failOn} = {}) {
+  const calls = [];
+  const state = {released: undefined};
+  return {
+    calls, state,
+    async connect() {
+      return {
+        async query(sql, args) {
+          calls.push([sql.trim().split(/\s+/)[0], args]);
+          if (failOn && sql.includes(failOn)) throw new Error('work failed');
+          return {rows: []};
+        },
+        release(error) { state.released = error ?? false; },
+      };
+    },
+  };
+}
+
+test('within sets every setting transaction-locally, then runs the work and commits', async () => {
+  const pool = recordingPool();
+  const store = postgresStore(pool);
+  const result = await store.within({'envsync.organization': 'org-1', 'envsync.user': 'u-1'}, async client => {
+    await client.query('SELECT 1');
+    await client.query('SELECT 2');
+    return 'done';
+  });
+  assert.equal(result, 'done');
+  assert.deepEqual(pool.calls, [
+    ['BEGIN', undefined],
+    ['SELECT', ['envsync.organization', 'org-1']],
+    ['SELECT', ['envsync.user', 'u-1']],
+    ['SELECT', undefined],
+    ['SELECT', undefined],
+    ['COMMIT', undefined],
+  ]);
+  assert.equal(pool.state.released, false);
+});
+
+test('within rolls back when the work fails and rejects unsafe setting names before connecting', async () => {
+  const pool = recordingPool({failOn: 'EXPLODE'});
+  const store = postgresStore(pool);
+  await assert.rejects(store.within({'envsync.project': 'p'}, client => client.query('EXPLODE')), /work failed/);
+  assert.deepEqual(pool.calls.map(call => call[0]), ['BEGIN', 'SELECT', 'EXPLODE', 'ROLLBACK']);
+  assert.equal(pool.state.released, false);
+  const untouched = recordingPool();
+  await assert.rejects(postgresStore(untouched).within({'search_path': 'x'}, async () => {}), /Invalid database setting/);
+  await assert.rejects(postgresStore(untouched).within({'envsync.a; DROP': 'x'}, async () => {}), /Invalid database setting/);
+  assert.deepEqual(untouched.calls, []);
+});
+
+test('the isolation table list drives the policies and the verification query', async () => {
+  const {isolation, isolatedTables} = await import('../src/server/store.mjs');
+  for (const {table, policy} of isolatedTables) {
+    assert(isolation.includes('ALTER TABLE ' + table + ' ENABLE ROW LEVEL SECURITY;'));
+    assert(isolation.includes('CREATE POLICY ' + policy + ' ON ' + table));
+  }
+  assert.equal(isolation.match(/CREATE POLICY/g).length, isolatedTables.length);
+  let seen;
+  await verifyRestrictedRole({
+    async query(sql, args) {
+      if (sql.includes('current_user')) seen = args;
+      return {rows: [sql.includes('current_user') ? {role: 'runtime', isolated: true} : {bypass: false}]};
+    },
+  });
+  assert.deepEqual(seen, [isolatedTables.map(entry => entry.table), isolatedTables.length]);
+});

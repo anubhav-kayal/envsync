@@ -43,52 +43,39 @@ CREATE TABLE IF NOT EXISTS envsync_policies (
 );
 `;
 
-export const isolation = `
-ALTER TABLE envsync_scans ENABLE ROW LEVEL SECURITY;
-ALTER TABLE envsync_audit_events ENABLE ROW LEVEL SECURITY;
-ALTER TABLE envsync_deployments ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS envsync_deployments_project ON envsync_deployments;
-CREATE POLICY envsync_deployments_project ON envsync_deployments USING (
+// Every table scoped by envsync.project, with the migration that enabled its policy.
+// Add new project-scoped tables here so isolation checks cover them.
+export const isolatedTables = [
+  {table: 'envsync_scans', policy: 'envsync_scans_project', since: 1},
+  {table: 'envsync_audit_events', policy: 'envsync_audit_project', since: 1},
+  {table: 'envsync_deployments', policy: 'envsync_deployments_project', since: 1},
+  {table: 'envsync_inventory', policy: 'envsync_inventory_project', since: 1},
+  {table: 'envsync_policies', policy: 'envsync_policies_project', since: 1},
+];
+
+export function isolationSql(version) {
+  return isolatedTables.filter(entry => entry.since === version).map(({table, policy}) => `
+ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ${policy} ON ${table};
+CREATE POLICY ${policy} ON ${table} USING (
   project = current_setting('envsync.project', true)
 ) WITH CHECK (
   project = current_setting('envsync.project', true)
 );
-ALTER TABLE envsync_inventory ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS envsync_inventory_project ON envsync_inventory;
-CREATE POLICY envsync_inventory_project ON envsync_inventory USING (
-  project = current_setting('envsync.project', true)
-) WITH CHECK (
-  project = current_setting('envsync.project', true)
-);
-ALTER TABLE envsync_policies ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS envsync_policies_project ON envsync_policies;
-CREATE POLICY envsync_policies_project ON envsync_policies USING (
-  project = current_setting('envsync.project', true)
-) WITH CHECK (
-  project = current_setting('envsync.project', true)
-);
-DROP POLICY IF EXISTS envsync_scans_project ON envsync_scans;
-CREATE POLICY envsync_scans_project ON envsync_scans USING (
-  project = current_setting('envsync.project', true)
-) WITH CHECK (
-  project = current_setting('envsync.project', true)
-);
-DROP POLICY IF EXISTS envsync_audit_project ON envsync_audit_events;
-CREATE POLICY envsync_audit_project ON envsync_audit_events USING (
-  project = current_setting('envsync.project', true)
-) WITH CHECK (
-  project = current_setting('envsync.project', true)
-);
-`;
+`).join('');
+}
+
+export const isolation = isolationSql(1);
 
 export async function verifyRestrictedRole(pool) {
+  const names = isolatedTables.map(entry => entry.table);
   const result = await pool.query(`
     SELECT current_user AS role,
       bool_and(c.relrowsecurity AND NOT pg_has_role(c.relowner, 'USAGE')) AS isolated
     FROM pg_class c
-    WHERE c.oid IN ('envsync_scans'::regclass, 'envsync_audit_events'::regclass, 'envsync_policies'::regclass, 'envsync_inventory'::regclass, 'envsync_deployments'::regclass)
-    HAVING count(*) = 5
-  `);
+    WHERE c.oid = ANY ($1::text[]::regclass[])
+    HAVING count(*) = $2
+  `, [names, names.length]);
   const [{role, isolated} = {}] = result.rows;
   const {rows: [privileges]} = await pool.query(
     'SELECT rolsuper OR rolbypassrls AS bypass FROM pg_roles WHERE rolname = $1', [role],
@@ -97,13 +84,14 @@ export async function verifyRestrictedRole(pool) {
 }
 
 export function postgresStore(pool) {
-  async function scoped(project, statement, args) {
+  // One transaction on one connection: BEGIN, `setup`, `work`, COMMIT; ROLLBACK on any error.
+  async function transaction(setup, work) {
     const client = await pool.connect();
     let broken;
     try {
       await client.query('BEGIN');
-      await client.query("SELECT set_config('envsync.project', $1, true)", [project]);
-      const result = await client.query(statement, args);
+      await setup(client);
+      const result = await work(client);
       await client.query('COMMIT');
       return result;
     } catch (error) {
@@ -117,7 +105,28 @@ export function postgresStore(pool) {
       client.release(broken);
     }
   }
+  const scoped = (project, statement, args) => transaction(
+    client => client.query("SELECT set_config('envsync.project', $1, true)", [project]),
+    client => client.query(statement, args),
+  );
+  const settingName = /^envsync\.[a-z_]+$/;
+  /**
+   * For longer work than one statement: runs `work` in a transaction with each
+   * setting applied transaction-locally so row policies see it.
+   * @template T
+   * @param {Record<string, string>} settings
+   * @param {(client: import('pg').PoolClient) => Promise<T>} work
+   * @returns {Promise<T>}
+   */
+  async function within(settings, work) {
+    const entries = Object.entries(settings);
+    for (const [name] of entries) if (!settingName.test(name)) throw new Error('Invalid database setting.');
+    return transaction(async client => {
+      for (const [name, value] of entries) await client.query('SELECT set_config($1, $2, true)', [name, value]);
+    }, work);
+  }
   return {
+    within,
     async ready() {
       await pool.query('SELECT 1');
     },
