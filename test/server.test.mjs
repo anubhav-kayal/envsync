@@ -134,3 +134,23 @@ test('deployment events omit untrusted metadata and can be retrieved using reade
   assert.equal(result.status, 200);
   assert.deepEqual(result.body.items, [event]);
 });
+
+test('a malformed request target is a 400 and writes no error log', async () => {
+  const server = application({projects: new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]), store: {}});
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  try {
+    const status = await new Promise(resolve => {
+      const request = Object.assign(Readable.from([]), {method: 'GET', url: '//', headers: {}});
+      server.emit('request', request, {
+        writeHead(code) { this.status = code; },
+        end() { resolve(this.status); },
+      });
+    });
+    assert.equal(status, 400);
+    assert.deepEqual(logged, []);
+  } finally {
+    console.error = original;
+  }
+});

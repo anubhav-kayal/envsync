@@ -45,7 +45,13 @@ export function application({store, projects, oidc, metricsToken, assets = new M
   }]));
   return createServer({requestTimeout: 10000, headersTimeout: 5000}, async (request, response) => {
     try {
-      const url = new URL(request.url, 'http://localhost');
+      let url;
+      try {
+        url = new URL(request.url, 'http://localhost');
+      } catch {
+        // A malformed target is the client's mistake, not a server failure worth a log line.
+        return problem(response, 400, 'Invalid request target');
+      }
       if (metrics && url.pathname === '/metrics' && request.method === 'GET') {
         const match = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
         if (!match || !timingSafeEqual(digest(match[1]), metricsDigest)) {
