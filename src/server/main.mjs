@@ -44,7 +44,8 @@ async function start() {
   }
   const store = postgresStore(pool);
   const retention = setInterval(() => {
-    Promise.allSettled([...projects.keys()].map(project => store.prune(project)).concat(store.limits.prune())).then(results => {
+    // One job for every project in the database, not only those in the projects file.
+    Promise.allSettled([store.cleanup(), store.limits.prune()]).then(results => {
       if (results.some(result => result.status === 'rejected')) console.error('EnvSync retention job failed.');
     });
   }, 3600000);

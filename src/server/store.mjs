@@ -104,6 +104,26 @@ CREATE POLICY envsync_activity_expire ON envsync_activity FOR DELETE USING (
 );
 `;
 
+// Migration 4: the hourly cleanup. Reports are kept 30 days and inventories and deployments 90.
+// While the maintenance scope is set, rows past those cutoffs become readable and deletable in every
+// project, and nothing else does. The cutoffs are in the policies, so a server that asks to clean up
+// cannot remove anything newer. Each table's project policy is unchanged.
+export const expiry = {
+  envsync_scans: "interval '30 days'",
+  envsync_inventory: "interval '90 days'",
+  envsync_deployments: "interval '90 days'",
+};
+export const cleanupSchema = Object.entries(expiry).map(([table, age]) => `
+DROP POLICY IF EXISTS ${table}_expired_read ON ${table};
+DROP POLICY IF EXISTS ${table}_expired_delete ON ${table};
+CREATE POLICY ${table}_expired_read ON ${table} FOR SELECT USING (
+  ${maintenance} AND received_at < now() - ${age}
+);
+CREATE POLICY ${table}_expired_delete ON ${table} FOR DELETE USING (
+  ${maintenance} AND received_at < now() - ${age}
+);
+`).join('');
+
 // Tables that are not scoped by project, with the privileges the server needs on them.
 export const unscopedTables = [
   {table: 'envsync_limits', since: 2, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE']},
@@ -357,16 +377,19 @@ export function postgresStore(pool) {
         SELECT version, policy FROM changed`, [project, expectedVersion, policy, event]);
       return rows[0] ?? null;
     },
-    async prune(project) {
-      await scoped(project, `
-        DELETE FROM envsync_scans WHERE project = $1 AND received_at < now() - interval '30 days'
-      `, [project]);
-      await scoped(project, `
-        DELETE FROM envsync_inventory WHERE project = $1 AND received_at < now() - interval '90 days'
-      `, [project]);
-      await scoped(project, `
-        DELETE FROM envsync_deployments WHERE project = $1 AND received_at < now() - interval '90 days'
-      `, [project]);
+    /**
+     * Deletes expired reports, inventories, deployments and activity in every project, including
+     * projects created in the dashboard that no file lists. Each table runs in its own transaction,
+     * so a slow one cannot undo the others. Returns the number of rows removed per table.
+     */
+    async cleanup() {
+      const removed = {};
+      for (const table of [...Object.keys(expiry), 'envsync_activity']) {
+        const age = table === 'envsync_activity' ? `occurred_at < now() - ${retention}` : `received_at < now() - ${expiry[table]}`;
+        const result = await within({'envsync.maintenance': 'on'}, client => client.query(`DELETE FROM ${table} WHERE ${age}`));
+        removed[table] = result.rowCount;
+      }
+      return removed;
     },
   };
 }

@@ -29,7 +29,7 @@ test('startup names a missing grant', async () => {
 
 test('startup asks for schema usage, missing tables, and pending migrations', async () => {
   assert.match((await startupProblems(fakePool({absent: ['envsync_migrations']}))).join('\n'), /envsync_migrations does not exist\. Run "migrate".*ENVSYNC_RUNTIME_ROLE=envsync_runtime/);
-  assert.match((await startupProblems(fakePool({done: []}))).join('\n'), /migrations 1, 2, 3 have not been applied.*ENVSYNC_RUNTIME_ROLE=envsync_runtime/);
+  assert.match((await startupProblems(fakePool({done: []}))).join('\n'), /migrations 1, 2, 3, 4 have not been applied.*ENVSYNC_RUNTIME_ROLE=envsync_runtime/);
   assert.deepEqual(await startupProblems(fakePool()), []);
 });
 

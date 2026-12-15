@@ -126,3 +126,24 @@ test('the isolation table list drives the policies and the verification query', 
   });
   assert.deepEqual(seen, [isolatedTables.map(entry => entry.table), isolatedTables.length]);
 });
+
+test('cleanup runs one maintenance transaction per table, with no project filter', async () => {
+  const statements = [];
+  const store = postgresStore({
+    async connect() {
+      return {
+        async query(sql, args) {
+          statements.push([sql.trim().split(/\s+/).slice(0, 4).join(' '), args]);
+          return {rowCount: 3, rows: []};
+        },
+        release() {},
+      };
+    },
+  });
+  assert.deepEqual(await store.cleanup(), {envsync_scans: 3, envsync_inventory: 3, envsync_deployments: 3, envsync_activity: 3});
+  const scopes = statements.filter(([sql]) => sql.startsWith('SELECT set_config'));
+  assert.equal(scopes.length, 4);
+  for (const [sql, args] of scopes) assert.deepEqual(args, ['envsync.maintenance', 'on'], sql);
+  assert.deepEqual(statements.filter(([sql]) => sql.startsWith('DELETE')).map(([sql]) => sql.split(' ')[2]),
+    ['envsync_scans', 'envsync_inventory', 'envsync_deployments', 'envsync_activity']);
+});
