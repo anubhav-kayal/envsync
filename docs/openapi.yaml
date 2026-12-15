@@ -38,6 +38,8 @@ paths:
           description: Latest 50 scans, newest first
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     post:
       summary: Publish a scan using project writer credentials
       parameters:
@@ -55,6 +57,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '409':
           $ref: '#/components/responses/Conflict'
   /v1/projects/{project}/scans/{id}:
@@ -72,6 +76,8 @@ paths:
                 $ref: '#/components/schemas/Report'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/projects/{project}/scans/{id}/graph:
@@ -89,6 +95,8 @@ paths:
           description: Key, files, and targets
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/projects/{project}/inventory-snapshots:
@@ -101,6 +109,8 @@ paths:
           description: Latest 50 snapshots, newest first
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     post:
       summary: Publish a key inventory using project writer credentials
       parameters:
@@ -118,6 +128,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '409':
           $ref: '#/components/responses/Conflict'
   /v1/projects/{project}/inventory-snapshots/{id}:
@@ -135,6 +147,8 @@ paths:
                 $ref: '#/components/schemas/Inventory'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/projects/{project}/audit-events:
@@ -147,6 +161,8 @@ paths:
           description: Latest 50 publication events
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/policy:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -157,6 +173,8 @@ paths:
           $ref: '#/components/responses/Policy'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     patch:
       summary: Update policy using distinct project maintainer credentials
       parameters:
@@ -176,6 +194,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '412':
           description: Policy version changed
         '415':
@@ -216,6 +236,10 @@ components:
   responses:
     Unauthorized:
       description: Project authorization required
+    TooManyRequests:
+      description: Too many failed credentials from one presented credential or, behind declared proxies, one address. Valid credentials are never limited.
+      headers:
+        Retry-After: {description: Seconds to wait, schema: {type: integer}}
     Invalid:
       description: Invalid envelope or unsupported fields
     NotFound:

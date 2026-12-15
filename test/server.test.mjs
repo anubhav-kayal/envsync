@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import test from 'node:test';
+import {parseTrustedProxies} from '../src/server/client-address.mjs';
+import {memoryLimits} from '../src/server/limits.mjs';
 import {application} from '../src/server/server.mjs';
 
 test('scan ingestion enforces project role and stores only declared metadata', async () => {
@@ -153,4 +155,85 @@ test('a malformed request target is a 400 and writes no error log', async () => 
   } finally {
     console.error = original;
   }
+});
+
+function limited({trustedProxies, now} = {}) {
+  const reader = 'r'.repeat(32);
+  const writer = 'w'.repeat(32);
+  const projects = new Map([['billing', {reader, writer}], ['search', {reader: 'q'.repeat(32), writer: 'p'.repeat(32)}]]);
+  const limits = memoryLimits({now});
+  const server = application({
+    projects, limits, trustedProxies,
+    store: {async list() { return []; }},
+  });
+  const get = (token, {project = 'billing', peer = '203.0.113.9', forwarded} = {}) => new Promise(resolve => {
+    server.emit('request', {
+      method: 'GET', url: '/v1/projects/' + project + '/scans', socket: {remoteAddress: peer},
+      headers: {authorization: 'Bearer ' + token, ...(forwarded ? {'x-forwarded-for': forwarded} : {})},
+    }, {
+      writeHead(status, headers) { this.status = status; this.headers = headers; },
+      end() { resolve({status: this.status, retryAfter: this.headers['retry-after']}); },
+    });
+  });
+  return {get, reader, limits};
+}
+
+const guess = index => String(index).padStart(32, 'x');
+
+test('failed credentials are limited per project credential and answer 429 with Retry-After', async () => {
+  const {get, reader} = limited();
+  for (let index = 0; index < 19; index++) assert.equal((await get('x'.repeat(32))).status, 401);
+  const tipped = await get('x'.repeat(32));
+  assert.equal(tipped.status, 429);
+  assert.equal(tipped.retryAfter, '900');
+  assert.equal((await get('x'.repeat(32))).status, 429);
+  // Another guess, another project, and a valid token are unaffected.
+  assert.equal((await get('y'.repeat(32))).status, 401);
+  assert.equal((await get('x'.repeat(32), {project: 'search'})).status, 401);
+  assert.equal((await get(reader)).status, 200);
+});
+
+test('a valid token works while its shared address is over the limit', async () => {
+  const {get, reader} = limited({trustedProxies: parseTrustedProxies('10.0.0.0/8')});
+  // Behind the proxy, many different bad guesses from one caller fill the address bucket.
+  for (let index = 0; index < 59; index++) assert.equal((await get(guess(index), {peer: '10.0.0.5', forwarded: '198.51.100.7'})).status, 401);
+  assert.equal((await get(guess(100), {peer: '10.0.0.5', forwarded: '198.51.100.7'})).status, 429);
+  assert.equal((await get(guess(101), {peer: '10.0.0.5', forwarded: '198.51.100.7'})).status, 429);
+  assert.equal((await get(reader, {peer: '10.0.0.5', forwarded: '198.51.100.7'})).status, 200);
+  // Someone else behind the same proxy is a different address and is not blocked.
+  assert.equal((await get(guess(102), {peer: '10.0.0.5', forwarded: '198.51.100.8'})).status, 401);
+});
+
+test('a forged forwarded address does not escape or move the limit', async () => {
+  const {get} = limited({trustedProxies: parseTrustedProxies('10.0.0.0/8')});
+  // The proxy appends the real peer on the right; the client varies only the left entry.
+  for (let index = 0; index < 59; index++) {
+    assert.equal((await get(guess(index), {peer: '10.0.0.5', forwarded: '1.1.1.' + (index % 250) + ', 198.51.100.7'})).status, 401);
+  }
+  assert.equal((await get(guess(100), {peer: '10.0.0.5', forwarded: '9.9.9.9, 198.51.100.7'})).status, 429);
+  // A direct, untrusted peer cannot pick its address with the header.
+  const direct = limited({trustedProxies: parseTrustedProxies('10.0.0.0/8')});
+  for (let index = 0; index < 59; index++) assert.equal((await direct.get(guess(index), {forwarded: '8.8.8.' + (index % 250)})).status, 401);
+  assert.equal((await direct.get(guess(100), {forwarded: '7.7.7.7'})).status, 429);
+});
+
+test('without declared proxies there is no address limit, only the credential limit', async () => {
+  const {get} = limited();
+  for (let index = 0; index < 100; index++) assert.equal((await get(guess(index))).status, 401);
+});
+
+test('addresses are limited when proxies are declared as none', async () => {
+  const {get} = limited({trustedProxies: parseTrustedProxies('none')});
+  for (let index = 0; index < 60; index++) await get(guess(index));
+  assert.equal((await get(guess(500))).status, 429);
+  assert.equal((await get(guess(501), {peer: '203.0.113.10'})).status, 401);
+});
+
+test('blocks end on schedule, and unknown projects share one bucket', async () => {
+  let time = 0;
+  const {get} = limited({now: () => time});
+  for (let index = 0; index < 20; index++) await get('x'.repeat(32), {project: 'missing-' + index});
+  assert.equal((await get('x'.repeat(32), {project: 'missing-other'})).status, 429);
+  time = 901000;
+  assert.equal((await get('x'.repeat(32), {project: 'missing-other'})).status, 401);
 });

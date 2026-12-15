@@ -46,6 +46,12 @@ Provide an operator-owned JSON file via `ENVSYNC_OIDC_FILE` and supply the clien
 
 Members are mapped by issuer subject. Sessions last one hour, are revoked at sign-out, and clear on process restart. Configure HTTPS at the proxy so the browser can use secure cookies. OIDC sessions grant access according to explicit project memberships. A separate project writer identity is still required to publish.
 
+## Failed credentials and proxies
+
+Repeated failed project credentials are limited: after 20 failures with the same credential for a project within 15 minutes, further failures for it get `429` with a `Retry-After` header. A valid credential or session is checked first and is never blocked or slowed by these counters. Counters live in PostgreSQL, so a restart does not reset them. Run `migrate` after upgrading; it adds the `envsync_limits` table and grants the runtime role access to it.
+
+Limits by caller address need to know who the caller is. Set `ENVSYNC_TRUSTED_PROXIES` to a comma-separated list of the addresses or CIDR ranges of your reverse proxies (for example `10.0.0.0/8`), or to `none` when clients connect directly. With it set, 60 failures from one address in 15 minutes block that address's failed attempts. The address is the connection peer, unless the peer is a trusted proxy; then `X-Forwarded-For` is read from the right, skipping trusted hops, so a value a client forges is ignored. Without the setting there are no address limits, because everyone behind a proxy would otherwise share one address. The Compose file passes the variable through.
+
 ## Verify a deployment
 
 For a disposable project with a reader and writer configuration, run the live smoke test from a trusted machine.

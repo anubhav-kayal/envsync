@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
+import {parseTrustedProxies, ProxyConfigError} from './client-address.mjs';
 import {createOIDC} from './oidc.mjs';
 import {application} from './server.mjs';
 import {readProjects} from './report.mjs';
@@ -35,9 +36,15 @@ async function start() {
     process.exit(1);
   }
   if (ENVSYNC_REQUIRE_RLS === 'true') await verifyRestrictedRole(pool);
+  let trustedProxies;
+  try {
+    trustedProxies = parseTrustedProxies(process.env.ENVSYNC_TRUSTED_PROXIES);
+  } catch (error) {
+    throw error instanceof ProxyConfigError ? new ConfigError(error.message) : error;
+  }
   const store = postgresStore(pool);
   const retention = setInterval(() => {
-    Promise.allSettled([...projects.keys()].map(project => store.prune(project))).then(results => {
+    Promise.allSettled([...projects.keys()].map(project => store.prune(project)).concat(store.limits.prune())).then(results => {
       if (results.some(result => result.status === 'rejected')) console.error('EnvSync retention job failed.');
     });
   }, 3600000);
@@ -58,6 +65,7 @@ async function start() {
   );
   const server = application({
     store, projects, assets, oidc, metricsToken: process.env.ENVSYNC_METRICS_TOKEN || undefined,
+    limits: store.limits, trustedProxies,
   });
   server.on('error', () => {
     console.error('EnvSync could not start listening.');

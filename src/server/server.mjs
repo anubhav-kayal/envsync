@@ -1,5 +1,7 @@
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
+import {clientAddress} from './client-address.mjs';
+import {bucketKey, memoryLimits, rules} from './limits.mjs';
 import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
@@ -8,8 +10,8 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const limit = 1024 * 1024;
 const digest = input => createHash('sha256').update(input).digest();
 
-function problem(response, status, title) {
-  reply(response, status, {title, status}, 'application/problem+json');
+function problem(response, status, title, headers = {}) {
+  reply(response, status, {title, status}, 'application/problem+json', headers);
 }
 
 function reply(response, status, data, contentType = 'application/json', headers = {}) {
@@ -33,7 +35,12 @@ async function parseBody(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function application({store, projects, oidc, metricsToken, assets = new Map()}) {
+/**
+ * `limits` counts failed credentials (PostgreSQL in production, memory by default).
+ * `trustedProxies` is the parsed ENVSYNC_TRUSTED_PROXIES; address limits apply only when it is set,
+ * because behind a proxy that is not declared every caller would share one address.
+ */
+export function application({store, projects, oidc, metricsToken, assets = new Map(), limits = memoryLimits(), trustedProxies = undefined}) {
   if (metricsToken !== undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(metricsToken)) {
     throw new Error('Invalid metrics credential.');
   }
@@ -43,6 +50,18 @@ export function application({store, projects, oidc, metricsToken, assets = new M
     reader: digest(roles.reader), writer: digest(roles.writer),
     maintainer: roles.maintainer ? digest(roles.maintainer) : null,
   }]));
+  // Called only after a request failed to authenticate, so a valid credential is never slowed or blocked.
+  async function rejectCredential(request, response, project, bearer) {
+    const known = auth.has(project) ? project : '*';
+    const buckets = [];
+    if (bearer) buckets.push([bucketKey('credential', known, bearer), rules.credential]);
+    if (trustedProxies) buckets.push([bucketKey('address', clientAddress(request, trustedProxies)), rules.address]);
+    let wait = 0;
+    for (const [key] of buckets) wait = Math.max(wait, await limits.check(key));
+    if (!wait) for (const [key, rule] of buckets) wait = Math.max(wait, await limits.fail(key, rule));
+    if (wait) return problem(response, 429, 'Too many failed attempts', {'retry-after': String(wait)});
+    return problem(response, 401, 'Authorization required');
+  }
   return createServer({requestTimeout: 10000, headersTimeout: 5000}, async (request, response) => {
     try {
       let url;
@@ -117,7 +136,7 @@ export function application({store, projects, oidc, metricsToken, assets = new M
         && timingSafeEqual(tokenDigest, credentials.maintainer);
       const browserAccess = editPolicy ? oidc?.canEditPolicy(request, project)
         : !write && oidc?.canRead(request, project);
-      if (!bearer && !maintainerRead && !browserAccess) return problem(response, 401, 'Authorization required');
+      if (!bearer && !maintainerRead && !browserAccess) return await rejectCredential(request, response, project, token?.[1]);
       if (policy) return await servePolicy({request, response, project, store, reply, problem, parseBody});
       if (write) {
         const scanId = /** @type {string | undefined} */ (request.headers['idempotency-key']);
