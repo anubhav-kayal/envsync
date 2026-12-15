@@ -1,8 +1,7 @@
 import {explain} from './api.js';
 
 /**
- * A form that disables its button while it waits and shows what went wrong. A failure clears the typed
- * passwords unless `handle(error, form)` took it over (it returns true), for example to ask for a recent sign-in.
+ * A form that disables its button while it waits and shows what went wrong. Typed passwords are cleared after a success, and after a failure unless `handle(error, form)` took it over (it returns true), for example to ask for a recent sign-in.
  * @param {{h: Function, notice: Function}} ui
  */
 export function makeForm({h, notice}, {fields, secrets = [], label, busy, run, handle = undefined, className = 'stack'}) {
@@ -18,6 +17,8 @@ export function makeForm({h, notice}, {fields, secrets = [], label, busy, run, h
         status.replaceChildren();
         try {
           await run();
+          // Whatever was typed is not kept once it has been used.
+          for (const input of secrets) input.value = '';
         } catch (error) {
           if (!handle?.(error, node)) {
             status.replaceChildren(notice('error', explain(error)));

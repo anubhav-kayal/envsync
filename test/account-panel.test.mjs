@@ -256,6 +256,38 @@ test('signing out this device returns to the signed-out page', async () => {
   assert.equal(location.hash, '#/');
   assert.equal(get('account').hidden, true);
   assert.equal(get('sign-in').hidden, false);
+  const again = get('sign-in').find(node => node.tagName === 'form');
+  assert.ok(again, 'the sign-in form is shown again');
+  assert.equal(again.field('email').value, '');
+  assert.equal(again.field('password').value, '');
+});
+
+test('after signing in and out again, no typed secret is left and the sign-in form is back', async () => {
+  const state = {account: null};
+  const server = signedIn(state, {
+    'GET /v1/me': () => state.account ?? problem(401, 'Sign in to continue', 'signin'),
+    'POST /auth/password': () => { state.account = ann(); return {ok: true}; },
+    ['DELETE /v1/me/sessions/' + 'a'.repeat(64)]: () => { state.account = null; return {ok: true}; },
+  });
+  const {get, location} = await launch(server.request, {hash: '#/account'});
+  await flush();
+  const form = get('sign-in').find(node => node.tagName === 'form');
+  await submit(form, {email: 'ann@example.test', password: 'a long password here'});
+  assert.equal(location.hash, '#/account');
+  assert.equal(form.field('password').value, '', 'the password is cleared once it was used');
+  assert.equal(get('sign-in').all(node => node.name === 'password').length, 0, 'the panel is emptied once signed in');
+  get('account').action(/Sign out here/).trigger('click');
+  await flush();
+  const fresh = get('sign-in').find(node => node.tagName === 'form');
+  assert.equal(fresh.field('email').value, '');
+  assert.equal(fresh.field('password').value, '');
+});
+
+test('a failing server is not reported as being signed out', async () => {
+  const server = signedIn({}, {'GET /v1/me': problem(500, 'The server could not complete this request.')});
+  const {get} = await launch(server.request);
+  await flush();
+  assert.match(get('sign-in').text(), /could not check whether you are signed in/);
 });
 
 test('choosing a theme applies it and remembers it, and a saved one applies at start', async () => {

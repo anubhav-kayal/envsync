@@ -228,3 +228,31 @@ test('the sign-in link in the top bar puts the cursor in the email field', async
   location.hash = '#/sign-in';
   assert.equal(document.focused, get('sign-in').field('email'));
 });
+
+test('registering and linking clear the typed password, and a rebuilt form after sign-out holds none', async () => {
+  let signedIn = false;
+  const server = fakeServer({
+    'GET /v1/auth/methods': accounts({signup: 'open'}),
+    'GET /v1/me': () => signedIn ? {id: 'u1', name: 'Asha', email: 'asha@example.test'} : signedOut(),
+    'GET /v1/auth/oidc/pending': {email: 'asha@example.test', name: 'Asha', verified: true},
+    'POST /auth/register': () => { signedIn = true; return {ok: true}; },
+    'POST /auth/oidc/link': () => { signedIn = true; return {ok: true}; },
+    'GET /v1/me/projects': {items: []},
+  });
+  const registering = await launch(server.request);
+  await flush();
+  {
+    registering.get('sign-in').action(/Create an account/).trigger('click');
+    const form = registering.get('sign-in').find(node => node.tagName === 'form');
+    await submit(form, {name: 'Asha', email: 'asha@example.test', password: 'a long password here'});
+    assert.equal(form.field('password').value, '');
+    assert.equal(registering.get('sign-in').all(node => node.name === 'password').length, 0);
+  }
+  signedIn = false;
+  const linking = await launch(server.request, {search: '?sign-in=choose'});
+  await flush();
+  const [link] = linking.get('sign-in').all(node => node.tagName === 'form');
+  await submit(link, {password: 'the old password here'});
+  assert.equal(link.field('password').value, '');
+  assert.equal(linking.get('sign-in').all(node => node.name === 'password').length, 0);
+});

@@ -37,6 +37,7 @@ export async function start(context) {
     document, fetch, methods,
     async signedIn() {
       await refresh();
+      if (person) signIn.clear();
       const target = wanted && routePattern.test(wanted) ? wanted : '#/';
       wanted = null;
       if (location.hash === target) route();
@@ -55,9 +56,19 @@ export async function start(context) {
     go: url => location.assign(url),
   });
 
+  /** Whether the last check of the sign-in failed for a reason other than being signed out. */
+  let unreachable = false;
+
   async function refresh(repaint = true) {
-    person = await call('GET', '/v1/me').catch(() => null);
+    const was = person;
+    unreachable = false;
+    person = await call('GET', '/v1/me').catch(error => {
+      unreachable = error?.status !== 401;
+      return null;
+    });
     paint();
+    // A person who just became signed out needs a fresh sign-in panel: it was emptied when they signed in.
+    if (was && !person) signIn.show(unreachable ? 'unavailable' : null);
     if (repaint) route();
   }
 
@@ -104,7 +115,7 @@ export async function start(context) {
   await refresh(false);
   if (person && accountLink) location.hash = '#/account';
   if (!person) {
-    signIn.show(reason);
+    signIn.show(unreachable ? 'unavailable' : reason);
     remember();
   } else report.sessionProjects(methods, false).catch(() => {});
   route();

@@ -131,9 +131,17 @@ export function createSignIn({document, fetch, methods, signedIn}) {
 
   return {
     focus: () => entry?.focus(),
+    /** Empties the panel, so nothing typed into it outlives the sign-in. */
+    clear() {
+      entry = undefined;
+      panel.replaceChildren();
+    },
     /** Shows the panel. `reason` is what the provider redirect said, if anything. */
     show(reason, focus = false) {
       if (reason === 'choose') return choose();
+      if (reason === 'unavailable') {
+        return signIn([notice('error', 'EnvSync could not check whether you are signed in. Try again shortly.')], focus);
+      }
       if (reason === 'invite_only') {
         return signIn([notice('error', 'Your provider signed you in, but this server only accepts invited people. Ask your administrator for an invitation or a setup code.')], focus);
       }
