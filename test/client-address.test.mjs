@@ -52,3 +52,12 @@ test('proxy settings are parsed strictly', () => {
   assert.equal(parseTrustedProxies('10.0.0.1').trusts('10.0.0.2'), false);
   assert.equal(parseTrustedProxies('NONE').trusts('10.0.0.1'), false);
 });
+
+test('ports and hexadecimal mapped forms are removed from forwarded addresses', () => {
+  const proxies = parseTrustedProxies('10.0.0.0/8');
+  assert.equal(call('10.0.0.5', '198.51.100.7:51234', proxies), '198.51.100.7');
+  assert.equal(call('10.0.0.5', '[2001:db8::1]:443', proxies), '2001:db8::1');
+  assert.equal(call('10.0.0.5', '::ffff:c633:6407', proxies), '198.51.100.7');
+  assert.equal(normalizeAddress('[::ffff:198.51.100.7]:80'), '198.51.100.7');
+  assert.equal(normalizeAddress('1.2.3.4:99999x'), null);
+});

@@ -7,10 +7,19 @@ export class ProxyConfigError extends Error {}
 export function normalizeAddress(value) {
   if (typeof value !== 'string') return null;
   let text = value.trim();
-  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1);
+  // Some load balancers send address:port or [address]:port.
+  const bracketed = /^\[(.+)\](?::\d{1,5})?$/.exec(text);
+  const withPort = /^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/.exec(text);
+  if (bracketed) text = bracketed[1];
+  else if (withPort) text = withPort[1];
   text = text.replace(/%.*$/, '');
   const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(text);
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(text);
   if (mapped) text = mapped[1];
+  else if (hex) {
+    const [high, low] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
+    text = [high >> 8, high & 255, low >> 8, low & 255].join('.');
+  }
   return isIP(text) ? text.toLowerCase() : null;
 }
 
