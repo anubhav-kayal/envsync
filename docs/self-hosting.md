@@ -67,6 +67,18 @@ In accounts mode the projects file is optional. A missing or invalid setting sto
 
 Migration 6 creates the tables for people and sign-in sessions (`envsync_users`, `envsync_identities`, `envsync_credentials`, `envsync_sessions`, `envsync_challenges`), each with row policies keyed by what the request proves: the person, the sign-in address, the OIDC identity, or the digest of a cookie or one-time code. Cookies and codes are stored only as SHA-256 digests. Sessions end after 7 days whatever their activity, and the hourly cleanup removes expired sessions and codes. Only accounts mode needs these tables: with `ENVSYNC_ACCOUNTS` off, startup neither checks their grants nor waits for the migration. To run accounts mode under a restricted role, run `migrate` with `ENVSYNC_ACCOUNTS=true` and `ENVSYNC_RUNTIME_ROLE` as well; otherwise the role is not granted access to them and startup prints the missing grants. The Compose and Kubernetes migrate jobs carry the variable.
 
+### Compose with accounts mode
+
+`deploy/compose.accounts.yaml` is an overlay that turns accounts mode on and runs the server as a restricted database role:
+
+```sh
+POSTGRES_PASSWORD=... ENVSYNC_RUNTIME_PASSWORD=... DATABASE_URL=unused \
+ENVSYNC_ORIGIN=http://localhost:8080 ENVSYNC_TRUSTED_PROXIES=none \
+docker compose -f deploy/compose.yaml -f deploy/compose.accounts.yaml up --build
+```
+
+A one-shot `role` service creates (or resets the password of) the login role `envsync_runtime`, which is not a superuser, owns nothing and cannot bypass row policies. `migrate` runs as the database owner and grants that role exactly what the server uses, including the people and session tables. The server gets only the restricted role's address and starts with `ENVSYNC_REQUIRE_RLS=true`. The projects file is not mounted in this setup. Use letters and digits in the two passwords, because they are placed in connection addresses. The base file still insists on `DATABASE_URL`, so give it any value; the overlay replaces it. For anything beyond a local preview put an HTTPS proxy in front, set `ENVSYNC_ORIGIN` to its address and `ENVSYNC_TRUSTED_PROXIES` to its addresses.
+
 ## Verify a deployment
 
 For a disposable project with a reader and writer configuration, run the live smoke test from a trusted machine.
