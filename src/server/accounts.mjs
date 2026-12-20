@@ -422,8 +422,6 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       if (await people.passwordHash(userId)) return refuse(409, 'This account already has a password. Change it instead.', 'has_password'), true;
       try {
         checkPassword(next);
-      // Cheap refusals come first, so an account that has a password never pays for a hash.
-      if (await people.passwordHash(userId)) return refuse(409, 'This account already has a password. Change it instead.', 'has_password'), true;
       } catch (error) {
         if (!(error instanceof PasswordRejected)) throw error;
         return refuse(400, error.message, 'password'), true;
@@ -434,10 +432,6 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       if (held) return refuse(429, 'Too many attempts', 'limited', {'retry-after': String(held)}), true;
       let fresh;
       try {
-      // Each hash is counted, whether or not it succeeds, so a stolen session cannot make the server hash without end.
-      const tries = bucketKey('first-password-user', userId);
-      const held = await limits.check(tries) || await limits.fail(tries, rules.firstPassword);
-      if (held) return refuse(429, 'Too many attempts', 'limited', {'retry-after': String(held)}), true;
         fresh = await hasher.hash(next);
       } catch (error) {
         if (!(error instanceof PasswordBusy)) throw error;
