@@ -30,6 +30,9 @@ export const rules = {
   createProject: {max: 30, window: 3600, block: 900},
   createInvitation: {max: 30, window: 3600, block: 900},
   createKey: {max: 10, window: 3600, block: 1800},
+  // Setting up or renewing a second factor, and the first code that confirms an authenticator.
+  factorSetup: {max: 10, window: 3600, block: 1800},
+  factorCode: {max: 10, window: 900, block: 900},
   // A search reads many reports, so each is counted per person, a minute at a time.
   find: {max: 120, window: 60, block: 60},
 };

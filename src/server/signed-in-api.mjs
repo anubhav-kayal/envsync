@@ -1,5 +1,6 @@
 import {postgresKeys} from './access-keys.mjs';
 import {combineRoutes} from './api-routes.mjs';
+import {createFactorApi} from './factor-api.mjs';
 import {createFind, createFindApi, postgresVisibility} from './find.mjs';
 import {createInvitationApi} from './invitation-api.mjs';
 import {createJoinApi} from './invitation-join.mjs';
@@ -17,15 +18,17 @@ import {postgresWorkspaces} from './workspaces.mjs';
 /**
  * Every route for signed-in people that works on organizations: the organizations, their people, workspaces and projects.
  * Accounts mode only. `store` is the PostgreSQL store.
- * @param {{store: any, sessions: any, origin: string, trustedProxies?: any, limits?: any}} options
+ * `factors` and `people` serve the second-factor routes.
+ * @param {{store: any, sessions: any, origin: string, trustedProxies?: any, limits?: any, factors?: any, people?: any}} options
  */
-export function createSignedInApi({store, sessions, origin, trustedProxies}) {
+export function createSignedInApi({store, sessions, origin, trustedProxies, factors = undefined, people = undefined}) {
   const shared = {sessions, origin, trustedProxies, limits: store.limits};
   const invitations = postgresInvitations(store);
   return combineRoutes(
     createOrganizationApi({data: postgresOrganizations(store), members: postgresMembers(store), ...shared}),
     createInvitationApi({data: invitations, ...shared}),
     createJoinApi({data: invitations, limits: store.limits, ...shared}),
+    ...(factors && people ? [createFactorApi({factors, people, ...shared})] : []),
     createKeyApi({data: postgresKeys(store), ...shared}),
     createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),
     createProjectApi({data: postgresProjects(store), access: postgresProjectAccess(store), ...shared}),

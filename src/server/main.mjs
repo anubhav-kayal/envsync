@@ -84,6 +84,7 @@ async function start() {
   let accounts;
   const people = postgresPeople(store);
   const sessions = postgresSessions(store);
+  const factors = postgresFactors(store, keyring);
   if (process.env.ENVSYNC_OIDC_FILE) {
     const config = JSON.parse(await readFile(process.env.ENVSYNC_OIDC_FILE, 'utf8'));
     if (settings.accounts) checkOidcOrigin(config, /** @type {string} */ (settings.origin));
@@ -94,7 +95,7 @@ async function start() {
     });
   }
   accounts = settings.accounts ? createAccounts({
-    people, sessions, factors: postgresFactors(store, keyring), hasher: createPasswordHasher(), limits: store.limits,
+    people, sessions, factors, hasher: createPasswordHasher(), limits: store.limits,
     origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup,
     onSignOut: request => oidc?.endSession(request), listed: subject => oidc?.listed(subject) ?? false, oidc,
   }) : undefined;
@@ -103,7 +104,7 @@ async function start() {
     limits: store.limits, trustedProxies, accounts,
     directory: settings.accounts ? postgresDirectory(store) : undefined,
     keys: settings.accounts ? postgresKeys(store) : undefined,
-    organizations: settings.accounts ? createSignedInApi({store, sessions, origin: /** @type {string} */ (settings.origin), trustedProxies}) : undefined,
+    organizations: settings.accounts ? createSignedInApi({store, sessions, origin: /** @type {string} */ (settings.origin), trustedProxies, factors, people}) : undefined,
   });
   server.on('error', () => {
     console.error('EnvSync could not start listening.');
