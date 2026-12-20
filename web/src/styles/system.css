@@ -1,0 +1,70 @@
+/* ---------- system sheet: shared patterns every screen is built from ---------- */
+.sys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.card > h3 { margin: 0; padding: 14px 18px; border-bottom: 1px solid var(--line); font: 600 11.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.card > .body { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.rowx { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.btn.danger { color: var(--miss-ink); }
+.btn.danger.solid { background: var(--miss); color: #fff; border-color: var(--miss); }
+.btn.ghost { border-color: transparent; background: none; box-shadow: none; color: var(--ink-2); }
+.btn.ghost:hover { background: var(--sunken); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.input.err { border-color: var(--miss); }
+.hint { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.hint.err { color: var(--miss-ink); display: flex; gap: 6px; align-items: center; }
+select.input { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 15px) 17px, calc(100% - 10px) 17px; background-size: 5px 5px; background-repeat: no-repeat; }
+
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px -12px rgba(14, 19, 28, .25), 0 0 0 1px rgba(14, 19, 28, .02); overflow: hidden; }
+.sheet-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 14px; }
+.sheet-head h4 { margin: 0; font-size: 17px; font-weight: 620; font-stretch: 88%; letter-spacing: -.01em; }
+.sheet-head p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+.sheet-head .iconbtn { margin-left: auto; }
+.sheet-body { padding: 4px 20px 18px; }
+.sheet-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--sunken); }
+
+.toast { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--ink); color: var(--canvas); font-size: 13.5px; box-shadow: 0 12px 30px -8px rgba(14, 19, 28, .35); max-width: 420px; }
+.toast .g { flex: none; }
+.toast a { margin-left: auto; font-weight: 600; color: color-mix(in srgb, var(--canvas) 70%, var(--accent)); }
+
+.empty { text-align: center; padding: 34px 24px; border: 1px dashed var(--line-strong); border-radius: var(--r); }
+.empty .art { margin: 0 auto 14px; width: 120px; }
+.empty .art .fp { height: 28px; }
+.empty h5 { margin: 0 0 6px; font-size: 15px; font-weight: 620; }
+.empty p { margin: 0 auto 14px; max-width: 360px; color: var(--muted); font-size: 13px; }
+.cmd { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--ink); color: #dfe5ee; font: 12.5px var(--mono); text-align: left; }
+.cmd .p { color: #6b7588; }
+.cmd button { margin-left: auto; background: none; border: 1px solid #2b3340; color: #b7bfcc; border-radius: 6px; height: 24px; padding: 0 8px; font: 500 11.5px var(--sans); cursor: pointer; }
+
+.otp { display: flex; gap: 8px; }
+.otp span { width: 44px; height: 52px; border: 1px solid var(--line-strong); border-radius: 10px; display: grid; place-items: center; font: 600 22px var(--mono); }
+.otp span.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.lockline { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 8px; background: var(--stored-bg); color: var(--stored-ink); font-size: 13px; font-weight: 550; }
+
+.vrow { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.vrow:first-child { border-top: 0; }
+.secret { font: 13px var(--mono); padding: 7px 10px; border-radius: 7px; background: var(--sunken); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.secret.masked { letter-spacing: .18em; color: var(--muted); }
+.secret.edited { background: var(--diff-bg); color: var(--diff-ink); box-shadow: inset 2px 0 0 var(--diff); }
+.pending { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 10px; background: var(--ink); color: var(--canvas); }
+.pending b { font-weight: 600; }
+
+.keybox { padding: 14px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line)); background: var(--ok-bg); }
+.keybox .secret { background: var(--surface); color: var(--ink); letter-spacing: 0; margin: 8px 0; }
+.keybox p { margin: 0; font-size: 12.5px; color: var(--ok-ink); font-weight: 550; }
+
+.person { display: grid; grid-template-columns: auto minmax(0, 1fr) 150px auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.person:first-child { border-top: 0; }
+.person .who2 b { display: block; font-weight: 600; font-size: 13.5px; }
+.person .who2 small { color: var(--muted); font-size: 12.5px; }
+.person .input { height: 32px; font-size: 13px; }
+.role-owner { color: var(--stored-ink); }
+
+.feed { margin: 0; padding: 0; list-style: none; }
+.feed li { display: grid; grid-template-columns: 74px auto minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.feed li:first-child { border-top: 0; }
+.feed time { color: var(--muted); font: 12px var(--mono); padding-top: 3px; }
+.feed .what b { font-weight: 600; }
+.feed .what code { font: 12px var(--mono); padding: 1px 5px; border-radius: 4px; background: var(--sunken); }
+.feed .what small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+@media (max-width: 900px) { .sys { grid-template-columns: 1fr; } .person { grid-template-columns: auto minmax(0, 1fr); } .person .input, .person .btn { grid-column: 2; } }
