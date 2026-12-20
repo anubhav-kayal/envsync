@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
-import {postgresKeys} from '../src/server/access-keys.mjs';
+import {postgresKeys, revokeKeysMadeBy} from '../src/server/access-keys.mjs';
 import {migrate} from '../src/server/migrations.mjs';
 import {postgresStore, verifyRestrictedRole} from '../src/server/store.mjs';
-import {keyDigest} from '../src/server/tokens.mjs';
+import {keyDigest, keyLimit} from '../src/server/tokens.mjs';
 import {startupProblems} from '../src/server/startup.mjs';
 import {freshDatabase} from './lib/database.mjs';
 
@@ -75,6 +75,19 @@ test('use is noted, but at most once a minute', async () => {
   assert.deepEqual((await sql('SELECT last_used_at FROM envsync_tokens WHERE id = $1', [made.item.id]))[0].last_used_at, first);
 });
 
+test('parallel creation cannot pass the limit of 25, for a person or for a project', async () => {
+  assert.equal(keyLimit, 25);
+  const person = await Promise.all(Array.from({length: 40}, () => keys.createPersonal('maker', input)));
+  assert.equal(person.filter(result => result.item).length, 25);
+  assert.equal(person.filter(result => result.problem === 'limit').length, 15);
+  const service = await Promise.all(Array.from({length: 40}, () => keys.createService('maker', 'billing', input)));
+  assert.equal(service.filter(result => result.item).length, 25);
+  assert.equal((await sql("SELECT count(*)::int AS n FROM envsync_tokens WHERE project_id = 'billing'"))[0].n, 25);
+  // A revoked key frees its place.
+  await keys.revokePersonal('maker', person.find(result => result.item).item.id);
+  assert.ok((await keys.createPersonal('maker', input)).item);
+});
+
 test('a personal key is listed and revoked by its owner only', async () => {
   const made = await keys.createPersonal('ann', input);
   assert.ok(!(await keys.listPersonal('stranger')).some(item => item.id === made.item.id));
@@ -83,4 +96,53 @@ test('a personal key is listed and revoked by its owner only', async () => {
   assert.deepEqual(await keys.revokePersonal('ann', made.item.id), {decision: 'allow'});
   assert.deepEqual(await keys.revokePersonal('ann', made.item.id), {decision: 'allow'}, 'again is not an error');
   assert.deepEqual(await keys.revokePersonal('ann', 'missing'), {decision: 'hide'});
+});
+
+test('service keys belong to a project; maintainers and above manage them, others see nothing or are refused', async () => {
+  const made = await keys.createService('owner', 'other', {...input, name: 'Deploy'});
+  assert.equal(made.item.project, 'other');
+  assert.equal((await keys.find(made.key)).project, 'other');
+  assert.equal((await keys.find(made.key)).userId, null);
+  assert.deepEqual((await keys.listService('owner', 'other')).items.map(item => item.name), ['Deploy']);
+  assert.deepEqual(await keys.listService('ann', 'other'), {decision: 'forbid'});
+  assert.deepEqual(await keys.createService('ann', 'other', input), {decision: 'forbid'});
+  assert.deepEqual(await keys.listService('stranger', 'other'), {decision: 'hide'});
+  assert.deepEqual(await keys.revokeService('maker', 'billing', made.item.id), {decision: 'hide'}, 'a key of another project');
+  assert.ok(await keys.find(made.key));
+  assert.deepEqual(await keys.revokeService('maker', 'other', made.item.id), {decision: 'allow'});
+  assert.equal(await keys.find(made.key), null);
+  const actions = await sql("SELECT action, actor_kind, detail FROM envsync_activity WHERE project = 'other' AND action LIKE 'key.%' ORDER BY id");
+  assert.deepEqual(actions.map(row => row.action), ['key.created', 'key.revoked']);
+  assert.ok(!JSON.stringify(actions).includes(made.key.slice(5)), 'activity never holds a key');
+});
+
+test('removing a person lists their service keys, and can revoke them with the removal', async () => {
+  const mine = await keys.createService('maker', 'other', {...input, name: 'Mine'});
+  const listed = await keys.madeBy('owner', 'org', 'maker');
+  assert.ok(listed.items.some(item => item.id === mine.item.id));
+  assert.ok(listed.items.every(item => item.kind === 'service' && item.state === 'active'));
+  assert.deepEqual(await keys.madeBy('ann', 'org', 'maker'), {decision: 'forbid'});
+  assert.deepEqual(await keys.madeBy('stranger', 'org', 'maker'), {decision: 'hide'});
+  assert.deepEqual((await keys.madeBy('owner', 'org', 'ann')).items, []);
+  const count = await store.within({'envsync.user': 'owner', 'envsync.organization': 'org'}, client => revokeKeysMadeBy(client, 'org', 'maker', {kind: 'person', id: 'owner', label: 'Owner'}));
+  assert.ok(count >= 1);
+  assert.equal(await keys.find(mine.key), null);
+  assert.deepEqual((await keys.madeBy('owner', 'org', 'maker')).items, []);
+});
+
+test('a key row is opened only by its digest, its owner or its organization, and deleting a project or person removes keys', async () => {
+  const made = await keys.createPersonal('ann', input);
+  const seen = scope => store.within(scope, client => client.query('SELECT id FROM envsync_tokens WHERE id = $1', [made.item.id])).then(result => result.rowCount);
+  assert.equal(await seen({'envsync.user': 'stranger'}), 0);
+  assert.equal(await seen({'envsync.organization': 'org'}), 0, 'personal keys belong to no organization');
+  assert.equal(await seen({'envsync.credential': 'wrong'}), 0);
+  assert.equal(await seen({'envsync.user': 'ann'}), 1);
+  assert.equal(await seen({'envsync.credential': keyDigest(made.key)}), 1);
+  await assert.rejects(store.within({'envsync.user': 'stranger'}, client => client.query(
+    "INSERT INTO envsync_tokens(id, digest, hint, name, kind, user_id, created_by, permissions) VALUES ('x', 'x', 'x', 'x', 'personal', 'ann', 'ann', '{reports:read}')")), {code: '42501'});
+  const service = await keys.createService('owner', 'billing', input);
+  await sql("DELETE FROM envsync_projects WHERE id = 'billing'");
+  assert.equal(await keys.find(service.key), null, 'a deleted project takes its keys');
+  await sql("DELETE FROM envsync_users WHERE id = 'ann'");
+  assert.equal(await keys.find(made.key), null, 'a deleted person takes their keys');
 });
