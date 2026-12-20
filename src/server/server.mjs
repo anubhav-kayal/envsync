@@ -10,6 +10,7 @@ import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
 import {keyDigest, permittedActions} from './tokens.mjs';
+import {parseVariableQuery, projectVariables} from './variables.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const limit = 1024 * 1024;
@@ -151,8 +152,9 @@ export function application({
       const activity = /^\/v1\/projects\/([\w.-]+)\/activity$/.exec(url.pathname);
       const inventory = /^\/v1\/projects\/([\w.-]+)\/inventory-snapshots(?:\/([a-f0-9-]+))?$/.exec(url.pathname);
       const deployment = /^\/v1\/projects\/([\w.-]+)\/deployments$/.exec(url.pathname);
-      if (!match && !audit && !policy && !activity && !inventory && !deployment) return problem(response, 404, 'Resource not found');
-      const [, project, id, graphPath] = match ?? audit ?? policy ?? activity ?? inventory ?? deployment;
+      const variables = /^\/v1\/projects\/([\w.-]+)\/variables$/.exec(url.pathname);
+      if (!match && !audit && !policy && !activity && !inventory && !deployment && !variables) return problem(response, 404, 'Resource not found');
+      const [, project, id, graphPath] = match ?? audit ?? policy ?? activity ?? inventory ?? deployment ?? variables;
       const write = request.method === 'POST' && Boolean(match || inventory || deployment) && !id;
       const editPolicy = request.method === 'PATCH' && Boolean(policy);
       if (!write && !editPolicy && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
@@ -251,6 +253,12 @@ export function application({
         if (!filter) return problem(response, 400, 'Invalid activity filter');
         const {items, next} = await store.activity(project, filter);
         return reply(response, 200, {items: items.map(activityItem), next});
+      }
+      if (variables) {
+        const filter = parseVariableQuery(url.searchParams);
+        if (!filter) return problem(response, 400, 'Invalid variables filter');
+        const [scan, inventories] = await Promise.all([store.latestScan(project), store.latestInventories(project)]);
+        return reply(response, 200, projectVariables({scan, inventories, filter}));
       }
       if (audit) return reply(response, 200, {items: await store.audit(project)});
       if (!id) return reply(response, 200, {items: await store.list(project)});

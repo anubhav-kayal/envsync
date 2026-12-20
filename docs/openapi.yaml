@@ -1222,6 +1222,55 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/projects/{project}/variables:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: The project's variable names against its environments, from its newest report and inventories
+      description: Works with a file credential, an access key or a signed-in person, in every mode. Names only; no value is ever returned. A column is an environment, the half of a target after the slash.
+      parameters:
+        - {in: query, name: state, schema: {type: string, enum: [present, missing, unknown, untracked]}, description: Names in this state}
+        - {in: query, name: differs, schema: {type: string, enum: ['true']}, description: Names whose environments are not all alike}
+        - {in: query, name: attention, schema: {type: string, enum: ['true']}, description: Names that are missing, unknown, untracked, in a finding, or where the scan and an inventory disagree}
+        - {in: query, name: name, schema: {type: string, maxLength: 100}, description: Part of a name, any case}
+      responses:
+        '200':
+          description: The matching names
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scan:
+                    type: [object, 'null']
+                    properties: {id: {type: string}, receivedAt: {type: string, format: date-time}, revision: {type: string}}
+                  environments: {type: array, items: {type: string}}
+                  olderCli: {type: boolean, description: Some checks came from an older CLI and are shown as unknown}
+                  total: {type: integer, description: Names before the filters}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: {type: string}
+                        declared: {type: boolean}
+                        state: {type: string, enum: [present, missing, unknown, untracked]}
+                        differs: {type: boolean}
+                        attention: {type: boolean}
+                        cells: {type: object, description: 'By environment: null where nothing tracks the name, else status, summary such as "Missing in 1 of 2", and each target with its sources'}
+                        findings: {type: array, items: {type: object}}
+                        referenceCount: {type: integer}
+                        references: {type: array, items: {type: object}}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/policy:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -1688,7 +1737,28 @@ components:
         version: {const: 1}
         revision: {type: string, pattern: '^[a-f0-9]{40}([a-f0-9]{24})?$'}
         findings: {type: array, maxItems: 5000, items: {type: object}}
-        checks: {type: array, maxItems: 5000, items: {type: object}}
+        checks:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            description: One required name checked in one target. The fields after evidence come from newer CLIs; a report without them is shown as unknown, published by an older EnvSync CLI.
+            required: [target, key, status]
+            properties:
+              target: {type: string, example: web/production}
+              key: {type: string}
+              status: {type: string, enum: [present, absent, unknown]}
+              evidence: {type: array, items: {type: object}}
+              scope: {type: string, description: The inventory scope of the target}
+              reason: {type: string, description: Why the status is unknown, such as stale-inventory}
+              observedAt: {type: string, format: date-time, description: When the inventory behind the status was observed}
+              binding:
+                type: object
+                description: How the target reads the name. For a mapped Compose name, key is the name that was checked.
+                required: [kind]
+                properties:
+                  kind: {type: string, enum: [inventory, literal, unknown]}
+                  key: {type: string}
     Inventory:
       type: object
       required: [scope, observedAt, complete, keys]

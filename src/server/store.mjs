@@ -383,6 +383,24 @@ export function postgresStore(pool) {
         'SELECT payload FROM envsync_inventory WHERE project = $1 AND id = $2', [project, id]);
       return rows[0]?.payload ?? null;
     },
+    /** The newest report of the project, or null. */
+    async latestScan(project) {
+      const {rows} = await scoped(project, `
+        SELECT id, received_at AS "receivedAt", payload FROM envsync_scans WHERE project = $1
+        ORDER BY received_at DESC, id DESC LIMIT 1
+      `, [project]);
+      return rows[0] ?? null;
+    },
+    /** The newest snapshot of each scope (by the time it was observed), at most 100 scopes. */
+    async latestInventories(project) {
+      const {rows} = await scoped(project, `
+        SELECT payload FROM (
+          SELECT DISTINCT ON (payload->>'scope') payload FROM envsync_inventory WHERE project = $1
+          ORDER BY payload->>'scope', payload->>'observedAt' DESC, received_at DESC, id DESC
+        ) newest LIMIT 100
+      `, [project]);
+      return rows.map(row => row.payload);
+    },
     async getPolicy(project) {
       const {rows} = await scoped(project, 'SELECT version, policy FROM envsync_policies WHERE project = $1', [project]);
       return rows[0] ?? null;
