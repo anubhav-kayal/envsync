@@ -21,6 +21,7 @@
     "demo:cli": "node scripts/demo-cli.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/server": "14.2.1",
     "jose": "6.3.0",
     "pg": "8.23.1",
     "typescript": "5.9.3",
