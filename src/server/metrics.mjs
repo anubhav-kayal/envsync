@@ -6,7 +6,7 @@ export function metricRoute(pathname) {
   if (pathname === '/v1/me/sessions' || pathname.startsWith('/v1/me/sessions/')) return 'sessions';
   if (['/v1/me', '/v1/me/password', '/v1/me/reauth', '/v1/me/identities/link'].includes(pathname) || pathname.startsWith('/v1/me/identities/')) return 'account';
   if (pathname.startsWith('/auth/') || pathname === '/v1/me/projects' || pathname === '/v1/auth/methods') return 'auth';
-  if (pathname === '/v1/organizations' || /^\/v1\/organizations\/[^/]+(?:\/(?:transfer|leave))?$/.test(pathname)) return 'organizations';
+  if (pathname === '/v1/organizations' || /^\/v1\/organizations\/[^/]+(?:\/(?:transfer|leave|activity))?$/.test(pathname)) return 'organizations';
   if (/^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+)?$/.test(pathname)) return 'members';
   if (/^\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+)?$/.test(pathname)) return 'invitations';
   if (pathname === '/v1/invitations/preview' || pathname === '/v1/invitations/accept') return 'join';

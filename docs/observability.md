@@ -23,6 +23,8 @@ receivers:
 
 The service exports response counts and latency histograms. Labels are limited to fixed route categories, known methods, and status classes. No project IDs, key names, URLs, credentials, or input fingerprints are emitted. Metrics are in memory and reset when the service restarts.
 
+The route categories are `health`, `dashboard`, `scans`, `inventory-snapshots`, `audit-events`, `activity`, `policy`, `deployments` and `other`. Accounts mode (`ENVSYNC_ACCOUNTS=true`) adds `auth`, `account`, `sessions`, `organizations` (including an organization's activity record), `members`, `invitations`, `join`, `workspaces` and `directory_projects`.
+
 Use your existing collector or monitoring stack to alert on sustained server errors and readiness failures. Scan-level quality and deployment readiness are available in the report data, where project access is enforced.
 
 ## Verify the scrape

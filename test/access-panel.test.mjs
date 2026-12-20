@@ -51,6 +51,13 @@ test('the access page says who reaches the project, why, and what they can read,
   assert.match(text, /Di Sample[\s\S]*Viewer in the workspace[\s\S]*✓\s*Yes[\s\S]*○\s*No/);
 });
 
+test('the table of a restricted project sits in a scrolling wrapper, so a phone screen never scrolls sideways', async () => {
+  const {get} = await open(page({}, {...project, restricted: true}, [{userId: 'u5'}]));
+  const wrap = get('desk').find(node => node.className === 'table-wrap');
+  assert.ok(wrap?.find(node => node.tagName === 'table'));
+  assert.ok(wrap.action(/Take off/));
+});
+
 test('restricting a project, and listing or unlisting people, send the right requests and reload', async () => {
   const server = page({
     'PUT /v1/projects/billing/restriction': {id: 'billing', restricted: true},

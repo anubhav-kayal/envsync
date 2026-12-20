@@ -107,7 +107,7 @@ export function createAccess({document, fetch, go}) {
         });
         const person = item => item.name || item.email || 'Unnamed person';
         table = [
-          h('table', {}, h('caption', {className: 'sr'}, 'Who can reach ' + project.name),
+          h('div', {className: 'table-wrap'}, h('table', {}, h('caption', {className: 'sr'}, 'Who can reach ' + project.name),
             h('thead', {}, h('tr', {}, ...['Person', 'Why they reach it', 'Names and readiness', 'Stored values'].map(text => h('th', {scope: 'col'}, text)),
               project.restricted && h('th', {scope: 'col'}, h('span', {className: 'sr'}, 'Action')))),
             h('tbody', {}, ...reaching.map(item => h('tr', {},
@@ -115,7 +115,7 @@ export function createAccess({document, fetch, go}) {
               h('td', {}, item.why), h('td', {}, mark(true, 'Yes', '')), h('td', {}, mark(item.values, 'Yes', 'No')),
               project.restricted && h('td', {}, listed.items.some(entry => entry.userId === item.userId) && h('button', {
                 type: 'button', className: 'secondary', 'aria-label': 'Take ' + person(item) + ' off this project',
-                on: {click: act(base + '/people/' + encodeURIComponent(item.userId), 'DELETE')}}, 'Take off')))))),
+                on: {click: act(base + '/people/' + encodeURIComponent(item.userId), 'DELETE')}}, 'Take off'))))))),
           waiting.length > 0 && h('div', {}, h('h4', {}, 'In the workspace, not listed'), h('ul', {className: 'rows'}, ...waiting.map(item => h('li', {},
             h('span', {className: 'device'}, h('strong', {}, person(item)), h('span', {className: 'hint'}, item.why)),
             h('button', {type: 'button', className: 'secondary', 'aria-label': 'List ' + person(item) + ' for this project',
