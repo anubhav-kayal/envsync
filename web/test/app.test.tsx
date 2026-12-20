@@ -36,6 +36,9 @@ test('without accounts the page is the sample report alone, asks only which meth
   assert.equal(screen.queryByRole('heading', {name: 'Sign in'}), null);
   assert.ok(screen.getByRole('button', {name: /^Theme:/}));
   assert.equal(screen.queryByRole('button', {name: 'Sign out'}), null);
+  // Today's mode has no find across projects, so the top bar does not offer one.
+  assert.equal(screen.queryByRole('searchbox'), null);
+  assert.equal(screen.queryByRole('link', {name: 'Find a variable in any project'}), null);
 });
 
 test('a provider without accounts does not ask who is signed in', async () => {

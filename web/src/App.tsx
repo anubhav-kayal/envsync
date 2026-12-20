@@ -128,7 +128,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
 /** Today's mode: the sample report and the connect form, as before, restyled. */
 function Today() {
   return (
-    <Shell crumbs={[{label: 'Sample report'}]} onFind={() => {}} findHref="#/report">
+    <Shell crumbs={[{label: 'Sample report'}]}>
       <Report />
     </Shell>
   );
