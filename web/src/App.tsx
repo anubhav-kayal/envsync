@@ -111,7 +111,10 @@ function Today() {
  * with accounts a signed-out visitor sees the sign-in, an invitation page or the sample, and a signed-in person
  * the directory, the account and project reports. Pages not rebuilt yet point to the current dashboard.
  */
-export function App({fetch = (input, init) => window.fetch(input, init)}: {fetch?: Fetch}) {
+/** One function for the page's life: a new one on every render would restart the sign-in check each time. */
+const browserFetch: Fetch = (input, init) => window.fetch(input, init);
+
+export function App({fetch = browserFetch}: {fetch?: Fetch}) {
   const [boot, setBoot] = useState<Boot | null>(null);
   const arrived = useMemo(() => arrival(window.location.search), []);
   const call = useMemo(() => createCall(fetch), [fetch]);

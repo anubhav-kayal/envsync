@@ -28,6 +28,22 @@
   color-scheme: dark;
 }
 
+/* With no choice made the device decides. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  --canvas: #0a0d12; --surface: #10141b; --sunken: #0d1117; --line: #1e242e; --line-strong: #2b3340;
+  --ink: #eceff4; --ink-2: #b7bfcc; --muted: #828b9a; --accent: #8593ff; --accent-soft: #1c2147;
+  --ok: #2ccb8c; --ok-ink: #4ade9e; --ok-bg: #0f2a20;
+  --miss: #ff6369; --miss-ink: #ff8a8f; --miss-bg: #2e1418;
+  --diff: #ffb224; --diff-ink: #ffc45c; --diff-bg: #2e2210;
+  --unk: #5b6472; --unk-ink: #a3acba; --unk-bg: #181d26;
+  --stored: #9b8aff; --stored-ink: #b3a6ff; --stored-bg: #1f1a3d;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+  color-scheme: dark;
+  }
+}
+
+
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--canvas); color: var(--ink); font: 400 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }

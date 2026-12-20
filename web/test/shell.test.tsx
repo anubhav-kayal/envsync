@@ -162,3 +162,9 @@ test('on a phone Find is an icon that links to the find screen', () => {
   assert.equal(icon.getAttribute('href'), '#/find');
   assert.match(icon.className, /find-icon/);
 });
+
+test('with no saved choice the dark tokens follow the device through a media query', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const css = await readFile('web/src/styles/tokens.css', 'utf8');
+  assert.match(css, /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\)/);
+});

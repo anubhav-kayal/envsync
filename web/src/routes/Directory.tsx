@@ -139,15 +139,15 @@ export function Directory({address, onOrganization}: {address: string | null; on
       {organizations.length > 1 ? <div className="orgs"><Tabs label="Organizations" current={current.address}
         items={organizations.map(item => ({id: item.address, label: item.name, href: hrefFor('org', item.address)}))} /></div> : null}
       {failure ? <Notice kind="error">{failure}</Notice> : null}
-      {failure ? null : <p className="summary"><Glyph kind={summary.kind} /><span><b>{summary.bold}</b>{summary.rest ? ' ' + summary.rest : ''}</span></p>}
+      {failure || !groups.length ? null : <p className={'summary ' + summary.kind}><Glyph kind={summary.kind} /><span><b>{summary.bold}</b>{summary.rest ? ' ' + summary.rest : ''}</span></p>}
       {rows.length ? <Chips label="Filter projects" value={filter} onChange={setFilter} items={[
         {id: 'all', label: 'All', count: count('all')},
         {id: 'not-ready', label: 'Not ready', count: count('not-ready'), kind: 'miss'},
         {id: 'ready', label: 'Ready', count: count('ready'), kind: 'ok'},
         {id: 'none', label: 'No report', count: count('none'), kind: 'unk'},
       ]} /> : null}
-      {!groups.length && !failure ? <Empty title="No workspace you can open yet" action={admin(current.role) ? <Button variant="primary" onClick={() => setSheet({kind: 'workspace'})}>New workspace</Button> : undefined}>
-        This organization has no workspace you can open yet. {admin(current.role) ? 'Add the first one.' : 'Ask an administrator to add you to one.'}</Empty> : null}
+      {!groups.length && !failure ? <Empty title="No workspace you can open yet"> 
+        This organization has no workspace you can open yet. {admin(current.role) ? 'Use New workspace above to add the first one.' : 'Ask an administrator to add you to one.'}</Empty> : null}
       {groups.map(item => {
         const shown = item.rows.filter(matches);
         if (filter !== 'all' && !shown.length) return null;

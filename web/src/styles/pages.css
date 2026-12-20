@@ -39,6 +39,8 @@
 .empty-env { width: 100%; }
 .summary { margin: 0 0 20px; }
 .summary .g { flex: none; }
+.summary b { color: var(--ink); }
+.summary.miss b { color: var(--miss-ink); }
 .group-head .right { margin-left: auto; }
 .group-head .tag { align-self: center; }
 .plist .none { padding: 18px; color: var(--muted); }
@@ -84,3 +86,7 @@
 a.who:hover .name { text-decoration: underline; text-underline-offset: 3px; }
 .signout { margin: 0; }
 @media (max-width: 900px) { .signout { display: none; } }
+[tabindex="-1"]:focus { outline: none; }
+.rtable td:first-child { min-width: 150px; }
+.rtable .key { overflow-wrap: normal; }
+@media (max-width: 900px) { .rtable th, .rtable td { padding: 10px 12px; } }

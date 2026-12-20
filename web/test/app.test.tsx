@@ -160,3 +160,12 @@ test('every request the app makes is to the same origin', async () => {
   const seen: Seen[] = s.seen;
   assert.ok(seen.every(item => item.path.startsWith('/')), 'no absolute address was requested');
 });
+
+test('the sign-in is checked once, not again on every render', async () => {
+  start('');
+  const s = server({person: null});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByRole('heading', {level: 2, name: 'Sign in'});
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(s.paths().filter(path => path === 'GET /v1/me').length, 1);
+});
