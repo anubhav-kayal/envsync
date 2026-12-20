@@ -7,21 +7,6 @@ const types = new Map([
   ['.css', 'text/css; charset=utf-8'],
 ]);
 
-/**
- * Reads every page, script and stylesheet in the web directory, so a new module can never be left out
- * of the list. The page is served at "/" and everything else at its own name.
- * @param {URL} [directory]
- * @returns {Promise<Map<string, {type: string, body: Buffer}>>}
- */
-export async function loadAssets(directory = new URL('./web/', import.meta.url)) {
-  const assets = new Map();
-  for (const name of (await readdir(directory)).sort()) {
-    const type = types.get(extname(name));
-    if (type) assets.set(name === 'index.html' ? '/' : '/' + name, {type, body: await readFile(new URL(name, directory))});
-  }
-  return assets;
-}
-
 const bundleTypes = new Map([...types, ['.woff2', 'font/woff2'], ['.txt', 'text/plain; charset=utf-8']]);
 
 /**
