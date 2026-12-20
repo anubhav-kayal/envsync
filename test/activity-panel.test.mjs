@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {flush, launch, problem} from '../test-support/dom-stub.mjs';
-import {signedIn} from '../test-support/signed-in-page.mjs';
+import {acme, signedIn} from '../test-support/signed-in-page.mjs';
 import {csvCell, toCsv} from '../src/server/web/activity.js';
 
 const entry = (id, extra = {}) => ({
@@ -91,4 +91,43 @@ test('exporting fetches every page the filters select and hands over one CSV fil
 test('a refused ledger says why and offers no entries', async () => {
   const {get} = await open(page(problem(403, 'You do not have permission to do this', 'forbidden')));
   assert.match(get('desk').text(), /Problem\.\s+You do not have permission/);
+});
+
+const record = (answer, org = acme) => signedIn({'GET /v1/organizations/o1/activity': answer}, [org]);
+const recordCalls = server => server.calls.filter(call => call.path.startsWith('/v1/organizations/o1/activity'));
+
+test('an administrator reads what the organization recorded, filters it and exports it under its own name', async () => {
+  const server = record({items: [entry(2, {action: 'member.removed', subject: {kind: 'organization', id: 'o1', label: 'Acme Sample'}, detail: {user: 'u9'}}), entry(1, {action: 'organization.created'})], next: null});
+  const {get, downloads} = await open(server, '#/org/acme/activity');
+  const text = get('desk').text();
+  assert.match(text, /Activity · Acme Sample/);
+  assert.match(text, /member\.removed[\s\S]*Acme Sample[\s\S]*organization\.created/);
+  assert.equal(get('project-nav').hidden, true, 'it is not a project page');
+  const filters = form(get);
+  filters.field('action').value = 'member.removed';
+  filters.trigger('submit');
+  await flush();
+  assert.equal(new URLSearchParams(recordCalls(server).at(-1).path.split('?')[1]).get('action'), 'member.removed');
+  get('desk').action(/Export CSV/).trigger('click');
+  await flush();
+  await flush();
+  assert.equal(downloads[0].name, 'activity-acme.csv');
+});
+
+test('a plain member is told the record is for administrators and nothing is requested', async () => {
+  const server = record({items: [], next: null}, {...acme, role: 'member'});
+  const {get} = await open(server, '#/org/acme/activity');
+  assert.match(get('desk').text(), /Only administrators see the record of an organization/);
+  assert.equal(recordCalls(server).length, 0);
+});
+
+test('an unknown organization and a refused record are said plainly, and the directory links the record for administrators only', async () => {
+  const lost = await open(record({items: [], next: null}), '#/org/nowhere/activity');
+  assert.match(lost.get('desk').text(), /does not exist, or you are not in it/);
+  const refused = await open(record(problem(403, 'You do not have permission to do this', 'forbidden')), '#/org/acme/activity');
+  assert.match(refused.get('desk').text(), /Problem\.\s+You do not have permission/);
+  const admin = await open(record({items: [], next: null}), '#/org/acme');
+  assert.ok(admin.get('desk').find(node => node.tagName === 'a' && node.href === '#/org/acme/activity'));
+  const member = await open(record({items: [], next: null}, {...acme, role: 'member'}), '#/org/acme');
+  assert.equal(member.get('desk').find(node => node.tagName === 'a' && node.href === '#/org/acme/activity'), undefined);
 });

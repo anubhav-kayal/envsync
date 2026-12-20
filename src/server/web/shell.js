@@ -160,6 +160,8 @@ export async function start(context) {
     if (ledger) return {name: 'desk', activity: ledger[1]};
     const crowd = /^#\/org\/([a-z0-9._-]+)\/people$/.exec(here);
     if (crowd) return {name: 'desk', people: crowd[1]};
+    const record = /^#\/org\/([a-z0-9._-]+)\/activity$/.exec(here);
+    if (record) return {name: 'desk', record: record[1]};
     return {name: 'desk', organization: /^#\/org\/([a-z0-9._-]+)$/.exec(here)?.[1] ?? null};
   }
 
@@ -174,7 +176,7 @@ export async function start(context) {
   /** Shows the page the address asks for and hides the others. */
   function route() {
     const here = location.hash;
-    const {name, project, organization, people: crowd, access: seen, activity: ledger, code} = view();
+    const {name, project, organization, people: crowd, access: seen, activity: ledger, record, code} = view();
     const showReport = name === 'entry' || name === 'report' || name === 'evidence';
     byId('entry').hidden = !(showReport || (name === 'join' && !person));
     byId('intro').hidden = name === 'join';
@@ -189,7 +191,7 @@ export async function start(context) {
       linkResult = null;
     } else remember();
     open = name === 'account';
-    if (name === 'desk' && desked !== here) (ledger ? activity.show(ledger) : seen ? access.show(seen) : crowd ? people.show(crowd) : directory.show(organization ?? arrived.address, arrived.notes.splice(0)));
+    if (name === 'desk' && desked !== here) (ledger ? activity.show(ledger) : record ? activity.showOrganization(record) : seen ? access.show(seen) : crowd ? people.show(crowd) : directory.show(organization ?? arrived.address, arrived.notes.splice(0)));
     desked = name === 'desk' ? here : null;
     if (name === 'join' && joining !== here + Boolean(person)) {
       join.show(code, Boolean(person));

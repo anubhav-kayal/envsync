@@ -153,7 +153,7 @@ export function createDirectory({document, fetch, storage, go}) {
         organizations.length > 1 && h('nav', {'aria-label': 'Organizations'}, h('ul', {className: 'rows'},
           ...organizations.map(item => h('li', {}, h('a', {href: '#/org/' + item.address, ...(item === current ? {'aria-current': 'page'} : {})}, item.name),
             h('span', {className: 'hint'}, roleName(item.role)))))),
-        current && h('p', {}, h('span', {className: 'marked badge stored'}, roleName(current.role)), ' ', h('a', {href: '#/org/' + current.address + '/people'}, 'People'), ' ', h('a', {href: '#/report'}, 'Open a report by project ID')),
+        current && h('p', {}, h('span', {className: 'marked badge stored'}, roleName(current.role)), ' ', h('a', {href: '#/org/' + current.address + '/people'}, 'People'), ' ', ['owner', 'administrator'].includes(current.role) && h('a', {href: '#/org/' + current.address + '/activity'}, 'Activity'), ' ', h('a', {href: '#/report'}, 'Open a report by project ID')),
         ...sections, current && ['owner', 'administrator'].includes(current.role) && newWorkspace(current));
       heading.focus();
     },
