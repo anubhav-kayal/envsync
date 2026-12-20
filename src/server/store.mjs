@@ -391,13 +391,13 @@ export function postgresStore(pool) {
       `, [project]);
       return rows[0] ?? null;
     },
-    /** The newest snapshot of each scope (by the time it was observed), at most 100 scopes. */
+    /** The newest snapshot of each scope (by the time it was observed), at most 100 scopes, the first by name. */
     async latestInventories(project) {
       const {rows} = await scoped(project, `
         SELECT payload FROM (
           SELECT DISTINCT ON (payload->>'scope') payload FROM envsync_inventory WHERE project = $1
           ORDER BY payload->>'scope', payload->>'observedAt' DESC, received_at DESC, id DESC
-        ) newest LIMIT 100
+        ) newest ORDER BY payload->>'scope' LIMIT 100
       `, [project]);
       return rows.map(row => row.payload);
     },
