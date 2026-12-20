@@ -843,6 +843,101 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/me/factors:
+    get:
+      summary: Your second factors
+      description: >
+        Whether authenticator setup is possible (it needs the server's key file), whether you have an authenticator or a
+        setup waiting for its first code, and how many recovery codes are left.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      responses:
+        '200':
+          description: What you have
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: {type: boolean}
+                  authenticator: {type: object, properties: {enabled: {type: boolean}, waiting: {type: boolean}}}
+                  recovery: {type: object, properties: {left: {type: integer}, low: {type: boolean}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+  /v1/me/factors/authenticator:
+    post:
+      summary: Start setting up an authenticator app
+      description: >
+        Needs a sign-in within ten minutes. The answer carries the secret as base32 text and as an `otpauth` address for
+        a QR code, and is the only time either is shown; a setup already waiting is replaced. Nothing counts until the
+        first code is confirmed. Code `factor_exists` when one is already set up, 503 `unavailable` without a key file.
+        Ten attempts an hour (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200':
+          description: The secret, once
+          content:
+            application/json:
+              schema: {type: object, properties: {secret: {type: string}, uri: {type: string}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: An authenticator is already set up, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+        '503': {description: The server has no key file, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    delete:
+      summary: Remove your authenticator
+      description: Needs a sign-in within ten minutes. The recovery codes go with it, because without a factor they would be a way in on their own.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {description: Removed}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '404': {description: There was no authenticator, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /v1/me/factors/authenticator/confirm:
+    post:
+      summary: Finish setting up an authenticator with its first code
+      description: >
+        Needs a sign-in within ten minutes. A good code turns the setup on and returns eight new recovery codes, once;
+        that code cannot sign anyone in afterwards. Ten attempts in 15 minutes (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], properties: {code: {type: string}}}
+      responses:
+        '200':
+          description: Set up
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, recovery: {type: array, items: {type: string}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: No setup is waiting, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/factors/recovery:
+    post:
+      summary: Replace your recovery codes
+      description: Needs a sign-in within ten minutes and a second factor. The old codes stop working; the eight new ones are in this answer only.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200':
+          description: The new codes, once
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, recovery: {type: array, items: {type: string}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: There is no second factor to back up, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
   /v1/me/keys:
     get:
       summary: Your personal access keys, newest first, revoked and expired ones included
