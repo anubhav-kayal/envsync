@@ -3,6 +3,8 @@ import pg from 'pg';
 import {projectDirectory} from '../access.mjs';
 import {createAccounts, liveSubjects, postgresPeople} from './accounts.mjs';
 import {postgresDirectory, seedProjects} from './directory.mjs';
+import {createOrganizationApi} from './organization-api.mjs';
+import {postgresOrganizations} from './organizations.mjs';
 import {createOIDC} from './oidc.mjs';
 import {createPasswordHasher} from './passwords.mjs';
 import {postgresSessions} from './sessions.mjs';
@@ -93,6 +95,7 @@ async function start() {
     store, projects, assets, oidc, metricsToken: process.env.ENVSYNC_METRICS_TOKEN || undefined,
     limits: store.limits, trustedProxies, accounts,
     directory: settings.accounts ? postgresDirectory(store) : undefined,
+    organizations: settings.accounts ? createOrganizationApi({data: postgresOrganizations(store), sessions, origin: /** @type {string} */ (settings.origin), trustedProxies}) : undefined,
   });
   server.on('error', () => {
     console.error('EnvSync could not start listening.');

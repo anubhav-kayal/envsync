@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import {Readable} from 'node:stream';
+import test from 'node:test';
+import {createOrganizationApi} from '../src/server/organization-api.mjs';
+import {AddressInUse, OwnedLimit} from '../src/server/organizations.mjs';
+import {application} from '../src/server/server.mjs';
+import {sessionCookieName} from '../src/server/sessions.mjs';
+
+const origin = 'https://envsync.example.invalid';
+const cookie = sessionCookieName + '=' + 'c'.repeat(30);
+
+/** A server over fake data. `calls` records what reached the data layer. */
+function serve(data = {}) {
+  const calls = [];
+  const record = name => async (...args) => {
+    calls.push([name, ...args]);
+    return data[name]?.(...args);
+  };
+  const organizations = createOrganizationApi({
+    data: /** @type {any} */ ({list: record('list'), get: record('get'), create: record('create'), update: record('update')}),
+    sessions: {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date()} : null},
+    origin,
+  });
+  const server = application({projects: new Map(), store: {}, organizations});
+  const send = (method, url, {body, headers = {}} = {}) => new Promise(resolve => {
+    const request = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {method, url, headers});
+    server.emit('request', request, {
+      writeHead(status) { this.status = status; },
+      end(text) { resolve({status: this.status, body: text ? JSON.parse(text) : null}); },
+    });
+  });
+  const change = (method, url, body) => send(method, url, {body, headers: {cookie, origin, 'content-type': 'application/json'}});
+  return {calls, send, change, read: url => send('GET', url, {headers: {cookie}})};
+}
+
+test('every organization route needs a signed-in person, and every change the exact origin first', async () => {
+  const {send, calls} = serve();
+  assert.equal((await send('GET', '/v1/organizations')).status, 401);
+  assert.equal((await send('POST', '/v1/organizations', {body: {name: 'A'}, headers: {cookie, 'content-type': 'application/json'}})).body.code, 'origin');
+  assert.equal((await send('POST', '/v1/organizations', {body: {name: 'A'}, headers: {cookie, origin: 'https://evil.invalid', 'content-type': 'application/json'}})).status, 403);
+  assert.equal((await send('PATCH', '/v1/organizations/o1', {body: {name: 'A'}, headers: {cookie, origin, 'content-type': 'text/plain'}})).status, 415);
+  assert.deepEqual(calls, []);
+});
+
+test('listing and reading go through the person, and a stranger gets the same 404 as a missing one', async () => {
+  const {read, calls} = serve({list: async () => [{id: 'o1'}], get: async (_user, id) => id === 'o1' ? {id} : null});
+  assert.deepEqual((await read('/v1/organizations')).body, {items: [{id: 'o1'}]});
+  assert.deepEqual(calls[0], ['list', 'u1']);
+  assert.equal((await read('/v1/organizations/o1')).status, 200);
+  assert.equal((await read('/v1/organizations/o2')).status, 404);
+});
+
+test('creating checks the name and address, and suggests an address from the name', async () => {
+  const {change, calls} = serve({create: async (_user, input) => ({id: 'o1', ...input})});
+  assert.equal((await change('POST', '/v1/organizations', {name: ''})).body.code, 'name');
+  assert.equal((await change('POST', '/v1/organizations', {name: 'x\u0007'})).body.code, 'name');
+  assert.equal((await change('POST', '/v1/organizations', {name: 'Ok', address: 'Not Valid!'})).body.code, 'address');
+  assert.equal((await change('POST', '/v1/organizations', {name: '!!!'})).body.code, 'address', 'nothing usable to suggest');
+  const made = await change('POST', '/v1/organizations', {name: 'Acme Payments'});
+  assert.equal(made.status, 201);
+  assert.equal(made.body.address, 'acme-payments');
+  assert.equal((await change('POST', '/v1/organizations', {name: 'Acme', address: ' ACME '})).body.address, 'acme');
+  assert.deepEqual(calls.map(call => call[0]), ['create', 'create']);
+});
+
+test('a taken address and the ownership limit are conflicts', async () => {
+  const taken = serve({create: async () => { throw new AddressInUse(); }, update: async () => { throw new AddressInUse(); }});
+  assert.equal((await taken.change('POST', '/v1/organizations', {name: 'A'})).body.code, 'address_taken');
+  assert.equal((await taken.change('PATCH', '/v1/organizations/o1', {address: 'a'})).body.code, 'address_taken');
+  const limited = serve({create: async () => { throw new OwnedLimit(); }});
+  assert.equal((await limited.change('POST', '/v1/organizations', {name: 'A'})).body.code, 'organization_limit');
+});
+
+test('editing answers 404 to a stranger, 403 to a member who may not, and nothing is changed by a bad request', async () => {
+  const outcomes = {o1: 'allow', o2: 'forbid', o3: 'hide'};
+  const {change, calls} = serve({update: async (_user, id) => ({decision: outcomes[id]}), get: async (_user, id) => ({id})});
+  assert.equal((await change('PATCH', '/v1/organizations/o1', {name: 'New'})).status, 200);
+  assert.equal((await change('PATCH', '/v1/organizations/o2', {name: 'New'})).status, 403);
+  assert.equal((await change('PATCH', '/v1/organizations/o3', {name: 'New'})).status, 404);
+  const before = calls.length;
+  assert.equal((await change('PATCH', '/v1/organizations/o1', {})).body.code, 'body');
+  assert.equal((await change('PATCH', '/v1/organizations/o1', {name: 5})).body.code, 'name');
+  assert.equal(calls.length, before);
+});
+
+test('other methods and other paths are left alone', async () => {
+  const {change, send} = serve();
+  assert.equal((await change('DELETE', '/v1/organizations')).status, 405);
+  assert.equal((await send('GET', '/v1/organizations-other')).status, 404);
+  assert.equal((await send('GET', '/v1/organizations/o1/unknown', {headers: {cookie}})).status, 404);
+});

@@ -53,6 +53,8 @@ export function application({
   accounts = undefined,
   // Accounts mode only: what role a signed-in person has on a project (see postgresDirectory).
   directory = undefined,
+  // Accounts mode only: the organization routes (see createOrganizationApi).
+  organizations = undefined,
 }) {
   if (metricsToken !== undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(metricsToken)) {
     throw new Error('Invalid metrics credential.');
@@ -117,6 +119,7 @@ export function application({
         }
       }
       if (accounts && await accounts.route({request, response, url, parseBody, reply, problem})) return;
+      if (organizations && await organizations.route({request, response, url, parseBody, reply, problem})) return;
       if (oidc && await oidc.route(request, response, url)) return;
       if (request.method === 'GET' && url.pathname === '/v1/auth/methods') {
         return reply(response, 200, accounts ? {oidc: Boolean(oidc), password: true, signup: accounts.signup} : {oidc: Boolean(oidc)});
