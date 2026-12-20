@@ -1,4 +1,4 @@
-import {peopleSchema, accountTables} from './people-schema.mjs';
+import {peopleSchema, accountTables, recoveryWithdrawalSchema} from './people-schema.mjs';
 import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
 // Numbered, additive steps. Version 1 is the schema that existed before numbering,
@@ -11,6 +11,7 @@ export const migrations = [
   {version: 5, name: 'indexes for batched cleanup', sql: indexSchema},
   // Always created, but only accounts mode needs it: startup in today's mode does not wait for it.
   {version: 6, name: 'people and sessions', sql: peopleSchema, accounts: true},
+  {version: 7, name: 'withdraw recovery codes', sql: recoveryWithdrawalSchema, accounts: true},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).

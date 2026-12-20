@@ -91,6 +91,28 @@ test('a newer recovery code withdraws the last one', async () => {
   await assert.rejects(runOperator(['recover', 'nobody@example.test'], db.admin, () => {}), /No password account/);
 });
 
+test('a password change withdraws an outstanding recovery code, and only that person\'s', async () => {
+  const ann = (await people.register({email: 'wd-ann@example.test', name: 'Ann', hash: 'p1'})).id;
+  const bob = (await people.register({email: 'wd-bob@example.test', name: 'Bob', hash: 'p1'})).id;
+  const annCode = await operator('recover', 'wd-ann@example.test');
+  const bobCode = await operator('recover', 'wd-bob@example.test');
+  assert.equal(await people.setPassword(ann, 'p2'), 0);
+  assert.equal(await people.codeLive('recovery', annCode), false, 'the old code cannot undo the change');
+  assert.equal(await people.recover({code: annCode, hash: 'stolen'}), null);
+  assert.equal((await people.findByAddress('wd-ann@example.test')).hash, 'p2');
+  assert.equal(await people.codeLive('recovery', bobCode), true, 'another person is untouched');
+  assert.equal(bob.length > 0, true);
+});
+
+test('a first password withdraws an outstanding recovery code', async () => {
+  const id = 'provider-only-' + Date.now();
+  await db.admin.query("INSERT INTO envsync_users(id, email, email_verified, name) VALUES ($1, 'wd-first@example.test', true, 'First')", [id]);
+  await db.admin.query("INSERT INTO envsync_challenges(digest, purpose, user_id, expires_at) VALUES ($2, 'recovery', $1, now() + interval '1 hour')", [id, 'ab'.repeat(32)]);
+  assert.equal(await people.addPassword(id, 'first-hash'), 'added');
+  const {rowCount} = await db.admin.query("SELECT 1 FROM envsync_challenges WHERE user_id = $1", [id]);
+  assert.equal(rowCount, 0);
+});
+
 test('changing a password ends the other sessions and keeps this one', async () => {
   const id = (await people.register({email: 'chg@example.test', name: 'Chg', hash: 'p1'})).id;
   const [here, there] = [await sessions.create(id), await sessions.create(id)];

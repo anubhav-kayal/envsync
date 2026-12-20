@@ -105,6 +105,14 @@ CREATE INDEX IF NOT EXISTS envsync_challenges_user ON envsync_challenges(user_id
   ['remove', 'DELETE', `digest = ${credential} OR (${maintenance} AND ${challengeExpired})`],
 ]);
 
+// Migration 7: a person may withdraw their own outstanding recovery codes, which a password change does.
+// Nothing else of anyone's can be deleted this way, and a code still cannot be read by anything but its digest.
+// Deleting a row needs the right to see it, so the read policy opens the same rows (digests only; no code is stored).
+export const recoveryWithdrawalSchema = policies('envsync_challenges', [
+  ['read', 'SELECT', `digest = ${credential} OR (${maintenance} AND ${challengeExpired}) OR (purpose = 'recovery' AND user_id = ${own})`],
+  ['remove', 'DELETE', `digest = ${credential} OR (${maintenance} AND ${challengeExpired}) OR (purpose = 'recovery' AND user_id = ${own})`],
+]);
+
 // Tables that exist for accounts mode. Kept apart from the project tables so today's mode neither
 // needs their grants nor checks them at startup.
 export const accountTables = [

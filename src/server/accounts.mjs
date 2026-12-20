@@ -36,6 +36,8 @@ const setUser = (client, id) => client.query("SELECT set_config('envsync.user', 
 export function postgresPeople(store) {
   /** Replaces or creates the password, and ends the person's sessions except `keep` (a digest). */
   async function savePassword(client, userId, hash, keep = null) {
+    // A new password withdraws any recovery code issued before it, so an old code cannot undo the change.
+    await client.query("DELETE FROM envsync_challenges WHERE purpose = 'recovery' AND user_id = $1", [userId]);
     await client.query(`
       INSERT INTO envsync_credentials(user_id, password_hash) VALUES ($1, $2)
       ON CONFLICT (user_id) DO UPDATE SET password_hash = EXCLUDED.password_hash, changed_at = now()`, [userId, hash]);
@@ -416,6 +418,8 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
     } else if (route === 'POST /v1/me/password') {
       // A first password, for a person who so far signs in only through a provider.
       const next = typeof input.password === 'string' ? input.password : '';
+      // Cheap refusals come first, so an account that has a password never pays for a hash.
+      if (await people.passwordHash(userId)) return refuse(409, 'This account already has a password. Change it instead.', 'has_password'), true;
       try {
         checkPassword(next);
       // Cheap refusals come first, so an account that has a password never pays for a hash.
@@ -424,6 +428,10 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         if (!(error instanceof PasswordRejected)) throw error;
         return refuse(400, error.message, 'password'), true;
       }
+      // Each hash is counted, whether or not it succeeds, so a stolen session cannot make the server hash without end.
+      const tries = bucketKey('first-password-user', userId);
+      const held = await limits.check(tries) || await limits.fail(tries, rules.firstPassword);
+      if (held) return refuse(429, 'Too many attempts', 'limited', {'retry-after': String(held)}), true;
       let fresh;
       try {
       // Each hash is counted, whether or not it succeeds, so a stolen session cannot make the server hash without end.
