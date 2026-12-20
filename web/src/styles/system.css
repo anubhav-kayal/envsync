@@ -75,3 +75,4 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .codes { list-style: none; margin: 10px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
 .codes li { padding: 6px 10px; border-radius: 7px; background: var(--surface); font: 13px var(--mono); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.setup-key { display: block; padding: 8px 10px; border-radius: 7px; background: var(--sunken); font: 13px var(--mono); letter-spacing: .04em; overflow-wrap: anywhere; user-select: all; }

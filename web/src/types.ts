@@ -189,3 +189,10 @@ export interface FindAnswer {
   items: FindItem[];
   truncated: boolean;
 }
+
+/** What /v1/me/factors says: whether an authenticator can be set up here, and what the person has. */
+export interface FactorStatus {
+  available: boolean;
+  authenticator: {enabled: boolean; waiting: boolean};
+  recovery: {left: number; low: boolean};
+}
