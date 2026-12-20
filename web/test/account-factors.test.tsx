@@ -55,7 +55,7 @@ test('setup shows the code as a picture and the key as text, and confirming show
   assert.match(done.textContent ?? '', /aaaa-1111.*bbbb-2222/);
   assert.deepEqual(server.seen.at(-1)?.body, {code: '419273'});
   fireEvent.click(screen.getByRole('button', {name: 'Done'}));
-  await waitFor(() => assert.match((screen.getByRole('region', {name: 'Second step at sign-in'}).textContent ?? ''), /On/));
+  await waitFor(() => assert.match((screen.getByRole('region', {name: 'Second step at sign-in'}).textContent ?? ''), /On.*8 codes left/));
 });
 
 test('a code that is too short is refused before anything is sent, and a wrong one is explained', async () => {
@@ -85,4 +85,27 @@ test('an old sign-in asks to confirm it is you, then carries on with the setup',
   fireEvent.change(screen.getByLabelText('Your current password'), {target: {value: 'a long enough password'}});
   fireEvent.click(screen.getByRole('button', {name: 'Confirm and continue'}));
   await screen.findByRole('dialog', {name: 'Set up an authenticator app'});
+});
+
+test('removal asks first, says what changes, and then the card shows it off', async () => {
+  const state = {status: on};
+  setup(state, {'DELETE /v1/me/factors/authenticator': () => { state.status = off; return {ok: true}; }});
+  fireEvent.click(await screen.findByRole('button', {name: 'Remove'}));
+  const sheet = await screen.findByRole('dialog', {name: 'Remove your authenticator'});
+  assert.match(sheet.textContent ?? '', /recovery codes stop working/);
+  fireEvent.click(screen.getByRole('button', {name: 'Remove authenticator'}));
+  await waitFor(() => assert.match(document.querySelector('.toasts')?.textContent ?? '', /authenticator is removed/));
+  await waitFor(() => assert.ok(screen.getByRole('button', {name: 'Set up'})));
+});
+
+test('new recovery codes are shown once, can be saved as a file, and a low count is flagged with a word', async () => {
+  const {saved} = setup({status: {...on, recovery: {left: 1, low: true}}}, {'POST /v1/me/factors/recovery': {ok: true, recovery: ['cccc-3333']}});
+  const region = await card();
+  await waitFor(() => assert.match(region.textContent ?? '', /1 code left/));
+  assert.match(region.textContent ?? '', /Running low/);
+  fireEvent.click(screen.getByRole('button', {name: 'Make new codes'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Download as a text file'}));
+  assert.deepEqual(saved, ['cccc-3333\n']);
+  fireEvent.click(screen.getByRole('button', {name: 'I have saved them'}));
+  await waitFor(() => assert.equal(screen.queryByRole('group', {name: 'Recovery codes'}), null));
 });

@@ -8,6 +8,7 @@ import {RecoveryCodes} from '../components/RecoveryCodes';
 import {Sheet} from '../components/Sheet';
 import {SheetForm} from '../components/SheetForm';
 import {State} from '../components/State';
+import {useToast} from '../components/Toast';
 import {useServices} from '../services';
 import type {FactorStatus} from '../types';
 import {needsRecent, useReauth} from './Reauth';
@@ -58,11 +59,14 @@ function Setup({begun, onClose, onDone}: {begun: Begun | null; onClose: () => vo
 /** Second factors on the account page: the authenticator app, with setup and removal, and the recovery codes. */
 export function Factors() {
   const {call} = useServices();
+  const toast = useToast();
   const ask = useReauth();
   const [status, setStatus] = useState<FactorStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [begun, setBegun] = useState<Begun | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [version, setVersion] = useState(0);
+  const [fresh, setFresh] = useState<string[] | null>(null);
   const reload = useCallback(() => setVersion(value => value + 1), []);
   useEffect(() => {
     let current = true;
@@ -81,6 +85,16 @@ export function Factors() {
     }
   }
   const start = () => guard(async () => setBegun(await call<Begun>('POST', '/v1/me/factors/authenticator')));
+  const renew = () => guard(async () => {
+    const made = await call<{recovery: string[]}>('POST', '/v1/me/factors/recovery');
+    setFresh(made.recovery);
+    reload();
+  });
+  const remove = async () => {
+    await call('DELETE', '/v1/me/factors/authenticator');
+    reload();
+    toast({message: 'Your authenticator is removed. You sign in with your password alone.'});
+  };
   if (!status && !error) return null;
   return (
     <section className="card" aria-labelledby="account-factors">
@@ -94,13 +108,38 @@ export function Factors() {
               <span className="who2"><b>Authenticator app</b><small>A six-digit code from your phone, asked for after your password.</small></span>
               <span className="row-actions">
                 <State kind={status.authenticator.enabled ? 'ok' : 'unk'}>{status.authenticator.enabled ? 'On' : 'Off'}</State>
-                {status.authenticator.enabled ? null : <Button small onClick={() => void start()}>Set up</Button>}
+                {status.authenticator.enabled
+                  ? <Button small variant="danger" onClick={() => setRemoving(true)}>Remove</Button>
+                  : <Button small onClick={() => void start()}>Set up</Button>}
               </span>
             </li>
+            {status.authenticator.enabled ? (
+              <li>
+                <span className="who2"><b>Recovery codes</b><small>{status.recovery.left + (status.recovery.left === 1 ? ' code' : ' codes') + ' left. Each works once.'}</small></span>
+                <span className="row-actions">
+                  {status.recovery.low ? <State kind="miss">Running low</State> : null}
+                  <Button small onClick={() => void renew()}>Make new codes</Button>
+                </span>
+              </li>
+            ) : null}
           </ul>
         ) : null}
+        {fresh ? <RecoveryCodes codes={fresh} onDone={() => setFresh(null)} /> : null}
       </div>
       <Setup begun={begun} onClose={() => setBegun(null)} onDone={reload} />
+      <SheetForm open={removing} danger title="Remove your authenticator" purpose="You will sign in with your password alone, and your recovery codes stop working."
+        submit="Remove authenticator" busy="Removing…" onClose={() => setRemoving(false)} onDone={() => setRemoving(false)}
+        run={async () => {
+          try {
+            await remove();
+          } catch (failure) {
+            if (!needsRecent(failure)) throw failure;
+            setRemoving(false);
+            ask(remove);
+          }
+        }}>
+        <p className="plain">This turns off the second step for your account. Make a new one whenever you like.</p>
+      </SheetForm>
     </section>
   );
 }
