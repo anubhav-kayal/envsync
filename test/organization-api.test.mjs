@@ -158,3 +158,16 @@ test('deleting an organization needs a recent sign-in and the owner role, and an
   assert.equal((await send('DELETE', '/v1/organizations/o3', {headers: {cookie, origin}})).status, 404);
   assert.deepEqual(calls.map(call => call[0]), ['remove', 'remove', 'remove']);
 });
+
+test('the second-factor rule is changed by PATCH with a true or false, and an owner without a factor is told to set one up first', async () => {
+  const {change, calls} = serve({update: async (_user, id) => id === 'o1' ? {decision: 'allow'} : id === 'o2' ? {decision: 'forbid'} : {problem: 'owner_factor'}, get: async (_user, id) => ({id, requireSecondFactor: true})});
+  const allowed = await change('PATCH', '/v1/organizations/o1', {requireSecondFactor: true});
+  assert.deepEqual([allowed.status, allowed.body.requireSecondFactor], [200, true]);
+  assert.deepEqual(calls[0], ['update', 'u1', 'o1', {requireSecondFactor: true}, null]);
+  assert.equal((await change('PATCH', '/v1/organizations/o2', {requireSecondFactor: false})).status, 403);
+  const early = await change('PATCH', '/v1/organizations/o3', {requireSecondFactor: true});
+  assert.deepEqual([early.status, early.body.code], [409, 'owner_needs_factor']);
+  const before = calls.length;
+  assert.equal((await change('PATCH', '/v1/organizations/o1', {requireSecondFactor: 'yes'})).body.code, 'rule');
+  assert.equal(calls.length, before);
+});

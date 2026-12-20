@@ -54,9 +54,14 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
         changes.address = cleanAddress(input.address);
         if (!changes.address) return fail(400, 'Use an address of lower-case letters, digits, dots, hyphens and underscores', 'address');
       }
-      if (!Object.keys(changes).length) return fail(400, 'Send a name or an address', 'body');
+      if (input.requireSecondFactor !== undefined) {
+        if (typeof input.requireSecondFactor !== 'boolean') return fail(400, 'Send true or false for requireSecondFactor', 'rule');
+        changes.requireSecondFactor = input.requireSecondFactor;
+      }
+      if (!Object.keys(changes).length) return fail(400, 'Send a name, an address or requireSecondFactor', 'body');
       try {
         const outcome = await data.update(userId, id, changes, from);
+        if (outcome.problem === 'owner_factor') return fail(409, 'Set up a second factor for your own account before you require one of everyone', 'owner_needs_factor');
         if (outcome.decision === 'hide') return fail(404, 'Resource not found', 'not_found');
         if (outcome.decision === 'forbid') return fail(403, forbidden, 'forbidden');
         done(200, await data.get(userId, id));

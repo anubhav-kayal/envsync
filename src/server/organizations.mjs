@@ -139,10 +139,11 @@ export function postgresOrganizations(store) {
     },
 
     /**
-     * Renames an organization (administrators) and changes its address (owner only). Either may be absent.
+     * Renames an organization (administrators), and changes its address or whether it requires a second factor (owner only).
+     * Any may be absent. `{problem: 'owner_factor'}` when the owner has no factor of their own to require one with.
      * @param {string} userId
      * @param {string} id
-     * @param {{name?: string, address?: string}} changes
+     * @param {{name?: string, address?: string, requireSecondFactor?: boolean}} changes
      * @param {string | null} [from]
      */
     async update(userId, id, changes, from = null) {
@@ -154,15 +155,28 @@ export function postgresOrganizations(store) {
             const decision = decide(role, action);
             if (decision !== 'allow') return {decision};
           }
-          const {rows: [before]} = await client.query('SELECT address, name FROM envsync_organizations WHERE id = $1 FOR UPDATE', [id]);
+          if (changes.requireSecondFactor !== undefined) {
+            const rule = decide(role, 'organization.second_factor_rule');
+            if (rule !== 'allow') return {decision: rule};
+          }
+          const {rows: [before]} = await client.query('SELECT address, name, require_second_factor AS "requireSecondFactor" FROM envsync_organizations WHERE id = $1 FOR UPDATE', [id]);
           const name = changes.name ?? before.name;
           const address = changes.address ?? before.address;
-          await client.query('UPDATE envsync_organizations SET name = $2, address = $3 WHERE id = $1', [id, name, address]);
+          const required = changes.requireSecondFactor ?? before.requireSecondFactor;
+          // Requiring a factor of everyone starts with the owner having one, so the owner is never the first person it locks out.
+          if (required && !before.requireSecondFactor) {
+            const {rows: [owner]} = await client.query('SELECT has_factor FROM envsync_users WHERE id = $1', [actor.id]);
+            if (!owner?.has_factor) return {problem: 'owner_factor'};
+          }
+          await client.query('UPDATE envsync_organizations SET name = $2, address = $3, require_second_factor = $4 WHERE id = $1', [id, name, address, required]);
           if (name !== before.name) {
             await recordOrganizationEvent(client, id, {actor, action: 'organization.renamed', subject: {kind: 'organization', id, label: name}, detail: {from: before.name}, address: from});
           }
           if (address !== before.address) {
             await recordOrganizationEvent(client, id, {actor, action: 'organization.address_changed', subject: {kind: 'organization', id, label: name}, detail: {from: before.address, to: address}, address: from});
+          }
+          if (required !== before.requireSecondFactor) {
+            await recordOrganizationEvent(client, id, {actor, action: required ? 'organization.second_factor_required' : 'organization.second_factor_optional', subject: {kind: 'organization', id, label: name}, address: from});
           }
           return {decision: 'allow'};
         });

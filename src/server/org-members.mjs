@@ -27,7 +27,7 @@ export function postgresMembers(store) {
       if (!role) return {decision: 'hide'};
       const decision = decide(role, 'people.manage');
       if (decision !== 'allow') return {decision};
-      const {rows} = await client.query(`SELECT m.user_id AS "userId", u.name, coalesce(u.email, u.sign_in_email) AS email, m.role, m.created_at AS "joinedAt"
+      const {rows} = await client.query(`SELECT m.user_id AS "userId", u.name, coalesce(u.email, u.sign_in_email) AS email, m.role, m.created_at AS "joinedAt", u.has_factor AS "hasFactor"
         FROM envsync_members m JOIN envsync_users u ON u.id = m.user_id WHERE m.organization_id = $1
         ORDER BY (m.role = 'owner') DESC, (m.role = 'administrator') DESC, u.name, m.user_id`, [id]);
       return {decision: 'allow', items: rows};
