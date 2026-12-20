@@ -99,7 +99,7 @@ export function postgresKeys(store) {
         VALUES ($1, $2, $3, $4, 'service', $5, $6, $7, $8, $9) RETURNING ${columns}`,
       [randomUUID(), keyDigest(key), keyHint(key), input.name, found.organizationId, project, userId, input.permissions, input.expiresAt]);
       await recordOrganizationEvent(client, found.organizationId, {actor, action: 'key.created', subject: {kind: 'project', id: project, label: found.name},
-        detail: {key: item.id, name: input.name, kind: 'service', permissions: input.permissions, expiresAt: input.expiresAt}});
+        detail: {key: item.id, name: input.name, kind: 'service', permissions: input.permissions, expiresAt: input.expiresAt}, address: from});
       return {decision: 'allow', item, key};
     }),
 

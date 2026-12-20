@@ -99,8 +99,10 @@ test('a personal key is listed and revoked by its owner only', async () => {
 });
 
 test('service keys belong to a project; maintainers and above manage them, others see nothing or are refused', async () => {
-  const made = await keys.createService('owner', 'other', {...input, name: 'Deploy'});
+  const made = await keys.createService('owner', 'other', {...input, name: 'Deploy'}, '203.0.113.9');
   assert.equal(made.item.project, 'other');
+  const {rows: entries} = await db.admin.query("SELECT address FROM envsync_activity WHERE action = 'key.created' AND detail->>'key' = $1", [made.item.id]);
+  assert.deepEqual(entries.map(row => row.address), ['203.0.113.9'], 'the activity entry records where the key was made from');
   assert.equal((await keys.find(made.key)).project, 'other');
   assert.equal((await keys.find(made.key)).userId, null);
   assert.deepEqual((await keys.listService('owner', 'other')).items.map(item => item.name), ['Deploy']);
