@@ -72,7 +72,7 @@ export function Find({query}: {query: string}) {
                 <li key={match.key}>
                   <a className="hit" href={hrefFor('project', item.project.id, 'variables', match.key)}>
                     <b className="mono">{match.key}</b>
-                    <span className="envs">{inOrder(item.environments).map(name => (
+                    <span className="states">{inOrder(item.environments).map(name => (
                       <span key={name}><span className="mono">{name}</span> <State kind={kindOfCell(match.cells[name])}>{cellWords(match.cells[name])}</State></span>))}</span>
                     {match.differs ? <State kind="diff" /> : null}
                   </a>
