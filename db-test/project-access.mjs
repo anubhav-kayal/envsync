@@ -97,3 +97,14 @@ test('seeding again never puts a moved project back', async () => {
   assert.deepEqual(await seedProjects(postgresStore(db.runtime()), [entry]), []);
   assert.equal((await sql('SELECT workspace_id AS w FROM envsync_projects WHERE id = $1', [entry.id])).rows[0].w, 'second-' + row.org);
 });
+
+test('a change to a project shows in that project\'s own ledger, which another project cannot read', async () => {
+  const id = await company();
+  const p = 'p' + id;
+  await access.setRestricted('admin', p, true);
+  const store = postgresStore(db.runtime());
+  const {items} = await store.activity(p, {limit: 50, before: null, action: null, actorKind: null, since: null, until: null});
+  assert.deepEqual(items.map(row => row.action), ['project.access_changed']);
+  const other = await store.activity('p' + (id === 'org1' ? 'org2' : 'org1'), {limit: 50, before: null, action: null, actorKind: null, since: null, until: null});
+  assert.equal(other.items.some(row => row.subjectId === p), false);
+});

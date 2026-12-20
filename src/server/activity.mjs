@@ -81,9 +81,11 @@ export function activityItem(row) {
  */
 export function recordOrganizationEvent(client, organizationId, event) {
   const {actor, action, subject, detail = {}, address = null} = event;
-  return client.query(`INSERT INTO envsync_activity(organization_id, user_id, actor_kind, actor_id, actor_label, action,
+  // A change to a project also shows in that project's own ledger. A deleted project has none left to show it in.
+  const project = subject.kind === 'project' && action !== 'project.deleted' ? subject.id : null;
+  return client.query(`INSERT INTO envsync_activity(organization_id, project, user_id, actor_kind, actor_id, actor_label, action,
       subject_kind, subject_id, subject_label, detail, address)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    VALUES ($1, $12, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
   [organizationId, actor.kind === 'person' ? actor.id : null, actor.kind, actor.id, actor.label, action,
-    subject.kind, subject.id, subject.label ?? null, detail, address]);
+    subject.kind, subject.id, subject.label ?? null, detail, address, project]);
 }
