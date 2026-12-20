@@ -1,6 +1,8 @@
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
+import {projectDirectory} from '../access.mjs';
 import {createAccounts, liveSubjects, postgresPeople} from './accounts.mjs';
+import {seedProjects} from './directory.mjs';
 import {createOIDC} from './oidc.mjs';
 import {createPasswordHasher} from './passwords.mjs';
 import {postgresSessions} from './sessions.mjs';
@@ -49,7 +51,8 @@ async function start() {
   if (!ENVSYNC_PROJECTS_FILE && !settings.accounts) throw new ConfigError('Set ENVSYNC_PROJECTS_FILE.');
   const port = Number(PORT);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new ConfigError('PORT must be a number from 1 to 65535.');
-  const projects = ENVSYNC_PROJECTS_FILE ? readProjects(await readFile(ENVSYNC_PROJECTS_FILE, 'utf8')) : new Map();
+  const projectsText = ENVSYNC_PROJECTS_FILE ? await readFile(ENVSYNC_PROJECTS_FILE, 'utf8') : null;
+  const projects = projectsText ? readProjects(projectsText) : new Map();
   pool.on('error', () => console.error('EnvSync database connection failed.'));
   const problems = await startupProblems(pool, undefined, {accounts: settings.accounts});
   if (problems.length) {
@@ -59,6 +62,11 @@ async function start() {
   if (ENVSYNC_REQUIRE_RLS === 'true') await verifyRestrictedRole(pool, {accounts: settings.accounts});
   const {trustedProxies} = settings;
   const store = postgresStore(pool);
+  // Projects in the file become projects in the database once, without credentials; see seedProjects.
+  if (settings.accounts && projectsText) {
+    const seeded = await seedProjects(store, projectDirectory(projectsText));
+    if (seeded.length) console.log('EnvSync added ' + seeded.length + ' project(s) from the projects file to the directory.');
+  }
   // One job for every project in the database, not only those in the projects file.
   const retention = setInterval(() => { void runRetention(store, undefined, {accounts: settings.accounts}); }, 3600000);
   retention.unref();
