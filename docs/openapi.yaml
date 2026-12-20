@@ -333,6 +333,139 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
+  /v1/organizations:
+    get:
+      summary: Organizations you belong to
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      responses:
+        '200':
+          description: Each with your role in it (owner, administrator or member)
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Organization'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+    post:
+      summary: Create an organization and become its owner
+      description: The address defaults to one made from the name. A person may own at most 20 organizations.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, address: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: 'The address is taken (code address_taken) or you own the most allowed (organization_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /v1/organizations/{organization}:
+    get:
+      summary: One organization you belong to
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200': {description: The organization, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Rename an organization or change its address
+      description: Administrators and the owner rename; only the owner changes the address. If any field is not allowed, nothing changes.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 100}, address: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'}}}
+      responses:
+        '200': {description: The organization as changed, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The address is taken (address_taken), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /v1/organizations/{organization}/transfer:
+    post:
+      summary: Hand ownership to another member
+      description: Owner only, and only within 10 minutes of signing in. You become an administrator. Of several transfers at once, one succeeds.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [userId], properties: {userId: {type: string}}}
+      responses:
+        '200': {description: The organization, with your new role, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {description: 'Not the owner (forbidden) or the sign-in is too old (recent_signin)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/members:
+    get:
+      summary: The people of an organization
+      description: Administrators and the owner only. Owner first, then administrators.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200':
+          description: Members
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Member'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/members/{user}:
+    patch:
+      summary: Make a member an administrator, or an ordinary member
+      description: Administrators manage members; only the owner manages administrators. The owner changes only by a transfer (code owner).
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}, {$ref: '#/components/parameters/User'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [role], properties: {role: {enum: [administrator, member]}}}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    delete:
+      summary: Remove a member, and with them their workspace places
+      description: The same authority as changing a role. The owner cannot be removed, and nobody removes themselves (use leave).
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/leave:
+    post:
+      summary: Leave an organization
+      description: Anyone but the owner, who must transfer ownership first (code owner).
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
   /v1/projects/{project}/scans:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -807,6 +940,8 @@ components:
       scheme: bearer
   parameters:
     Origin: {in: header, name: Origin, required: true, description: The exact origin of this server; a change from anywhere else is refused with 403, schema: {type: string}}
+    Organization: {in: path, name: organization, required: true, schema: {type: string}}
+    User: {in: path, name: user, required: true, description: A person's id, as the member list gives it, schema: {type: string}}
     Project: {in: path, name: project, required: true, schema: {type: string}}
     ResourceId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
     IdempotencyKey: {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
@@ -837,6 +972,22 @@ components:
               id: {type: string, description: Opaque; the provider subject is never shown}
               issuer: {type: string}
               createdAt: {type: string, format: date-time}
+    Organization:
+      type: object
+      properties:
+        id: {type: string}
+        address: {type: string}
+        name: {type: string}
+        role: {enum: [owner, administrator, member], description: Your role in it}
+        requireSecondFactor: {type: boolean}
+    Member:
+      type: object
+      properties:
+        userId: {type: string}
+        name: {type: string}
+        email: {type: [string, 'null']}
+        role: {enum: [owner, administrator, member]}
+        joinedAt: {type: string, format: date-time}
     Report:
       type: object
       required: [version, revision, findings, checks]
@@ -855,6 +1006,26 @@ components:
         keys: {type: array, maxItems: 5000, items: {type: string}}
         coveredKeys: {type: array, maxItems: 5000, items: {type: string}}
   responses:
+    Hidden:
+      description: No such organization, or you are not in it (the same answer for both), or the member is not one
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Forbidden:
+      description: Your role does not allow this
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    BadOrganizationRequest:
+      description: A field is not valid (name, address, role or target), or the change is not allowed on the owner (owner) or on yourself (self)
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Done:
+      description: Done
+      content:
+        application/json:
+          schema: {type: object, properties: {ok: {const: true}}}
     SignInRequired:
       description: No live session. Sign in to continue.
       content:
