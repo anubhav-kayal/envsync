@@ -143,3 +143,13 @@ CREATE POLICY envsync_organizations_read ON envsync_organizations FOR SELECT USI
   OR id IN (SELECT organization_id FROM envsync_members WHERE user_id = current_setting('envsync.user', true))
 );
 `;
+
+// Migration 10: a workspace can be read by its id alone, so a route naming only a workspace can find the
+// organization it belongs to before deciding what the caller may see. The caller's membership is checked next.
+export const workspaceLookupSchema = `
+DROP POLICY IF EXISTS envsync_workspaces_read ON envsync_workspaces;
+CREATE POLICY envsync_workspaces_read ON envsync_workspaces FOR SELECT USING (
+  organization_id = current_setting('envsync.organization', true) OR current_setting('envsync.seed', true) = 'on'
+  OR id = current_setting('envsync.workspace', true)
+);
+`;
