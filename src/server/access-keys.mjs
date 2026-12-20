@@ -79,6 +79,9 @@ export function postgresKeys(store) {
 
     /** Makes a service key for a project. The project row is locked while live keys are counted. */
     createService: (userId, project, input, from = null) => inProject(userId, project, 'service_key.manage', async (client, {project: found, actor}) => {
+      // A service key is not a person, so the rule cannot stop it later; it is stopped here, at the person who makes it.
+      const {rows: [rule]} = await client.query('SELECT o.require_second_factor AS required, u.has_factor AS "hasFactor" FROM envsync_organizations o, envsync_users u WHERE o.id = $1 AND u.id = $2', [found.organizationId, userId]);
+      if (rule?.required && !rule.hasFactor) return {problem: 'factor'};
       const {rows: [{count}]} = await client.query(`SELECT count(*)::int AS count FROM envsync_tokens WHERE kind = 'service' AND project_id = $1 AND ${live}`, [project]);
       if (count >= keyLimit) return {problem: 'limit'};
       const key = newKey();

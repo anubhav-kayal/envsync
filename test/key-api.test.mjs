@@ -90,3 +90,9 @@ test('the keys a person made are listed before they are removed, for those who m
   assert.equal((await read('/v1/organizations/o9/members/u2/service-keys')).status, 403);
   assert.deepEqual(calls[0].slice(1), ['u1', 'o1', 'u2']);
 });
+
+test('making a service key where the organization requires a second factor asks for one first', async () => {
+  const {change} = serve({createService: async () => ({problem: 'factor'})});
+  const refused = await change('POST', '/v1/projects/p1/keys', {name: 'CI', permissions: ['reports:read']});
+  assert.deepEqual([refused.status, refused.body.code], [403, 'factor_required']);
+});

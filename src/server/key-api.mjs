@@ -30,6 +30,7 @@ export function createKeyApi({data, sessions, origin, trustedProxies, limits, fa
       const read = readKeyInput(input);
       if ('wrong' in read) return fail(400, /** @type {string} */ (read.title), /** @type {string} */ (read.wrong));
       const made = await data.createService(userId, id, read, from);
+      if (made.problem === 'factor') return fail(403, 'This organization requires a second factor. Set one up on your account before you make a service key', 'factor_required');
       if (made.problem) return fail(409, 'The project has as many live keys as one may have. Revoke one first', 'key_limit');
       if (made.decision !== 'allow') return outcome(done, fail)(made);
       done(201, {...made.item, key: made.key});

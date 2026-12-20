@@ -73,6 +73,18 @@ export function postgresDirectory(store) {
     }),
 
     /**
+     * Whether the organization of a project, one the person belongs to, requires a second factor and they have none. A personal access key of
+     * such a person does not work there; their other access is not touched.
+     * @param {string} userId
+     * @param {string} project
+     */
+    lacksRequiredFactor: (userId, project) => store.within({'envsync.user': userId, 'envsync.project': project}, async client => {
+      const {rows: [found]} = await client.query(`SELECT o.require_second_factor AS required, u.has_factor AS "hasFactor"
+        FROM envsync_projects p JOIN envsync_organizations o ON o.id = p.organization_id JOIN envsync_members m ON m.organization_id = o.id AND m.user_id = $1 JOIN envsync_users u ON u.id = $1 WHERE p.id = $2`, [userId, project]);
+      return Boolean(found?.required && !found.hasFactor);
+    }),
+
+    /**
      * The person's role on the project and their name, or null when they cannot see it (or it does not exist).
      * Owners and administrators of its organization see every project; a member has their workspace role, and a
      * restricted project needs them to be listed for it.

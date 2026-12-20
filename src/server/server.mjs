@@ -181,6 +181,10 @@ export function application({
       // is no different from any wrong credential below, and is counted as one.
       if (decision !== 'allow' && keys && directory && token && keyDigest(token[1])) {
         const found = await keys.find(token[1]);
+        // A personal key works in an organization that requires a second factor only while its owner has one.
+        if (found?.kind === 'personal' && await directory.lacksRequiredFactor(found.userId, project)) {
+          return problem(response, 403, 'This organization requires a second factor, and the owner of this key has none', {}, 'factor_required');
+        }
         if (found) {
           const actions = permittedActions(found.permissions);
           const caller = found.kind === 'service' ? {kind: 'key', keyKind: 'service', project: found.project, actions}
