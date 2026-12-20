@@ -11,6 +11,8 @@ import {Account} from './routes/Account';
 import {Directory} from './routes/Directory';
 import {Join} from './routes/Join';
 import {OrgActivity} from './routes/OrgActivity';
+import {Project, tabs} from './routes/Project';
+import type {Tab} from './routes/Project';
 import {Pending} from './routes/Pending';
 import {People} from './routes/People';
 import {ReauthProvider} from './routes/Reauth';
@@ -43,6 +45,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   const {segments} = useRoute();
   const toast = useToast();
   const [organization, setOrganization] = useState<string | null>(null);
+  const [named, setNamed] = useState<{id: string; name: string} | null>(null);
   /** The page a signed-out visitor asked for, so signing in can return to it. */
   const wanted = useRef<string | null>(null);
   const hash = '#/' + segments.map(encodeURIComponent).join('/');
@@ -91,14 +94,17 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   }
   const crumbsFor = (label: string): Crumb[] => [{label: organization ?? 'Directory', href: '#/'}, {label}];
   const org = matchRoute(segments, 'org', ':address');
-  const project = matchRoute(segments, 'project', ':id');
+  const [, projectId, projectTab, projectKey] = segments[0] === 'project' ? segments : [];
+  const tab: Tab = (tabs as readonly string[]).includes(projectTab ?? '') ? projectTab as Tab : 'variables';
   const people = matchRoute(segments, 'org', ':address', 'people');
   const record = matchRoute(segments, 'org', ':address', 'activity');
   if (people) return frame(crumbsFor('People'), <People address={people.address ?? ''} />);
   if (record) return frame(crumbsFor('Activity'), <OrgActivity address={record.address ?? ''} />);
   if (matchRoute(segments, 'account')) return frame(crumbsFor('Your account'), <Account result={arrived.link} />);
   if (matchRoute(segments, 'report')) return frame(crumbsFor('Report'), <Report />);
-  if (project) return frame(crumbsFor(project.id ?? 'Project'), <Report project={project.id ?? null} />);
+  if (projectId && segments.length <= 4) {
+    return frame(crumbsFor(named?.id === projectId ? named.name : projectId), <Project key={projectId} id={projectId} tab={tab} explicit={Boolean(projectTab)} selected={projectKey ?? null} onName={name => setNamed({id: projectId, name})} />);
+  }
   if (org || segments.length === 0 || matchRoute(segments, 'sign-in')) return frame([{label: organization ?? 'Directory'}], <Directory address={org?.address ?? null} onOrganization={setOrganization} />);
   if (segments[0] === 'find') {
     return frame(crumbsFor('Find a variable'), <Pending title="Find a variable">Searching variable names across every project arrives with the variables release. Until then, open a project and filter its variables by name.</Pending>);
