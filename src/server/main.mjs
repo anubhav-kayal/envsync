@@ -14,7 +14,7 @@ import {ConfigError, migrate} from './migrations.mjs';
 import {OperatorError, runOperator} from './operator.mjs';
 import {checkOidcOrigin, readSettings} from './settings.mjs';
 import {startupProblems} from './startup.mjs';
-import {loadAssets} from './web-assets.mjs';
+import {bundleMissingMessage, loadAssets, loadBundle} from './web-assets.mjs';
 import {postgresStore, verifyRestrictedRole} from './store.mjs';
 
 async function start() {
@@ -72,6 +72,9 @@ async function start() {
   const retention = setInterval(() => { void runRetention(store, undefined, {accounts: settings.accounts}); }, 3600000);
   retention.unref();
   const assets = await loadAssets();
+  const bundle = await loadBundle();
+  if (bundle.size) for (const [path, asset] of bundle) assets.set(path, asset);
+  else console.warn(bundleMissingMessage);
   let oidc;
   let accounts;
   const people = postgresPeople(store);
