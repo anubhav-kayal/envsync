@@ -2,6 +2,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {addressBucket, clientAddress} from './client-address.mjs';
 import {bucketKey, rules} from './limits.mjs';
 import {codeDigest, normalizeCode} from './operator.mjs';
+import {acceptInvitation, invitationDigest} from './invitations.mjs';
 import {claimOrganizations} from './organizations.mjs';
 import {checkPassword, PasswordBusy, PasswordRejected} from './passwords.mjs';
 import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem, sessionCookie, sessionCookieName} from './sessions.mjs';
@@ -15,6 +16,8 @@ export function normalizeEmail(text) {
 
 /** The sign-in address is already used by another password account. */
 export class AddressTaken extends Error {}
+/** The invitation could not be used, so the account was not made. */
+export class InvitationInvalid extends Error {}
 
 const pendingName = '__Host-envsync-signin';
 const pendingSeconds = 600;
@@ -215,17 +218,25 @@ export function postgresPeople(store) {
       });
     },
 
+    /** Whether an invitation can still be used, without using it; the same answer for every reason it cannot. */
+    invitationLive: digest => store.within({'envsync.credential': digest}, async client => {
+      const {rowCount} = await client.query('SELECT 1 FROM envsync_invitations WHERE digest = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses', [digest]);
+      return rowCount === 1;
+    }),
+
     /**
      * Creates a person with a password. With a setup `code` the code is spent in the same transaction, so a
      * clash on the address leaves it usable and two people racing for one code cannot both succeed.
+     * With an `invitation` (a digest) the person joins its organization in the same transaction, and a failed
+     * invitation (throws InvitationInvalid) leaves nothing behind.
      * Returns the new id, the organizations the code names and those now claimed, or null when the code is not live.
-     * @param {{email: string, name: string, hash: string, code?: string | null}} input
+     * @param {{email: string, name: string, hash: string, code?: string | null, invitation?: string | null, from?: string | null}} input
      */
-    async register({email, name, hash, code = null}) {
+    async register({email, name, hash, code = null, invitation = null, from = null}) {
       const plain = code === null ? null : normalizeCode(code);
       if (code !== null && !plain) return null;
       const id = randomUUID();
-      const scope = {'envsync.user': id, ...(plain ? credential('setup', plain) : {})};
+      const scope = {'envsync.user': id, ...(plain ? credential('setup', plain) : {}), ...(invitation ? {'envsync.credential': invitation} : {})};
       return store.within(scope, async client => {
         let organizations = [];
         if (plain) {
@@ -242,7 +253,13 @@ export function postgresPeople(store) {
         await client.query('INSERT INTO envsync_credentials(user_id, password_hash) VALUES ($1, $2)', [id, hash]);
         // The organizations the operator named on the code become this person's, in the same transaction.
         const claimed = await claimOrganizations(client, id, name, organizations);
-        return {id, organizations, claimed};
+        let joined = null;
+        if (invitation) {
+          const accepted = await acceptInvitation(client, id, invitation, from);
+          if (accepted.problem) throw new InvitationInvalid();
+          joined = accepted.organization;
+        }
+        return {id, organizations, claimed, joined};
       });
     },
 
@@ -697,9 +714,14 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         return true;
       }
 
-      // Registration: a setup code, or open sign-up when the operator has chosen it.
+      // Registration: a setup code, an invitation, or open sign-up when the operator has chosen it.
       const withCode = input.code !== undefined && input.code !== null && input.code !== '';
-      if (!withCode && signup !== 'open') {
+      const invited = input.invitation !== undefined && input.invitation !== null && input.invitation !== '';
+      if (withCode && invited) {
+        refuse(400, 'Use a setup code or an invitation, not both', 'code');
+        return true;
+      }
+      if (!withCode && !invited && signup !== 'open') {
         refuse(403, 'Registration needs a setup code or an invitation', 'invite_only');
         return true;
       }
@@ -721,10 +743,20 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         await refused(401, 'That code is not valid', 'code');
         return true;
       }
+      const digest = invited ? invitationDigest(input.invitation) : null;
+      if (invited && !(digest && await people.invitationLive(digest))) {
+        await refused(401, 'That invitation is not valid', 'invitation');
+        return true;
+      }
       let created;
       try {
-        created = await people.register({email, name, hash: await hasher.hash(password), code: withCode ? input.code : null});
+        created = await people.register({email, name, hash: await hasher.hash(password), code: withCode ? input.code : null, invitation: digest,
+          from: trustedProxies ? clientAddress(request, trustedProxies) : null});
       } catch (error) {
+        if (error instanceof InvitationInvalid) {
+          await refused(401, 'That invitation is not valid', 'invitation');
+          return true;
+        }
         if (error instanceof PasswordBusy) {
           busy();
           return true;
@@ -739,7 +771,7 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         await refused(401, 'That code is not valid', 'code');
         return true;
       }
-      await startSession(request, response, created.id, 201, {ok: true}, reply);
+      await startSession(request, response, created.id, 201, created.joined ? {ok: true, organization: created.joined} : {ok: true}, reply);
       return true;
     },
   };
