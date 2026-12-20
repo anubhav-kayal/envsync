@@ -1071,6 +1071,29 @@ paths:
         '403': {$ref: '#/components/responses/WrongOrigin'}
         '409': {description: There is no second factor to back up, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/security:
+    get:
+      summary: Your own security record, newest first
+      description: >
+        What happened to your account rather than to an organization: a personal access key made or revoked, and a reset of
+        your second factors by an owner or an operator. Only you read it. Entries never contain a key or a code.
+      tags: [Sign-in]
+      security: [{browserSession: []}]
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {in: query, name: before, description: Cursor from the previous page's next field, schema: {type: string}}
+        - {in: query, name: action, description: 'Exact action, for example key.created', schema: {type: string}}
+        - {in: query, name: actor, description: 'Actor kind, person or operator', schema: {type: string}}
+        - {in: query, name: since, schema: {type: string, format: date-time}}
+        - {in: query, name: until, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: One page, in the same shape as an organization's activity
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object}}, next: {type: [string, 'null']}}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
   /v1/me/keys:
     get:
       summary: Your personal access keys, newest first, revoked and expired ones included
