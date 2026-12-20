@@ -36,7 +36,7 @@ test('every account route and method is described, and nothing undeclared sits b
   }
   const listed = new Set(accountRoutes);
   for (const [path, methods] of documented) {
-    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects') continue;
+    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects' || path.startsWith('/v1/me/keys')) continue;
     for (const method of Object.keys(methods)) assert.ok(listed.has(method.toUpperCase() + ' ' + path), method + ' ' + path + ' is documented but not a known account route');
   }
 });
@@ -53,5 +53,14 @@ test('the document names the cookie scheme, the origin header and the problem sh
   for (const name of ['browserSession:', 'Origin:', 'Problem:', 'SignInRequired:', 'Account:']) assert.ok(text.includes('\n    ' + name), name);
   for (const reference of text.matchAll(/'#\/components\/(\w+)\/(\w+)'/g)) {
     assert.ok(text.includes('\n  ' + reference[1] + ':') && text.includes('\n    ' + reference[2] + ':'), reference[0] + ' is not defined');
+  }
+});
+
+test('the access key, file-credential and removal routes are described, with the answers a caller can get', () => {
+  const documented = operations();
+  for (const route of ['GET /v1/me/keys', 'POST /v1/me/keys', 'DELETE /v1/me/keys/{key}', 'GET /v1/projects/{project}/keys', 'POST /v1/projects/{project}/keys',
+    'DELETE /v1/projects/{project}/keys/{key}', 'PUT /v1/projects/{project}/file-credentials', 'GET /v1/organizations/{organization}/members/{user}/service-keys']) {
+    const [method, path] = route.split(' ');
+    assert.ok(documented.get(path)?.[method.toLowerCase()], route + ' is missing from docs/openapi.yaml');
   }
 });

@@ -490,6 +490,22 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/members/{user}/service-keys:
+    get:
+      summary: The live service keys a member made, for the prompt before they are removed
+      description: Owners and administrators. Removing the member with `?revokeKeys=true` revokes these keys in the same step.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200':
+          description: The keys
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/AccessKey'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
   /v1/organizations/{organization}/leave:
     post:
       summary: Leave an organization
@@ -819,6 +835,122 @@ paths:
             schema: {type: object, required: [restricted], properties: {restricted: {type: boolean}}}
       responses:
         '200': {description: The new state, content: {application/json: {schema: {type: object, properties: {id: {type: string}, restricted: {type: boolean}}}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/me/keys:
+    get:
+      summary: Your personal access keys, newest first, revoked and expired ones included
+      description: A key is never shown again after it is made; each item has only a short hint to tell keys apart.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      responses:
+        '200':
+          description: Up to 100 keys
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/AccessKey'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+    post:
+      summary: Make a personal access key
+      description: >
+        Needs a sign-in within ten minutes. The key is in this answer and nowhere else. A personal key follows its owner:
+        it reaches only the projects its owner reaches now, and never more than the owner's role allows, whatever
+        permissions it was given. A person may have 25 live keys (code `key_limit`), and make 10 keys an hour (429).
+        Send it as a bearer token wherever a project credential is accepted, for example in `ENVSYNC_PUBLISH_TOKEN`.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccessKeyRequest'}
+      responses:
+        '201': {$ref: '#/components/responses/AccessKeyMade'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: The person has 25 live keys, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/keys/{key}:
+    delete:
+      summary: Revoke one of your personal keys
+      description: The key fails on its next request. Revoking a key that is revoked already is not an error.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {in: path, name: key, required: true, schema: {type: string}}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/keys:
+    get:
+      summary: The service keys of a project
+      description: Maintainers, administrators and the owner. A service key belongs to the project, not to a person.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Project'}]
+      responses:
+        '200':
+          description: Up to 100 keys
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/AccessKey'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Make a service key for a project
+      description: >
+        Needs a sign-in within ten minutes. A service key reaches its own project only, and never more than a
+        maintainer could do. The project may have 25 live keys. Making and revoking one is recorded in the project's activity.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccessKeyRequest'}
+      responses:
+        '201': {$ref: '#/components/responses/AccessKeyMade'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The project has 25 live keys, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/projects/{project}/keys/{key}:
+    delete:
+      summary: Revoke a service key of a project
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}, {in: path, name: key, required: true, schema: {type: string}}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/file-credentials:
+    put:
+      summary: Accept or refuse the projects file's credentials for this project
+      description: >
+        Administrators and the owner. Off, the reader, writer and maintainer tokens from the projects file are refused for
+        this project as if they were wrong, and no other project changes. Access keys and people are not affected.
+        An older server ignores this setting, so also remove the tokens from the file.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [accept], properties: {accept: {type: boolean}}}
+      responses:
+        '200': {description: The new state, content: {application/json: {schema: {type: object, properties: {id: {type: string}, fileCredentials: {type: boolean}}}}}}
         '400': {$ref: '#/components/responses/BadOrganizationRequest'}
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -1458,6 +1590,33 @@ components:
         email: {type: [string, 'null']}
         role: {enum: [owner, administrator, member]}
         joinedAt: {type: string, format: date-time}
+    AccessKey:
+      type: object
+      properties:
+        id: {type: string}
+        hint: {type: string, example: esk1_AbCd, description: The prefix and four characters; never enough to use the key}
+        name: {type: string}
+        kind: {enum: [personal, service]}
+        project: {type: [string, 'null']}
+        permissions: {type: array, items: {enum: ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write']}}
+        state: {enum: [active, expired, revoked]}
+        expiresAt: {type: [string, 'null'], format: date-time}
+        lastUsedAt: {type: [string, 'null'], format: date-time, description: Noted at most once a minute}
+        createdAt: {type: string, format: date-time}
+        createdBy: {type: string}
+    AccessKeyRequest:
+      type: object
+      required: [name, permissions]
+      properties:
+        name: {type: string, maxLength: 100}
+        permissions:
+          type: array
+          minItems: 1
+          items: {enum: ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write']}
+          description: >
+            reports:read opens reports, readiness, names and policy; reports:write publishes; policy:write edits policy and reads
+            the project's activity. The values permissions open nothing until stored values exist.
+        expiresAt: {type: [string, 'null'], description: A date or time in the future and within a year, or none}
     Invitation:
       type: object
       properties:
@@ -1498,6 +1657,23 @@ components:
         keys: {type: array, maxItems: 5000, items: {type: string}}
         coveredKeys: {type: array, maxItems: 5000, items: {type: string}}
   responses:
+    AccessKeyMade:
+      description: The key. It is in this answer only; keep it now.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/AccessKey'}
+              - type: object
+                properties:
+                  key: {type: string, example: esk1_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG}
+    CreationLimited:
+      description: This person made too many of these in the last hour. Wait the number of seconds in Retry-After.
+      headers:
+        Retry-After: {description: Seconds to wait, schema: {type: integer}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     Hidden:
       description: No such organization, or you are not in it (the same answer for both), or the member is not one
       content:
