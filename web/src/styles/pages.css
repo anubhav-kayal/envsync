@@ -33,7 +33,7 @@
 
 /* ---------- directory ---------- */
 .prow { grid-template-columns: minmax(200px, 1.3fr) minmax(220px, 1.1fr) minmax(190px, 1fr) 90px 20px; }
-.envs { display: flex; flex-direction: column; gap: 3px; }
+.envs { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
 .env-line { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; align-items: center; }
 /* The strip always fills its column, so its width never depends on how many variables there are. */
 .env-line .fp.mini { width: 100%; min-width: 0; }

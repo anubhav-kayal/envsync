@@ -158,6 +158,7 @@ test('New workspace adds one, reloads the directory and says so in a notice', as
 test('a mini fingerprint fills its column, so its width does not depend on the number of variables', async () => {
   const {readFile} = await import('node:fs/promises');
   const css = await readFile('web/src/styles/pages.css', 'utf8');
+  assert.match(css, /\.envs \{ display: flex; flex-direction: column; align-items: stretch;/, 'lines stretch to the column instead of shrinking to their bars');
   assert.match(css, /\.env-line \.fp\.mini \{[^}]*width: 100%;[^}]*min-width: 0;/);
   assert.match(css, /\.env-line \.fp\.mini i \{ min-width: 0; \}/);
   assert.match(css, /grid-template-columns: 34px minmax\(0, 1fr\)/, 'the label is fixed and the strip takes the rest');
