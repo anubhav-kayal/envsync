@@ -14,3 +14,8 @@ test('a card whose head holds a title and an action has its own padding, rule an
   assert.match(css, /\.card > \.card-head \{[^}]*padding: 10px 18px;[^}]*border-bottom/);
   assert.match(css, /\.card-head h3 \{[^}]*text-transform: uppercase;/);
 });
+
+test('a long key name wraps inside its row instead of widening the page at 375px', async () => {
+  const css = await readFile('web/src/styles/pages.css', 'utf8');
+  assert.match(css, /\.arows \.who2 b \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
+});

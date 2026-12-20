@@ -56,7 +56,7 @@
 .arows li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
 .arows li:first-child { border-top: 0; padding-top: 0; }
 .arows .who2 { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.arows .who2 b { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; flex-wrap: wrap; }
+.arows .who2 b { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
 .arows .who2 small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; }
 .facts dt { color: var(--muted); font-size: 13px; }
