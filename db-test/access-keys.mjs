@@ -126,6 +126,8 @@ test('removing a person lists their service keys, and can revoke them with the r
   assert.deepEqual((await keys.madeBy('owner', 'org', 'ann')).items, []);
   const count = await store.within({'envsync.user': 'owner', 'envsync.organization': 'org'}, client => revokeKeysMadeBy(client, 'org', 'maker', {kind: 'person', id: 'owner', label: 'Owner'}));
   assert.ok(count >= 1);
+  const labelled = await sql("SELECT subject_label FROM envsync_activity WHERE project = 'other' AND action = 'key.revoked' AND detail->>'reason' = 'maker removed'");
+  assert.deepEqual(labelled.map(row => row.subject_label), ['Other'], 'the project name, not its id');
   assert.equal(await keys.find(mine.key), null);
   assert.deepEqual((await keys.madeBy('owner', 'org', 'maker')).items, []);
 });

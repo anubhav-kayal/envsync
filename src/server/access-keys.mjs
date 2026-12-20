@@ -125,10 +125,13 @@ export function postgresKeys(store) {
  * @returns {Promise<number>} how many keys were revoked
  */
 export async function revokeKeysMadeBy(client, organization, target, actor, from = null) {
-  const {rows} = await client.query(`UPDATE envsync_tokens SET revoked_at = now() WHERE kind = 'service' AND organization_id = $1 AND created_by = $2 AND ${live}
-    RETURNING id, name, project_id AS project`, [organization, target]);
+  const {rows} = await client.query(`WITH gone AS (
+      UPDATE envsync_tokens SET revoked_at = now() WHERE kind = 'service' AND organization_id = $1 AND created_by = $2 AND ${live}
+      RETURNING id, name, project_id AS project
+    ) SELECT gone.id, gone.name, gone.project, coalesce(p.name, gone.project) AS label
+    FROM gone LEFT JOIN envsync_projects p ON p.id = gone.project`, [organization, target]);
   for (const key of rows) {
-    await recordOrganizationEvent(client, organization, {actor, action: 'key.revoked', subject: {kind: 'project', id: key.project, label: key.project},
+    await recordOrganizationEvent(client, organization, {actor, action: 'key.revoked', subject: {kind: 'project', id: key.project, label: key.label},
       detail: {key: key.id, name: key.name, kind: 'service', reason: 'maker removed'}, address: from});
   }
   return rows.length;
