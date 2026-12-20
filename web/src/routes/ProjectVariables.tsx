@@ -76,6 +76,8 @@ export function ProjectVariables({report, project, selected, received}: {report:
       navigate(hrefFor('project', project, 'variables', key));
     }
   }
+  // One row is a tab stop, so a long matrix is passed in one Tab; the arrow keys move between the rows.
+  const stop = (shown.find(variable => variable.key === current?.key) ?? shown[0])?.key;
   const verdict = current ? verdictOf(current, environments) : null;
   const columns = {'--cols': environments.length} as CSSProperties;
   return (
@@ -94,7 +96,7 @@ export function ProjectVariables({report, project, selected, received}: {report:
         <div className="matrix" role="grid" aria-label="Variables by environment" style={columns}>
           <div className="mrow headrow" role="row"><span role="columnheader">VARIABLE</span>{environments.map(name => <span key={name} role="columnheader">{name}</span>)}</div>
           {shown.map((variable, index) => (
-            <div key={variable.key} className="mrow" role="row" tabIndex={0} aria-selected={variable.key === current?.key} ref={element => { rows.current[index] = element; }}
+            <div key={variable.key} className="mrow" role="row" tabIndex={variable.key === stop ? 0 : -1} aria-selected={variable.key === current?.key} ref={element => { rows.current[index] = element; }}
               onClick={() => navigate(hrefFor('project', project, 'variables', variable.key))} onKeyDown={event => move(event, index, variable.key)}>
               <span className="key" role="gridcell"><b>{variable.key}</b><small>{variable.references.length} {variable.references.length === 1 ? 'reference' : 'references'}</small></span>
               {variable.cells.map((cell, at) => <span key={environments[at]} role="gridcell"><span className="cell-env">{environments[at]}</span><State kind={cell}>{words[cell]}</State></span>)}

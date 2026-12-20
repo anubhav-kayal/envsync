@@ -155,3 +155,12 @@ test('a project that is not in the directory opens the plain report at its bare 
   await screen.findByText('Configuration review');
   assert.ok(record);
 });
+
+test('only one variable row is a tab stop, so a long matrix is passed in one Tab', async () => {
+  show(projectServer());
+  const grid = await screen.findByRole('grid');
+  const rows = within(grid).getAllByRole('row').slice(1);
+  assert.ok(rows.length > 1);
+  assert.deepEqual(rows.map(row => row.getAttribute('tabindex')).filter(value => value === '0').length, 1);
+  assert.equal(rows.filter(row => row.getAttribute('tabindex') === '-1').length, rows.length - 1);
+});
