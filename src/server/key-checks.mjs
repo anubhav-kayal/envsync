@@ -9,7 +9,7 @@ const context = id => ({purpose: 'key-check', scope: id});
  * Where sealed secrets live. Their existence is why a missing key file stops startup. Each later feature that seals
  * something adds its table here. The startup scope lets the server see that a row exists, never what it says.
  */
-export const sealedSources = [];
+export const sealedSources = [{table: 'envsync_totp'}];
 
 /**
  * Compares the key file with what the database remembers. Every key already recorded must be in the file and open
