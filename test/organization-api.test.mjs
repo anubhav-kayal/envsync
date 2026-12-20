@@ -17,7 +17,7 @@ function serve(data = {}, people = {}) {
     return data[name]?.(...args);
   };
   const organizations = createOrganizationApi({
-    data: /** @type {any} */ ({list: record('list'), get: record('get'), create: record('create'), update: record('update'), transfer: record('transfer')}),
+    data: /** @type {any} */ ({list: record('list'), get: record('get'), create: record('create'), update: record('update'), transfer: record('transfer'), remove: record('remove')}),
     members: /** @type {any} */ ({list: async (...args) => { calls.push(['members', ...args]); return people.list?.(...args); }, setRole: async (...args) => { calls.push(['setRole', ...args]); return people.setRole?.(...args); },
       remove: async (...args) => { calls.push(['remove', ...args]); return people.remove?.(...args); }, leave: async (...args) => { calls.push(['leave', ...args]); return people.leave?.(...args); }}),
     sessions: {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date()}
@@ -136,4 +136,17 @@ test('removing and leaving answer like any other change, and carry no body', asy
   assert.equal((await send('POST', '/v1/organizations/o1/leave', {headers})).body.code, 'owner');
   assert.equal((await send('DELETE', '/v1/organizations/o1/members/u2', {headers: {cookie}})).status, 403, 'the origin is still checked');
   assert.deepEqual(calls.map(call => call[0]), ['remove', 'leave']);
+});
+
+test('deleting an organization needs a recent sign-in and the owner role, and answers like any other change', async () => {
+  const outcomes = {o1: {decision: 'allow'}, o2: {decision: 'forbid'}, o3: {decision: 'hide'}};
+  const {send, change, calls} = serve({remove: async (_user, id) => outcomes[id]});
+  const old = await send('DELETE', '/v1/organizations/o1', {headers: {cookie: sessionCookieName + '=' + 'o'.repeat(30), origin}});
+  assert.deepEqual([old.status, old.body.code], [403, 'recent_signin']);
+  assert.deepEqual(calls, []);
+  assert.equal((await send('DELETE', '/v1/organizations/o1', {headers: {cookie}})).body.code, 'origin');
+  assert.equal((await send('DELETE', '/v1/organizations/o1', {headers: {cookie, origin}})).status, 200);
+  assert.equal((await send('DELETE', '/v1/organizations/o2', {headers: {cookie, origin}})).status, 403);
+  assert.equal((await send('DELETE', '/v1/organizations/o3', {headers: {cookie, origin}})).status, 404);
+  assert.deepEqual(calls.map(call => call[0]), ['remove', 'remove', 'remove']);
 });

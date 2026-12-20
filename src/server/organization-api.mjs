@@ -64,6 +64,7 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
         throw error;
       }
     }},
+    {method: 'DELETE', pattern: new RegExp('^/v1/organizations/' + identifier + '$'), body: false, recent: true, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
     {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/transfer$'), body: true, recent: true, async run({userId, id, input, from, done, fail}) {
       if (typeof input.userId !== 'string' || !input.userId || input.userId.length > 200) return fail(400, 'Choose a member of this organization', 'target');
       const outcome = await data.transfer(userId, id, input.userId, from);

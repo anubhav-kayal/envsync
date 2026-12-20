@@ -12,7 +12,7 @@ const cookie = sessionCookieName + '=' + 'c'.repeat(30);
 /** A server over fake project data; `calls` records what reached it. */
 function serve(data = {}) {
   const calls = [];
-  const fake = Object.fromEntries(['list', 'get', 'create', 'update'].map(name => [name, async (...args) => {
+  const fake = Object.fromEntries(['list', 'get', 'create', 'update', 'remove'].map(name => [name, async (...args) => {
     calls.push([name, ...args]);
     return data[name]?.(...args);
   }]));
@@ -60,4 +60,15 @@ test('creating and editing check the name and description, and a role that may n
   assert.equal((await change('PATCH', '/v1/projects/p1', {name: ' '})).body.code, 'name');
   assert.equal((await change('PATCH', '/v1/projects/p1', {description: 'ok'})).status, 403);
   assert.deepEqual(calls.map(call => call[0]), ['create', 'update']);
+});
+
+test('deleting a project is a change by the exact origin, and answers 404 or 403 as the role table says', async () => {
+  const outcomes = {w1: {decision: 'allow'}, w2: {decision: 'forbid'}, w3: {decision: 'hide'}};
+  const {send, calls} = serve({remove: async (_user, id) => outcomes[id.replace('p', 'w')]});
+  const url = id => '/v1/projects/p' + id;
+  assert.equal((await send('DELETE', url('1'), {headers: {cookie}})).body.code, 'origin');
+  assert.deepEqual(calls, []);
+  const answers = [];
+  for (const id of ['1', '2', '3']) answers.push((await send('DELETE', url(id), {headers: {cookie, origin}})).status);
+  assert.deepEqual(answers, [200, 403, 404]);
 });

@@ -12,7 +12,7 @@ const cookie = sessionCookieName + '=' + 'c'.repeat(30);
 /** A server over fake workspace data; `calls` records what reached it. */
 function serve(data = {}) {
   const calls = [];
-  const fake = Object.fromEntries(['list', 'get', 'create', 'update', 'members', 'setMember', 'removeMember'].map(name => [name, async (...args) => {
+  const fake = Object.fromEntries(['list', 'get', 'create', 'update', 'members', 'setMember', 'removeMember', 'remove'].map(name => [name, async (...args) => {
     calls.push([name, ...args]);
     return data[name]?.(...args);
   }]));
@@ -64,4 +64,15 @@ test('putting a person in a workspace names one of three roles, and removing car
   assert.equal((await change('PUT', '/v1/workspaces/w1/members/bad', {role: 'viewer'})).body.code, 'target');
   assert.equal((await send('DELETE', '/v1/workspaces/w1/members/u2', {headers: {cookie, origin}})).status, 404);
   assert.deepEqual(calls.map(call => call[0]), ['setMember', 'setMember', 'removeMember']);
+});
+
+test('deleting a workspace is a change by the exact origin, and answers 404 or 403 as the role table says', async () => {
+  const outcomes = {w1: {decision: 'allow'}, w2: {decision: 'forbid'}, w3: {decision: 'hide'}};
+  const {send, calls} = serve({remove: async (_user, id) => outcomes[id.replace('p', 'w')]});
+  const url = id => '/v1/workspaces/w' + id;
+  assert.equal((await send('DELETE', url('1'), {headers: {cookie}})).body.code, 'origin');
+  assert.deepEqual(calls, []);
+  const answers = [];
+  for (const id of ['1', '2', '3']) answers.push((await send('DELETE', url(id), {headers: {cookie, origin}})).status);
+  assert.deepEqual(answers, [200, 403, 404]);
 });

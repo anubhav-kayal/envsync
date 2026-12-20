@@ -1,4 +1,4 @@
-import {createRouteRunner, forbidden, identifier} from './api-routes.mjs';
+import {answer, createRouteRunner, forbidden, identifier} from './api-routes.mjs';
 import {cleanName} from './organizations.mjs';
 import {cleanDescription} from './workspaces.mjs';
 
@@ -32,6 +32,7 @@ export function createProjectApi({data, sessions, origin, trustedProxies}) {
       if (!Object.keys(changes).length) return fail(400, 'Send a name or a description', 'body');
       outcome(done, fail)(await data.update(userId, id, changes, from));
     }},
+    {method: 'DELETE', pattern: one, body: false, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
   ];
   return createRouteRunner({routes, sessions, origin, trustedProxies});
 }

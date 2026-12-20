@@ -41,6 +41,7 @@ export function createWorkspaceApi({data, sessions, origin, trustedProxies}) {
       const result = await data.update(userId, id, changes, from).catch(conflict(fail));
       if (result) outcome(done, fail)(result);
     }},
+    {method: 'DELETE', pattern: one, body: false, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
     {method: 'GET', pattern: people, body: false, run: async ({userId, id, done, fail}) => outcome(done, fail)(await data.members(userId, id))},
     {method: 'PUT', pattern: person, body: true, async run({userId, id, target, input, from, done, fail}) {
       if (!workspaceRoles.includes(input.role)) return fail(400, 'Use maintainer, consumer or viewer', 'role');

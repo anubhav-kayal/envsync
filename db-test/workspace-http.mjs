@@ -64,3 +64,21 @@ test('projects are made, read and edited through the routes, and a stranger gets
   assert.equal((await outsider.send('PATCH', '/v1/projects/' + project.id, {name: 'X'})).status, 404);
   assert.equal((await outsider.get('/v1/projects/nothing-here')).status, 404, 'the same answer for a project that does not exist');
 });
+
+test('deleting goes through the routes: a project, a workspace, then the organization, which needs a recent sign-in', async () => {
+  const ann = await person('Anna');
+  const org = await (await ann.post('/v1/organizations', {name: 'Gone Soon'})).json();
+  const space = await (await ann.post('/v1/organizations/' + org.id + '/workspaces', {name: 'One'})).json();
+  const keep = await (await ann.post('/v1/workspaces/' + space.id + '/projects', {name: 'Keep'})).json();
+  const drop = await (await ann.post('/v1/workspaces/' + space.id + '/projects', {name: 'Drop'})).json();
+  const outsider = await person('Outa');
+  assert.equal((await outsider.send('DELETE', '/v1/projects/' + drop.id)).status, 404);
+  assert.equal((await ann.send('DELETE', '/v1/projects/' + drop.id)).status, 200);
+  assert.equal((await ann.get('/v1/projects/' + drop.id)).status, 404);
+  assert.equal((await outsider.send('DELETE', '/v1/workspaces/' + space.id)).status, 404);
+  assert.equal((await ann.send('DELETE', '/v1/workspaces/' + space.id)).status, 200);
+  assert.equal((await ann.get('/v1/projects/' + keep.id)).status, 404, 'its projects went with it');
+  assert.equal((await outsider.send('DELETE', '/v1/organizations/' + org.id)).status, 404);
+  assert.equal((await ann.send('DELETE', '/v1/organizations/' + org.id)).status, 200);
+  assert.equal((await ann.get('/v1/organizations/' + org.id)).status, 404);
+});
