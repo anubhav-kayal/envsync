@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import type {ReactNode} from 'react';
 import {explain} from '../api';
 import {Button, ButtonLink} from '../components/Button';
 import {Field} from '../components/Field';
@@ -39,10 +40,12 @@ const reasons: Record<string, string> = {
  * setup code or an invitation, and recovery. `invitation` is the code of the invitation being answered, if any, and
  * `returnTo` the page a provider sign-in should come back to.
  */
-export function SignIn({reason, invitation = null, returnTo = null, onSignedIn}: {
+export function SignIn({reason, invitation = null, returnTo = null, offer, onSignedIn}: {
   reason?: string | null;
   invitation?: string | null;
   returnTo?: string | null;
+  /** What to show on the dark side beside the sample, such as the invitation being answered. */
+  offer?: ReactNode;
   onSignedIn: (joined?: Joined) => Promise<void>;
 }) {
   const {call, methods, assign} = useServices();
@@ -74,7 +77,7 @@ export function SignIn({reason, invitation = null, returnTo = null, onSignedIn}:
   }
   return (
     <div className="split">
-      <Showcase />
+      <Showcase>{offer}</Showcase>
       <section className="form-side" aria-labelledby="sign-in-title">
         <div className="form">
           <h2 id="sign-in-title" tabIndex={-1} ref={heading}>{titles[mode]}</h2>
