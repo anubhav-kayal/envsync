@@ -207,3 +207,15 @@ test('the return page is never part of the address sent to the provider, and sta
   assert.equal(started.location.includes('return'), false);
   assert.match(started.cookie, /^__Host-envsync-flow=[\w-]+; .*HttpOnly/);
 });
+
+test('an invitation digest started with the flow reaches the hook, and is not in the provider address', async () => {
+  const seen = [];
+  const {oidc, callback} = withHook(async (_claims, _request, flow) => { seen.push(flow); return {location: '/'}; }, {sub: 's', email: 'a@example.test', email_verified: true});
+  const started = oidc.startSignIn({invitation: 'abc123digest', returnTo: '#/people'});
+  assert.equal(started.location.includes('abc123'), false);
+  await callback(started);
+  assert.deepEqual(seen, [{link: undefined, returnTo: '#/people', invitation: 'abc123digest'}]);
+  const bare = withHook(async (_claims, _request, flow) => { seen.push(flow); return {location: '/'}; }, {sub: 's'});
+  await bare.callback(bare.oidc.startSignIn());
+  assert.deepEqual(seen[1], {link: undefined}, 'nothing is added when nothing was asked');
+});

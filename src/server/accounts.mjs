@@ -218,6 +218,9 @@ export function postgresPeople(store) {
       });
     },
 
+    /** Uses an invitation for a signed-in person; see acceptInvitation. */
+    acceptInvitation: (userId, digest, from = null) => store.within({'envsync.user': userId, 'envsync.credential': digest}, client => acceptInvitation(client, userId, digest, from)),
+
     /** Whether an invitation can still be used, without using it; the same answer for every reason it cannot. */
     invitationLive: digest => store.within({'envsync.credential': digest}, async client => {
       const {rowCount} = await client.query('SELECT 1 FROM envsync_invitations WHERE digest = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses', [digest]);
@@ -304,7 +307,7 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
  *   pause?: (seconds: number) => Promise<void>, onSignOut?: (request: object) => void, listed?: (subject: string) => boolean,
  *   oidc?: {startLink(userId: string): {location: string, cookie: string},
- *     startSignIn(options: {returnTo?: string | null}): {location: string, cookie: string}}}} options
+ *     startSignIn(options: {returnTo?: string | null, invitation?: string | null}): {location: string, cookie: string}}}} options
  */
 export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined, pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000))}) {
   /** Starts a session and answers with its cookie, returning true. Any session this browser already had ends first. */
@@ -318,10 +321,20 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
   }
 
   /** Starts a session for the browser that made the request and says where to send it: the page it asked for, if any. */
-  async function begin(request, userId, returnTo = undefined) {
+  async function begin(request, userId, returnTo = undefined, query = '') {
     await sessions.end(readCookie(request, sessionCookieName));
     const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies)});
-    return {location: '/' + (returnRoute(returnTo) ?? ''), token, cookies: [sessionCookie(token)]};
+    return {location: '/' + query + (returnRoute(returnTo) ?? ''), token, cookies: [sessionCookie(token)]};
+  }
+
+  /** The caller's address for the record, only when trusted proxies say it can be believed. */
+  const seenFrom = request => trustedProxies ? clientAddress(request, trustedProxies) : null;
+
+  /** Signs a person in after a provider sign-in, using the invitation the flow carried: where they are sent says how it went. */
+  async function beginWithInvitation(request, userId, {returnTo, invitation}) {
+    if (!invitation) return begin(request, userId, returnTo);
+    const used = await people.acceptInvitation(userId, invitation, seenFrom(request));
+    return begin(request, userId, returnTo, used.problem ? '?invitation=invalid' : '?joined=' + encodeURIComponent(used.organization.address));
   }
 
   /**
@@ -517,9 +530,11 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
      * @param {{issuer: string, subject: string, email?: unknown, emailVerified: boolean, name?: unknown}} claims
      * @param {{headers: Record<string, string | string[] | undefined>}} request
      * `returnTo` is the dashboard page to come back to, kept with the flow and with a choice that is waiting.
-     * @param {{link?: string, returnTo?: string}} [flow]
+     * With an `invitation` digest, an unknown identity may make an account whatever sign-up says, and whoever signs
+     * in joins its organization; the address says how that went (`?joined=` and the organization, or `?invitation=invalid`).
+     * @param {{link?: string, returnTo?: string, invitation?: string}} [flow]
      */
-    async oidcSignIn(claims, request, {link, returnTo} = {}) {
+    async oidcSignIn(claims, request, {link, returnTo, invitation} = {}) {
       const {issuer, subject} = claims;
       if (link) {
         const session = await sessions.find(readCookie(request, sessionCookieName));
@@ -528,14 +543,14 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         return {location: '/?link=' + (result === 'taken' ? 'taken' : 'done')};
       }
       const existing = await people.findIdentity(issuer, subject);
-      if (existing) return begin(request, existing, returnTo);
-      if (signup !== 'open' && !listed(subject)) return {location: '/?sign-in=invite_only'};
+      if (existing) return beginWithInvitation(request, existing, {returnTo, invitation});
+      if (signup !== 'open' && !listed(subject) && !(invitation && await people.invitationLive(invitation))) return {location: '/?sign-in=invite_only'};
       const email = normalizeEmail(claims.email);
       const person = {issuer, subject, email, emailVerified: claims.emailVerified === true && email !== null, name: cleanName(claims.name)};
       const made = await people.signUpIdentity(person);
-      if (made.id) return begin(request, made.id, returnTo);
+      if (made.id) return beginWithInvitation(request, made.id, {returnTo, invitation});
       const secret = newToken();
-      await people.pending.save(secret, returnRoute(returnTo) ? {...person, returnTo} : person);
+      await people.pending.save(secret, {...person, ...invitation ? {invitation} : {}, ...returnRoute(returnTo) ? {returnTo} : {}});
       return {location: '/?sign-in=choose', cookies: [pendingCookie(secret)]};
     },
 
@@ -632,9 +647,20 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       }
 
       if (path === '/auth/oidc/start') {
-        // A provider sign-in that comes back to a page, with the page kept on the server and not in the provider's address.
+        // A provider sign-in that carries an invitation and a page to come back to, kept on the server with the flow.
         if (!oidc) return refuse(404, 'Provider sign-in is not set up', 'no_oidc'), true;
-        const started = oidc.startSignIn({returnTo: returnRoute(input.returnTo)});
+        let digest = null;
+        if (input.invitation !== undefined && input.invitation !== null && input.invitation !== '') {
+          const tries = bucketKey('code-address', place);
+          const held = await limits.check(tries);
+          if (held) return wait(held), true;
+          digest = invitationDigest(input.invitation);
+          if (!(digest && await people.invitationLive(digest))) {
+            const after = await limits.fail(tries, rules.address);
+            return (after ? wait(after) : refuse(404, 'That invitation is not valid', 'invitation')), true;
+          }
+        }
+        const started = oidc.startSignIn({returnTo: returnRoute(input.returnTo), invitation: digest});
         reply(response, 200, {url: started.location}, 'application/json', {'set-cookie': started.cookie});
         return true;
       }
@@ -678,7 +704,13 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
             return true;
           }
         }
+        /** @type {Record<string, unknown>} */
         const body = returnRoute(chosen.returnTo) ? {ok: true, returnTo: chosen.returnTo} : {ok: true};
+        if (chosen.invitation) {
+          const used = await people.acceptInvitation(userId, chosen.invitation, seenFrom(request));
+          if (used.problem) body.invitation = 'invalid';
+          else body.organization = used.organization;
+        }
         if (!await startSession(request, response, userId, path === '/auth/oidc/link' ? 200 : 201, body, reply, [pendingCookie('', 0)], linkedHash)) changed();
         return true;
       }

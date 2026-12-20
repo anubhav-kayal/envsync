@@ -37,8 +37,8 @@ function redirect(response, location, cookies) {
  * browser, any cookies to set, and the session token when one was started, which also keys the in-memory
  * session that opens the projects `oidc.json` lists for that subject. Without it, accounts mode behaves
  * as today's mode does: only listed subjects sign in, with an in-memory session.
- * A flow can also carry a `returnTo` dashboard route (a validated fragment such as "#/projects/billing"), kept
- * with the flow on the server and handed to `onSignIn`, never put in the provider's address.
+ * A flow can also carry a `returnTo` dashboard route (a validated fragment such as "#/projects/billing") and an
+ * `invitation` digest, kept with the flow on the server and handed to `onSignIn`, never put in the provider's address.
  * `subjects` (accounts mode) answers which provider subjects the person behind a request's live database
  * session has linked for this issuer, or an empty list without a live session. When it is given, project
  * access comes only from those subjects and only after `refresh(request)` has asked it, so ending a session,
@@ -46,7 +46,7 @@ function redirect(response, location, cookies) {
  * @param {{accounts?: boolean, warn?: (message: string) => void,
  *   subjects?: (request: object) => Promise<string[]>,
  *   onSignIn?: (claims: {issuer: string, subject: string, email?: unknown, emailVerified: boolean, name?: unknown},
- *     request: object, flow: {link?: string, returnTo?: string}) => Promise<{location: string, cookies?: string[], token?: string}>}} [options]
+ *     request: object, flow: {link?: string, returnTo?: string, invitation?: string}) => Promise<{location: string, cookies?: string[], token?: string}>}} [options]
  */
 export function createOIDC(config, clientSecret, projects, request = fetch, verify = jwtVerify, options = {}) {
   const {accounts = false, warn = console.warn, onSignIn = undefined, subjects = undefined} = options;
@@ -136,8 +136,8 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
     /** Starts a flow whose result is added to an account that is already signed in. Returns the provider address and the flow cookie. */
     startLink: userId => begin(userId),
 
-    /** Starts a sign-in that comes back to a dashboard page once the provider has answered. */
-    startSignIn: ({returnTo = null} = {}) => begin(undefined, {returnTo: returnRoute(returnTo) ?? undefined}),
+    /** Starts a sign-in that comes back to a dashboard page, or uses an invitation (a digest), once the provider has answered. Either may be absent. */
+    startSignIn: ({returnTo = null, invitation = null} = {}) => begin(undefined, {returnTo: returnRoute(returnTo) ?? undefined, invitation: invitation ?? undefined}),
 
     /** Looks up the person's live session and linked identities; call before asking about access, once per request. */
     async refresh(req) {
@@ -211,7 +211,7 @@ export function createOIDC(config, clientSecret, projects, request = fetch, veri
             const result = await onSignIn({
               issuer: config.issuer, subject: payload.sub, email: payload.email,
               emailVerified: payload.email_verified === true, name: payload.name,
-            }, req, {link: flow.link, ...flow.returnTo ? {returnTo: flow.returnTo} : {}});
+            }, req, {link: flow.link, ...flow.returnTo ? {returnTo: flow.returnTo} : {}, ...flow.invitation ? {invitation: flow.invitation} : {}});
             if (result.token) {
               sessions.delete(cookie(req, cookieName));
               if (!subjects && members.has(payload.sub)) save(sessions, result.token, {subject: payload.sub}, 12 * 3600);
