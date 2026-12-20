@@ -106,6 +106,12 @@ export function postgresFactors(store, keyring, now = Date.now, passkeys = undef
         return rowCount === 1;
       }),
     },
+    /** What the person can answer a second step with, in the order to offer them. Recovery codes only back up another factor. */
+    methods: userId => store.within(mine(userId), async client => {
+      const {rows: [row]} = await client.query(`SELECT EXISTS (SELECT 1 FROM envsync_totp WHERE user_id = $1 AND secret IS NOT NULL) AS authenticator,
+        EXISTS (SELECT 1 FROM envsync_passkeys WHERE user_id = $1) AS passkey`, [userId]);
+      return [...row.authenticator ? ['authenticator'] : [], ...row.passkey ? ['passkey'] : [], 'recovery'];
+    }),
     /** Whether the person must pass a second step to sign in. */
     hasFactor: userId => store.within(mine(userId), async client => {
       const {rows: [row]} = await client.query('SELECT has_factor FROM envsync_users WHERE id = $1', [userId]);

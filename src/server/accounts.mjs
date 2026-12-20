@@ -324,6 +324,8 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
 export function createAccounts({people, sessions, factors = undefined, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined, pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000))}) {
   /** Whether this person must pass a second step before a session is made. */
   const needsSecond = async userId => factors !== undefined && await factors.hasFactor(userId);
+  /** What this person can answer the second step with: an authenticator app, a passkey, or a recovery code. */
+  const secondMethods = async userId => factors.methods ? factors.methods(userId) : ['authenticator', 'recovery'];
 
   /**
    * Starts a session and answers with its cookie, returning true. Any session this browser already had ends first.
@@ -333,7 +335,7 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
     if (await needsSecond(userId)) {
       const secret = await factors.secondStep.start(userId, {after: body, passwordHash});
       if (!secret) return false;
-      reply(response, 200, {second_step: true, methods: ['authenticator', 'recovery']}, 'application/json', {'set-cookie': [secondCookie(secret), ...more]});
+      reply(response, 200, {second_step: true, methods: await secondMethods(userId)}, 'application/json', {'set-cookie': [secondCookie(secret), ...more]});
       return true;
     }
     await sessions.end(readCookie(request, sessionCookieName));
@@ -595,6 +597,14 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
     async route({request, response, url, parseBody, reply, problem}) {
       const path = url.pathname;
       if (path.startsWith('/v1/me') && await api({request, response, url, parseBody, reply, problem})) return true;
+      if (request.method === 'GET' && path === '/v1/auth/second') {
+        // What the waiting sign-in can be answered with, so the screen offers only that. Nothing about the person.
+        const secret = readCookie(request, secondName);
+        const waiting = secret && factors ? await factors.secondStep.peek(secret) : null;
+        if (!waiting) return problem(response, 401, 'This sign-in has expired. Sign in again.', {'set-cookie': secondCookie('', 0)}, 'expired'), true;
+        reply(response, 200, {methods: await secondMethods(waiting.userId)});
+        return true;
+      }
       if (request.method === 'GET' && path === '/v1/auth/oidc/pending') {
         const secret = readCookie(request, pendingName);
         const waiting = secret ? await people.pending.peek(secret) : null;
@@ -603,7 +613,7 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
         reply(response, 200, {email: waiting.email, name: waiting.name, verified: waiting.emailVerified});
         return true;
       }
-      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout', '/auth/oidc/continue', '/auth/oidc/link', '/auth/oidc/start', '/auth/second'].includes(path)) return false;
+      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout', '/auth/oidc/continue', '/auth/oidc/link', '/auth/oidc/start', '/auth/second', '/auth/second/passkey'].includes(path)) return false;
       const refuse = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
       const busy = () => refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'});
       const wait = seconds => refuse(429, 'Too many attempts', 'limited', {'retry-after': String(seconds)});
@@ -683,6 +693,21 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
         return true;
       }
 
+      if (path === '/auth/second/passkey') {
+        // The one-time challenge a passkey signs for this waiting sign-in. It counts against the same limits as a code.
+        if (!factors?.passkeys) return refuse(404, 'Passkeys are not set up', 'no_second_step'), true;
+        const secret = readCookie(request, secondName);
+        const waiting = secret ? await factors.secondStep.peek(secret) : null;
+        if (!secret || !waiting) return refuse(401, 'This sign-in has expired. Sign in again.', 'expired', {'set-cookie': secondCookie('', 0)}), true;
+        let held = 0;
+        for (const key of [bucketKey('second-token', secret), bucketKey('second-user', waiting.userId), bucketKey('second-address', place)]) held = Math.max(held, await limits.check(key));
+        if (held) return wait(held), true;
+        const options = await factors.passkeys.beginAssertion(waiting.userId, 'second:' + secret);
+        if (!options) return refuse(404, 'You have no passkey to use', 'no_passkey'), true;
+        reply(response, 200, options);
+        return true;
+      }
+
       if (path === '/auth/second') {
         if (!factors) return refuse(404, 'Second steps are not set up', 'no_second_step'), true;
         const secret = readCookie(request, secondName);
@@ -696,11 +721,15 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
         let held = 0;
         for (const [key] of buckets) held = Math.max(held, await limits.check(key));
         if (held) return wait(held), true;
-        const authenticator = typeof input.code === 'string';
-        if (authenticator === (typeof input.recovery === 'string')) return refuse(400, 'Send an authenticator code or a recovery code', 'code'), true;
+        const sent = ['code', 'recovery', 'passkey'].filter(name => input[name] !== undefined);
+        const malformed = sent.length !== 1 || (sent[0] === 'passkey' ? !factors.passkeys || !input.passkey || typeof input.passkey !== 'object' : typeof input[sent[0]] !== 'string');
+        if (malformed) return refuse(400, 'Send an authenticator code, a passkey or a recovery code', 'code'), true;
+        const authenticator = sent[0] === 'code';
         let good;
         try {
-          good = authenticator ? await factors.totp.verify(userId, input.code) : await factors.recovery.spend(userId, input.recovery);
+          good = authenticator ? await factors.totp.verify(userId, input.code)
+            : sent[0] === 'passkey' ? await factors.passkeys.assert(userId, 'second:' + secret, input.passkey)
+              : await factors.recovery.spend(userId, input.recovery);
         } catch (error) {
           if (!(error instanceof FactorsUnavailable)) throw error;
           return refuse(503, 'Authenticator codes cannot be checked without the key file', 'unavailable'), true;
@@ -728,7 +757,7 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
         await sessions.end(readCookie(request, sessionCookieName));
         const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies), secondFactor: true});
         const {query = '', ...rest} = done.after;
-        const body = {...rest, ok: true, ...(query ? {query} : {}), ...(authenticator ? {} : {recovery: await factors.recovery.remaining(userId)})};
+        const body = {...rest, ok: true, ...(query ? {query} : {}), ...(sent[0] === 'recovery' ? {recovery: await factors.recovery.remaining(userId)} : {})};
         reply(response, 200, body, 'application/json', {'set-cookie': [sessionCookie(token), secondCookie('', 0)]});
         return true;
       }

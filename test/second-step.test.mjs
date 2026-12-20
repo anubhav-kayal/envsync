@@ -11,7 +11,7 @@ const origin = 'https://envsync.example.test';
 const strong = 'correct horse battery';
 
 /** One person with an authenticator whose only good code is "123456" and one recovery code, all in memory. */
-async function running() {
+async function running(extra = {}) {
   const hasher = createPasswordHasher({derive: async (password, salt, length) => createHash('sha256').update(String(password)).update(salt).digest().subarray(0, length)});
   const hash = await hasher.hash(strong);
   const sessions = new Map();
@@ -39,6 +39,7 @@ async function running() {
       async spend(userId, code) { if (code !== 'ABCD-EFGH-JKMN-PQRS' || spentCodes.has(code)) return false; spentCodes.add(code); state.recoveryLeft--; return true; },
       async remaining() { return {left: state.recoveryLeft, low: false}; },
     },
+    ...extra,
   };
   const trustedProxies = parseTrustedProxies('none');
   const accounts = createAccounts({people, sessions: /** @type {any} */ (session), factors: /** @type {any} */ (factors), hasher, limits: memoryLimits(), origin, trustedProxies, signup: 'invite', pause: async () => {}});
@@ -97,6 +98,72 @@ test('a wrong or malformed code is refused, five end the wait, and a recovery co
     await app.send('POST', '/auth/password', password);
     const done = await app.send('POST', '/auth/second', {recovery: 'ABCD-EFGH-JKMN-PQRS'});
     assert.deepEqual(done.body, {ok: true, recovery: {left: 7, low: false}});
+  } finally {
+    await app.close();
+  }
+});
+
+/** A passkey store that knows one good answer, and the challenge kept under a key. */
+function passkeyStore() {
+  const kept = new Map();
+  return {
+    kept,
+    passkeys: {
+      async beginAssertion(userId, key) { kept.set(key, userId); return {challenge: 'ch-' + key.length, rpId: 'envsync.example.test'}; },
+      async assert(userId, key, response) { const had = kept.get(key) === userId; kept.delete(key); return had && response.id === 'good'; },
+    },
+    methods: async () => ['authenticator', 'passkey', 'recovery'],
+  };
+}
+
+test('the answer to the first step lists what can answer the second, and a waiting sign-in can be asked', async () => {
+  const app = await running(passkeyStore());
+  try {
+    assert.equal((await app.send('GET', '/v1/auth/second')).status, 401, 'nothing is waiting yet');
+    assert.deepEqual((await app.send('POST', '/auth/password', password)).body, {second_step: true, methods: ['authenticator', 'passkey', 'recovery']});
+    assert.deepEqual((await app.send('GET', '/v1/auth/second')).body, {methods: ['authenticator', 'passkey', 'recovery']});
+  } finally {
+    await app.close();
+  }
+});
+
+test('a passkey answers the second step once, only for the challenge made for this waiting sign-in', async () => {
+  const app = await running(passkeyStore());
+  try {
+    await app.send('POST', '/auth/password', password);
+    assert.equal((await app.send('POST', '/auth/second', {passkey: {id: 'good'}})).body.code, 'code', 'no challenge was asked for yet');
+    assert.equal((await app.send('POST', '/auth/second/passkey', {})).body.rpId, 'envsync.example.test');
+    assert.equal((await app.send('POST', '/auth/second', {passkey: {id: 'other'}})).body.code, 'code');
+    assert.equal((await app.send('POST', '/auth/second', {passkey: {id: 'good'}})).body.code, 'code', 'the challenge was spent by the wrong answer');
+    await app.send('POST', '/auth/second/passkey', {});
+    assert.deepEqual(await app.send('POST', '/auth/second', {passkey: {id: 'good'}}), {status: 200, body: {ok: true}});
+    assert.equal([...app.sessions.values()][0].secondFactor, true);
+    assert.equal((await app.send('POST', '/auth/second/passkey', {})).status, 401, 'the waiting sign-in is gone');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a passkey and a code together, or a passkey that is not an object, are refused, and wrong passkeys end the wait like wrong codes', async () => {
+  const app = await running(passkeyStore());
+  try {
+    await app.send('POST', '/auth/password', password);
+    assert.equal((await app.send('POST', '/auth/second', {passkey: {id: 'good'}, code: '123456'})).status, 400);
+    assert.equal((await app.send('POST', '/auth/second', {passkey: 'good'})).status, 400);
+    for (let n = 0; n < 4; n++) assert.equal((await app.send('POST', '/auth/second', {passkey: {id: 'bad'}})).body.code, 'code');
+    assert.equal((await app.send('POST', '/auth/second', {passkey: {id: 'bad'}})).body.code, 'expired');
+  } finally {
+    await app.close();
+  }
+});
+
+test('without passkeys the options route says so and the second step takes none', async () => {
+  const app = await running();
+  try {
+    await app.send('POST', '/auth/password', password);
+    assert.equal((await app.send('POST', '/auth/second/passkey', {})).status, 404);
+    assert.equal((await app.send('POST', '/auth/second', {passkey: {id: 'good'}})).status, 400);
+    assert.deepEqual((await app.send('GET', '/v1/auth/second')).body, {methods: ['authenticator', 'recovery']});
   } finally {
     await app.close();
   }
