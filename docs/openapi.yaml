@@ -390,6 +390,18 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
         '409': {description: The address is taken (address_taken), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    delete:
+      summary: Delete an organization with its people, workspaces, projects and their data
+      description: Owner only, and only within 10 minutes of signing in (recent_signin). The activity record stays.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
   /v1/organizations/{organization}/transfer:
     post:
       summary: Hand ownership to another member
@@ -465,6 +477,117 @@ paths:
         '200': {$ref: '#/components/responses/Done'}
         '400': {$ref: '#/components/responses/BadOrganizationRequest'}
         '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/workspaces:
+    get:
+      summary: Workspaces you can open
+      description: Owners and administrators see every workspace; a member only those they are listed in.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200': {description: The list, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Workspace'}}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Create a workspace
+      description: Owners and administrators. The name must be unused in the organization.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, description: {type: string, maxLength: 500}}}
+      responses:
+        '201': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/Workspace'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The name is taken (name_taken), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /v1/workspaces/{workspace}:
+    get:
+      summary: One workspace you can open
+      description: A member of the organization who is not listed in it gets 404, the same as for one that does not exist.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Workspace'}]
+      responses:
+        '200': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/Workspace'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Rename a workspace or change its description
+      description: Owners and administrators.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 100}, description: {type: string, maxLength: 500}}}
+      responses:
+        '200': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/Workspace'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The name is taken (name_taken), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    delete:
+      summary: Delete a workspace and every project in it, with their data
+      description: Owners and administrators. The activity record stays.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/workspaces/{workspace}/members:
+    get:
+      summary: The people listed in a workspace
+      description: Owners and administrators.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Workspace'}]
+      responses:
+        '200': {description: The list, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/WorkspaceMember'}}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/workspaces/{workspace}/members/{user}:
+    put:
+      summary: List an ordinary member of the organization in the workspace, or change their role
+      description: Owners and administrators are never listed; they reach every workspace. A person who is not an ordinary member is code target.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}, {$ref: '#/components/parameters/User'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [role], properties: {role: {enum: [maintainer, consumer, viewer]}}}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    delete:
+      summary: Take a person out of the workspace, and off its restricted projects
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
   /v1/projects/{project}/scans:
     parameters:
@@ -942,6 +1065,7 @@ components:
     Origin: {in: header, name: Origin, required: true, description: The exact origin of this server; a change from anywhere else is refused with 403, schema: {type: string}}
     Organization: {in: path, name: organization, required: true, schema: {type: string}}
     User: {in: path, name: user, required: true, description: A person's id, as the member list gives it, schema: {type: string}}
+    Workspace: {in: path, name: workspace, required: true, schema: {type: string}}
     Project: {in: path, name: project, required: true, schema: {type: string}}
     ResourceId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
     IdempotencyKey: {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
@@ -980,6 +1104,21 @@ components:
         name: {type: string}
         role: {enum: [owner, administrator, member], description: Your role in it}
         requireSecondFactor: {type: boolean}
+    Workspace:
+      type: object
+      properties:
+        id: {type: string}
+        organizationId: {type: string}
+        name: {type: string}
+        description: {type: string}
+        role: {enum: [owner, administrator, maintainer, consumer, viewer], description: Your role in it}
+    WorkspaceMember:
+      type: object
+      properties:
+        userId: {type: string}
+        name: {type: string}
+        email: {type: [string, 'null']}
+        role: {enum: [maintainer, consumer, viewer]}
     Member:
       type: object
       properties:
