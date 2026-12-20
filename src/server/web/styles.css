@@ -208,3 +208,5 @@ td button { white-space: nowrap; }
 .tabs a[aria-current] { border-bottom-color: var(--action); font-weight: 700; }
 .desk { max-width: 56rem; margin-inline: auto; }
 .rows a { color: var(--action); }
+form.inline { align-items: end; }
+#account-nav a:not(.primary) { color: white; }

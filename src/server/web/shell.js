@@ -19,7 +19,7 @@ const routePattern = /^#\/[\w\-./]*$/;
  */
 export async function start(context) {
   const {document, fetch, location, history, storage} = context;
-  const {byId, h} = dom(document);
+  const {byId, h, notice} = dom(document);
   const report = createReport({document, fetch});
   const methods = await fetch('/v1/auth/methods').then(response => response.ok ? response.json() : {}, () => ({}));
   if (methods.password !== true) {
@@ -47,7 +47,16 @@ export async function start(context) {
       report.sessionProjects(methods, false).catch(() => {});
     },
   });
-  const directory = createDirectory({document, fetch, storage});
+  const directory = createDirectory({
+    document, fetch, storage,
+    go(target, again = false) {
+      if (location.hash === target) {
+        // Same address, new content: the directory has to be read again.
+        if (again) desked = null;
+        route();
+      } else location.hash = target;
+    },
+  });
   const account = createAccount({
     document, fetch, methods, storage,
     chooseTheme: choice => chooseTheme({document, storage}, choice),
@@ -90,6 +99,8 @@ export async function start(context) {
       h('a', {className: 'primary', href: '#/sign-in'}, 'Sign in'),
     ]));
     byId('sign-in').hidden = Boolean(person);
+    // The sample and the connect link belong to the signed-out page; a signed-in person has the directory.
+    for (const id of ['sample', 'connect-link']) byId(id).hidden = Boolean(person);
   }
 
   /** A signed-out visitor's request for a page other than the entry and the sign-in panel is kept for after sign-in. */
@@ -101,6 +112,8 @@ export async function start(context) {
   let open = false;
   /** The address the directory shows now, so a repeated route does not reload it. */
   let desked = null;
+  /** What a provider sign-in with an invitation said, told once on the first directory page. */
+  const arrived = {address: null, notes: []};
   /** The project whose report is open, so a repeated route does not reload it. */
   let evidence = null;
   /** The result of a provider link attempt, said once when the panel first opens. */
@@ -141,7 +154,7 @@ export async function start(context) {
       linkResult = null;
     } else remember();
     open = name === 'account';
-    if (name === 'desk' && desked !== here) directory.show(organization);
+    if (name === 'desk' && desked !== here) directory.show(organization ?? arrived.address, arrived.notes.splice(0));
     desked = name === 'desk' ? here : null;
     if (name === 'evidence' && evidence !== project) report.openProject(project);
     evidence = name === 'evidence' ? project : null;
@@ -149,7 +162,14 @@ export async function start(context) {
 
   const params = new URLSearchParams(location.search);
   const reason = params.get('sign-in');
-  if (reason || accountLink) history.replaceState(null, '', location.pathname + location.hash);
+  const joined = params.get('joined');
+  if (joined && /^[a-z0-9._-]{1,100}$/.test(joined)) {
+    arrived.address = joined;
+    arrived.notes.push(notice('ok', 'You joined the organization ' + joined + '.'));
+  } else if (params.get('invitation') === 'invalid') {
+    arrived.notes.push(notice('error', 'That invitation could not be used. It may have expired, been used up or been withdrawn. Ask for a new one.'));
+  }
+  if (reason || accountLink || joined || params.has('invitation')) history.replaceState(null, '', location.pathname + location.hash);
   await refresh(false);
   if (person && accountLink) location.hash = '#/account';
   if (!person) {

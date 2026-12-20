@@ -43,6 +43,8 @@ test('the directory lists workspaces and projects, the least ready first, each w
   assert.equal(get('connection').hidden, true);
   const text = get('desk').text();
   assert.match(text, /Acme Sample/);
+  assert.doesNotMatch(text, /\b(false|undefined|null)\b/, 'a part that is absent leaves no word behind');
+  assert.equal(get('sample').hidden, true, 'the signed-out sample button is not offered to a signed-in person');
   assert.match(text, /Payments\s+Owner/);
   assert.ok(text.indexOf('Billing') < text.indexOf('Ledger'), 'the project with missing values is listed first');
   assert.match(text, /Billing[\s\S]*◆\s*Restricted[\s\S]*✕\s*Missing 2/);
@@ -96,4 +98,64 @@ test('a directory that fails to load says so', async () => {
   const {get} = await launch(signedIn({'GET /v1/organizations': problem(500, 'The server could not complete this request.')}).request, {hash: '#/'});
   await flush();
   assert.match(get('desk').text(), /Problem\.\s+The server could not complete/);
+});
+
+const alone = extra => signedIn({'GET /v1/organizations': {items: []}, ...extra});
+const fill = async (form, values) => {
+  for (const [name, value] of Object.entries(values)) form.field(name).value = value;
+  form.trigger('submit');
+  await flush();
+};
+const formWith = (get, name) => get('desk').all(node => node.tagName === 'form').find(form => form.find(node => node.name === name));
+
+test('a person with no organization is offered to start one or join one, and starting one opens it', async () => {
+  const made = {id: 'o9', address: 'new-co', name: 'New Co', role: 'owner'};
+  const server = alone({'POST /v1/organizations': () => made});
+  const {get, location} = await launch(server.request, {hash: '#/'});
+  await flush();
+  assert.match(get('desk').text(), /Start or join[\s\S]*Start an organization[\s\S]*Join with an invitation/);
+  await fill(formWith(get, 'name'), {name: '  New Co '});
+  assert.deepEqual(server.calls.find(call => call.method === 'POST').body, {name: 'New Co'});
+  assert.equal(location.hash, '#/org/new-co');
+});
+
+test('a pasted invitation link is reduced to its code, and a bad one gets one plain sentence', async () => {
+  let refuse = false;
+  const server = alone({'POST /v1/invitations/accept': () => refuse ? problem(404, 'Resource not found', 'not_found') : {joined: true, organization: {address: 'acme'}}});
+  const {get, location} = await launch(server.request, {hash: '#/'});
+  await flush();
+  const form = formWith(get, 'code');
+  refuse = true;
+  await fill(form, {code: 'join-ABCD-EFGH-JKMN-PQRS'});
+  assert.match(get('desk').text(), /Problem\.\s+That invitation cannot be used/);
+  assert.equal(form.field('code').value, '', 'a rejected code is not left in the field');
+  refuse = false;
+  await fill(form, {code: 'https://envsync.example.test/#/join/join-ABCD-EFGH-JKMN-PQRS'});
+  assert.equal(server.calls.filter(call => call.method === 'POST').at(-1).body.code, 'join-ABCD-EFGH-JKMN-PQRS');
+  assert.equal(location.hash, '#/org/acme');
+});
+
+test('only those who may add see the forms to add a workspace and a project', async () => {
+  const viewer = signedIn({'GET /v1/organizations': {items: [{...acme, role: 'member'}]},
+    'GET /v1/organizations/o1/workspaces': {items: [{id: 'w1', name: 'Payments', description: '', role: 'consumer'}]}});
+  const shown = await launch(viewer.request, {hash: '#/'});
+  await flush();
+  assert.equal(shown.get('desk').all(node => node.tagName === 'form').length, 0);
+  const owner = signedIn({'POST /v1/workspaces/w1/projects': () => ({id: 'made'}), 'POST /v1/organizations/o1/workspaces': () => ({id: 'w3'})});
+  const page = await launch(owner.request, {hash: '#/'});
+  await flush();
+  await fill(formWith(page.get, 'workspace'), {workspace: 'Data', description: ' Pipelines '});
+  assert.deepEqual(owner.calls.find(call => call.path === '/v1/organizations/o1/workspaces' && call.method === 'POST').body, {name: 'Data', description: 'Pipelines'});
+  await fill(formWith(page.get, 'project'), {project: 'Reports'});
+  assert.equal(page.location.hash, '#/project/made');
+});
+
+test('a provider sign-in that joined an organization is told once, and the query is removed', async () => {
+  const {get, location} = await launch(signedIn().request, {hash: '#/', search: '?joined=acme'});
+  await flush();
+  assert.match(get('desk').text(), /Done\.\s+You joined the organization acme/);
+  assert.equal(location.search, '');
+  const bad = await launch(signedIn().request, {hash: '#/', search: '?invitation=invalid'});
+  await flush();
+  assert.match(bad.get('desk').text(), /Problem\.\s+That invitation could not be used/);
 });
