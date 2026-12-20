@@ -2,12 +2,16 @@ import {useEffect, useRef} from 'react';
 import type {ReactNode} from 'react';
 import type {FindAnswer} from '../types';
 import {Avatar} from './Avatar';
+import {CrumbMenu} from './CrumbMenu';
+import type {MenuLink} from './CrumbMenu';
 import {FindBox} from './FindBox';
 import {ThemeControl} from './ThemeControl';
 
 export interface Crumb {
   label: string;
   href?: string;
+  /** Other places at this level, such as the projects of the same workspace; the current crumb then gets a menu. */
+  menu?: {title: string; items: readonly MenuLink[]};
 }
 
 function typing(target: EventTarget | null): boolean {
@@ -46,7 +50,8 @@ export function TopBar({crumbs, user, accountHref, signOut, onFind, findHref, lo
           return (
             <span key={index} className={last ? 'crumb' : 'crumb hide-sm'}>
               {index > 0 ? <span className="sep" aria-hidden="true">/</span> : null}
-              {last ? <span className="here" aria-current="page">{crumb.label}</span>
+              {last && crumb.menu ? <CrumbMenu label={crumb.label} items={crumb.menu.items} title={crumb.menu.title} />
+                : last ? <span className="here" aria-current="page">{crumb.label}</span>
                 : crumb.href ? <a href={crumb.href}>{crumb.label}</a> : <span>{crumb.label}</span>}
             </span>
           );
