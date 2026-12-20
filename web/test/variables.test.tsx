@@ -47,3 +47,27 @@ test('an environment nothing checks says so in the rail, and more references tha
   render(<VariableRail row={row} environments={['development', 'staging', 'production']} project="billing" />);
   assert.match(screen.getByRole('complementary').textContent ?? '', /Nothing checks this name in staging\..*and 13 more/);
 });
+
+function show(extra: Record<string, unknown> = {}) {
+  const server = projectServer(extra);
+  render(withServices(<ToastProvider><ProjectVariables project="billing" selected={null} /></ToastProvider>, {fetch: server.fetch}));
+  return server;
+}
+
+test('an unknown cell says why, a name no environment tracks is Not tracked, and the route is the project variables route', async () => {
+  const server = show();
+  const grid = await screen.findByRole('grid', {name: 'Variables by environment'});
+  const redis = within(grid).getAllByRole('row')[2]!;
+  assert.ok(within(redis).getByTitle('Unknown: no inventory has been published for this scope'));
+  assert.ok(server.paths().includes('GET /v1/projects/billing/variables'));
+});
+
+test('a report from an older CLI is explained once above the matrix', async () => {
+  show({'GET /v1/projects/billing/variables': {...variables, olderCli: true}});
+  await screen.findByText(/published by an older EnvSync CLI, so they show as unknown/);
+});
+
+test('a refused request is said in a sentence', async () => {
+  show({'GET /v1/projects/billing/variables': problem(403, 'You do not have permission to do that.')});
+  assert.match((await screen.findByRole('alert')).textContent ?? '', /do not have permission/);
+});

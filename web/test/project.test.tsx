@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {ToastProvider} from '../src/components/Toast';
 import {Project} from '../src/routes/Project';
 import type {Tab} from '../src/routes/Project';
-import {variablesOf, verdictOf} from '../src/routes/ProjectVariables';
+import {variablesOf} from '../src/routes/ProjectVariables';
 import {problem, withServices} from '../test-support/fake';
 import {projectServer, record, report} from '../test-support/project';
 
@@ -12,14 +12,10 @@ function show(server: ReturnType<typeof projectServer>, tab: Tab = 'variables', 
   render(withServices(<ToastProvider><Project id="billing" tab={tab} selected={selected} explicit={explicit} /></ToastProvider>, {fetch: server.fetch}));
 }
 
-test('the variables of a report are one row each, with one state per environment in the same order, the worst state winning', () => {
-  const {environments, variables} = variablesOf(report as never);
+test('the names of a report give the count on the tab, and its environments in the usual order', () => {
+  const {environments, names} = variablesOf(report as never);
   assert.deepEqual(environments, ['development', 'staging', 'production']);
-  assert.deepEqual(variables.map(variable => [variable.key, variable.cells.join(',')]), [
-    ['DATABASE_URL', 'ok,ok,miss'], ['REDIS_URL', 'ok,unk,unk'], ['SENTRY_DSN', 'ok,ok,ok']]);
-  assert.deepEqual(variables[0]?.references.map(ref => ref.file + ':' + ref.line), ['src/db/client.ts:12', 'worker/jobs/invoice.ts:40']);
-  assert.match(verdictOf(variables[0]!, environments).text, /^Missing in production/);
-  assert.equal(verdictOf(variables[2]!, environments).kind, 'ok');
+  assert.deepEqual(names, ['DATABASE_URL', 'REDIS_URL', 'SENTRY_DSN']);
 });
 
 test('the header names the project, says it is restricted, and shows the last report and commit', async () => {
@@ -56,16 +52,19 @@ test('the variables matrix lists every variable by environment, with a shape and
   const grid = await screen.findByRole('grid', {name: 'Variables by environment'});
   const rows = within(grid).getAllByRole('row');
   assert.equal(rows.length, 4, 'a header and three variables');
-  assert.match(rows[1]?.textContent ?? '', /DATABASE_URL.*2 references.*Present.*Present.*Missing/);
-  assert.match(rows[2]?.textContent ?? '', /REDIS_URL.*Unknown/);
-  assert.match(document.body.textContent ?? '', /arrive with the variables release \(M5\)/);
+  assert.match(rows[1]?.textContent ?? '', /DATABASE_URL.*2 references · differs.*Present.*Present.*Missing/, 'development, staging, production');
+  assert.match(rows[2]?.textContent ?? '', /REDIS_URL.*Present.*Not tracked.*Unknown/);
+  assert.doesNotMatch(document.body.textContent ?? '', /variables release/);
 });
 
 test('the rail explains the selected variable: the verdict, where it is per environment and target, and the files that read it', async () => {
   show(projectServer(), 'variables', 'DATABASE_URL');
   const rail = await screen.findByRole('complementary', {name: 'Evidence for DATABASE_URL'});
-  assert.match(rail.textContent ?? '', /Missing in production/);
+  assert.match(rail.textContent ?? '', /Missing in production\. Required by billing\/production\./);
+  assert.match(rail.textContent ?? '', /RequiredDiffers/);
   assert.match(rail.textContent ?? '', /billing\/production.*Missing/);
+  assert.match(rail.textContent ?? '', /scan · missing · 30 min ago/);
+  assert.match(rail.textContent ?? '', /missing required.*billing\/production/);
   assert.match(rail.textContent ?? '', /src\/db\/client\.ts:12/);
   assert.match(rail.textContent ?? '', /worker\/jobs\/invoice\.ts:40/);
 });
@@ -96,8 +95,11 @@ test('the arrow keys move between rows, and Enter opens the row', async () => {
 test('chips and the name filter narrow the matrix, and each chip says how many it shows', async () => {
   show(projectServer());
   await screen.findByRole('grid');
-  assert.match(screen.getByRole('button', {name: /Needs attention/}).textContent ?? '', /Needs attention1/);
+  assert.match(screen.getByRole('button', {name: /Needs attention/}).textContent ?? '', /Needs attention2/);
+  assert.match(screen.getByRole('button', {name: /Differs/}).textContent ?? '', /Differs2/);
   fireEvent.click(screen.getByRole('button', {name: /Needs attention/}));
+  assert.equal(within(screen.getByRole('grid')).getAllByRole('row').length, 3);
+  fireEvent.click(screen.getByRole('button', {name: /^Unknown/}));
   assert.equal(within(screen.getByRole('grid')).getAllByRole('row').length, 2);
   fireEvent.click(screen.getByRole('button', {name: /^All/}));
   fireEvent.change(screen.getByLabelText('Filter names'), {target: {value: 'sentry'}});
@@ -132,7 +134,7 @@ test('a project with no scan says what is missing and the command that fixes it,
   assert.ok(screen.getByText('No scan has been published'));
   assert.match(document.body.textContent ?? '', /envsync publish --project billing/);
   cleanup();
-  show(projectServer({'GET /v1/projects/billing/scans': {items: []}}), 'variables');
+  show(projectServer({'GET /v1/projects/billing/scans': {items: []}, 'GET /v1/projects/billing/variables': {scan: null, environments: [], olderCli: false, total: 0, items: []}}), 'variables');
   await screen.findByText('No variables yet');
 });
 

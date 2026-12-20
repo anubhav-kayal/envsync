@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {ApiError, explain, when} from '../api';
+import {ApiError, explain} from '../api';
 import {ButtonLink} from '../components/Button';
 import {Cmd} from '../components/Cmd';
 import {EnvCard} from '../components/EnvCard';
@@ -97,7 +97,7 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
   const scan = scans.find(item => item.id === scanId);
   const strips = report ? stripsOf(report) : [];
   const received = scan ? ago(scan.receivedAt) : '';
-  const variables = report ? variablesOf(report).variables.length : 0;
+  const variables = report ? variablesOf(report).names.length : 0;
   const admin = ['owner', 'administrator'].includes(record.role);
   const check = report ? report.checks[row] ?? report.checks[0] : undefined;
   const missing = report ? report.checks.filter(check => check.status === 'absent').length : 0;
@@ -150,8 +150,7 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
           </section>
         </>
       ) : <p className="muted">There is no scan to show evidence from yet.</p>) : null}
-      {tab === 'variables' ? (report ? <ProjectVariables report={report} project={record.id} selected={selected} received={scan ? when(scan.receivedAt) : ''} />
-        : <Empty title="No variables yet">Variables appear here once a scan has been published.</Empty>) : null}
+      {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} /> : null}
       {tab === 'releases' ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} onPick={setScanId} /> : null}
       {tab === 'activity' ? <Activity base={base + '/activity'} file={'activity-' + record.id + '.csv'} label="Activity in this project, newest first" /> : null}
       {tab === 'access' ? <Access project={record} onChanged={reload} /> : null}
