@@ -1,6 +1,6 @@
 import {clientAddress} from './client-address.mjs';
 import {bucketKey, rules} from './limits.mjs';
-import {changeProblem, readCookie, recentProblem, sessionCookieName} from './sessions.mjs';
+import {changeProblem, readCookie, recentProblem, sessionCookieName, verifiedProblem} from './sessions.mjs';
 
 /** Segment of a route pattern that captures an identifier. */
 export const identifier = '([\\w.-]{1,100})';
@@ -19,15 +19,26 @@ export function answer(outcome, done, fail, problems = {}) {
  * Serves a list of routes for signed-in people. Every change needs the exact origin first, then a live session;
  * a person who may not see something is told it does not exist, the same as when it does not.
  * Each route is {method, pattern, body (carries JSON), recent (needs a recent sign-in), spend (the name of a rule in
- * `rules` that counts the person's attempts, for routes that make things), run}; `run` answers through
+ * `rules` that counts the person's attempts, for routes that make things), verify (a protected action: true, or a
+ * function of the body that says whether this request is one), run}; `run` answers through
  * `done(status, body)` or `fail(status, title, code)` and receives the first two captures as `id` and `target`.
- * @param {{routes: {method: string, pattern: RegExp, body: boolean, recent?: boolean, spend?: string,
- *   run(call: {userId: string, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void | unknown>}[],
+ * @param {{routes: {method: string, pattern: RegExp, body: boolean, recent?: boolean, verify?: boolean | ((input: any) => boolean), spend?: string,
+ *   run(call: {userId: string, session: any, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void | unknown>}[],
  *   sessions: {find(token: string | undefined): Promise<{userId: string, authenticatedAt: Date | string} | null>},
+ *   factors?: {hasFactor(userId: string): Promise<boolean>},
  *   origin: string, trustedProxies?: {trusts(address: string): boolean},
  *   limits?: {check(key: string): Promise<number>, fail(key: string, rule: {max: number, window: number, block: number}): Promise<number>}}} options
  */
-export function createRouteRunner({routes, sessions, origin, trustedProxies, limits}) {
+export function createRouteRunner({routes, sessions, origin, trustedProxies, limits, factors = undefined}) {
+  /**
+   * What a protected action asks of this session. A person with a second factor must have passed it on this session in
+   * the last ten minutes, and that replaces the recent sign-in; everyone else is held to the route's own recent rule.
+   */
+  async function gate(route, session, input) {
+    const protectedNow = route.verify && (typeof route.verify !== 'function' || route.verify(input));
+    if (protectedNow && factors && await factors.hasFactor(session.userId)) return verifiedProblem(session);
+    return route.recent ? recentProblem(session) : null;
+  }
   return {
     /** Answers a request one of the routes matches and returns true; returns false for any other request. */
     async route({request, response, url, parseBody, reply, problem}) {
@@ -40,10 +51,12 @@ export function createRouteRunner({routes, sessions, origin, trustedProxies, lim
       if (refusal) return fail(refusal.status, refusal.title, refusal.code), true;
       const session = await sessions.find(readCookie(request, sessionCookieName));
       if (!session) return fail(401, 'Sign in to continue', 'signin'), true;
-      const stale = route.recent ? recentProblem(session) : null;
+      // A protected action is judged once the body is read, because whether it is protected can depend on the body.
+      const stale = route.recent && !route.verify ? recentProblem(session) : null;
       if (stale) return fail(stale.status, stale.title, stale.code), true;
-      if (route.spend && limits) {
-        const bucket = bucketKey(route.spend, session.userId);
+      const count = async () => {
+        if (!route.spend || !limits) return 0;
+        const bucket = bucketKey(/** @type {string} */ (route.spend), session.userId);
         let wait = 0;
         try {
           wait = await limits.check(bucket);
@@ -52,7 +65,12 @@ export function createRouteRunner({routes, sessions, origin, trustedProxies, lim
           // A limit store outage must not stop people working; the limit resumes with the store.
           wait = 0;
         }
-        if (wait) return fail(429, 'Too many attempts. Wait a while before trying again', 'rate_limited', {'retry-after': String(wait)}), true;
+        return wait;
+      };
+      const tooMany = wait => fail(429, 'Too many attempts. Wait a while before trying again', 'rate_limited', {'retry-after': String(wait)});
+      if (!route.verify) {
+        const wait = await count();
+        if (wait) return tooMany(wait), true;
       }
       let input = null;
       if (route.body) {
@@ -63,9 +81,15 @@ export function createRouteRunner({routes, sessions, origin, trustedProxies, lim
         }
         if (!input || typeof input !== 'object' || Array.isArray(input)) return fail(400, 'Send a JSON object', 'body'), true;
       }
+      if (route.verify) {
+        const unproven = await gate(route, session, input);
+        if (unproven) return fail(unproven.status, unproven.title, unproven.code), true;
+        const wait = await count();
+        if (wait) return tooMany(wait), true;
+      }
       const [, id = '', target = ''] = /** @type {RegExpExecArray} */ (route.pattern.exec(url.pathname));
       const from = trustedProxies ? clientAddress(request, trustedProxies) : null;
-      await route.run({userId: session.userId, id, target, input, query: url.searchParams, from, done: (status, body) => reply(response, status, body), fail});
+      await route.run({userId: session.userId, session, id, target, input, query: url.searchParams, from, done: (status, body) => reply(response, status, body), fail});
       return true;
     },
   };

@@ -22,7 +22,7 @@ import {postgresWorkspaces} from './workspaces.mjs';
  * @param {{store: any, sessions: any, origin: string, trustedProxies?: any, limits?: any, factors?: any, people?: any}} options
  */
 export function createSignedInApi({store, sessions, origin, trustedProxies, factors = undefined, people = undefined}) {
-  const shared = {sessions, origin, trustedProxies, limits: store.limits};
+  const shared = {sessions, origin, trustedProxies, limits: store.limits, factors};
   const invitations = postgresInvitations(store);
   return combineRoutes(
     createOrganizationApi({data: postgresOrganizations(store), members: postgresMembers(store), ...shared}),

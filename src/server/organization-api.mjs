@@ -16,13 +16,13 @@ const problems = {
  * @param {{data: ReturnType<typeof import('./organizations.mjs').postgresOrganizations>,
  *   members: ReturnType<typeof import('./org-members.mjs').postgresMembers>,
  *   sessions: {find(token: string | undefined): Promise<{userId: string, authenticatedAt: Date | string} | null>},
- *   origin: string, trustedProxies?: {trusts(address: string): boolean}, limits?: any}} options
+ *   origin: string, trustedProxies?: {trusts(address: string): boolean}, limits?: any, factors?: any}} options
  */
-export function createOrganizationApi({data, members, sessions, origin, trustedProxies, limits}) {
+export function createOrganizationApi({data, members, sessions, origin, trustedProxies, limits, factors = undefined}) {
   /**
    * Each route: method, path pattern, whether it carries a JSON body, whether it needs a recent sign-in, and what it does.
    * `run` answers through `done(status, body)` or `fail(status, title, code)`.
-   * @type {{method: string, pattern: RegExp, body: boolean, recent?: boolean, spend?: string,
+   * @type {{method: string, pattern: RegExp, body: boolean, recent?: boolean, verify?: boolean, spend?: string,
    *   run(call: {userId: string, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void>}[]}
    */
   const routes = [
@@ -73,8 +73,8 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
       if (outcome.decision === 'forbid') return fail(403, forbidden, 'forbidden');
       done(200, {items: outcome.items.map(activityItem), next: outcome.next});
     }},
-    {method: 'DELETE', pattern: new RegExp('^/v1/organizations/' + identifier + '$'), body: false, recent: true, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
-    {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/transfer$'), body: true, recent: true, async run({userId, id, input, from, done, fail}) {
+    {method: 'DELETE', pattern: new RegExp('^/v1/organizations/' + identifier + '$'), body: false, recent: true, verify: true, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
+    {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/transfer$'), body: true, recent: true, verify: true, async run({userId, id, input, from, done, fail}) {
       if (typeof input.userId !== 'string' || !input.userId || input.userId.length > 200) return fail(400, 'Choose a member of this organization', 'target');
       const outcome = await data.transfer(userId, id, input.userId, from);
       if (outcome.decision === 'hide') return fail(404, 'Resource not found', 'not_found');
@@ -103,5 +103,5 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
     }},
   ];
 
-  return createRouteRunner({routes, sessions, origin, trustedProxies, limits});
+  return createRouteRunner({routes, sessions, origin, trustedProxies, limits, factors});
 }

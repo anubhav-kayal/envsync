@@ -6,7 +6,7 @@ const noName = 'Use a name of 1 to 100 characters';
 const noDescription = 'Use a description of up to 500 characters';
 
 /** The routes of the projects made in the dashboard: listing and making them in a workspace, reading and editing one. */
-export function createProjectApi({data, access, sessions, origin, trustedProxies, limits}) {
+export function createProjectApi({data, access, sessions, origin, trustedProxies, limits, factors = undefined}) {
   const inWorkspace = new RegExp('^/v1/workspaces/' + identifier + '/projects$');
   const one = new RegExp('^/v1/projects/' + identifier + '$');
   const restriction = new RegExp('^/v1/projects/' + identifier + '/restriction$');
@@ -38,7 +38,7 @@ export function createProjectApi({data, access, sessions, origin, trustedProxies
       if (!Object.keys(changes).length) return fail(400, 'Send a name or a description', 'body');
       outcome(done, fail)(await data.update(userId, id, changes, from));
     }},
-    {method: 'DELETE', pattern: one, body: false, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
+    {method: 'DELETE', pattern: one, body: false, verify: true, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
     {method: 'PUT', pattern: restriction, body: true, async run({userId, id, input, from, done, fail}) {
       if (typeof input.restricted !== 'boolean') return fail(400, 'Say true or false for restricted', 'restricted');
       outcome(done, fail)(await access.setRestricted(userId, id, input.restricted, from));
@@ -55,5 +55,5 @@ export function createProjectApi({data, access, sessions, origin, trustedProxies
       answer(await access.move(userId, id, input.workspaceId, from), done, fail, {target: [400, 'Choose another workspace of this organization', 'target']});
     }},
   ];
-  return createRouteRunner({routes, sessions, origin, trustedProxies, limits});
+  return createRouteRunner({routes, sessions, origin, trustedProxies, limits, factors});
 }

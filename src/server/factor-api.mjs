@@ -42,15 +42,15 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
       if (result === 'wrong') return fail(400, 'That code is not valid. Check the time on your phone and try the next one', 'code');
       done(200, {ok: true, recovery: await factors.recovery.regenerate(userId)});
     }},
-    {method: 'DELETE', pattern: /^\/v1\/me\/factors\/authenticator$/, body: false, recent: true, async run({userId, done, fail}) {
+    {method: 'DELETE', pattern: /^\/v1\/me\/factors\/authenticator$/, body: false, recent: true, verify: true, async run({userId, done, fail}) {
       if (!await factors.totp.remove(userId)) return fail(404, 'There is no authenticator to remove', 'not_found');
       done(200, {ok: true});
     }},
-    {method: 'POST', pattern: /^\/v1\/me\/factors\/recovery$/, body: false, recent: true, spend: 'factorSetup', async run({userId, done, fail}) {
+    {method: 'POST', pattern: /^\/v1\/me\/factors\/recovery$/, body: false, recent: true, verify: true, spend: 'factorSetup', async run({userId, done, fail}) {
       const codes = await factors.recovery.regenerate(userId);
       if (!codes) return fail(409, 'Recovery codes back up a second factor. Set one up first', 'no_factor');
       done(200, {ok: true, recovery: codes});
     }},
   ];
-  return createRouteRunner({routes, sessions, origin, trustedProxies, limits});
+  return createRouteRunner({routes, sessions, origin, trustedProxies, limits, factors});
 }

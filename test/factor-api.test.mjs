@@ -17,6 +17,7 @@ function serve(overrides = {}, age = 0) {
   const note = (name, value) => async (...args) => { calls.push([name, ...args]); return typeof value === 'function' ? value(...args) : value; };
   const factors = {
     available: true,
+    hasFactor: async () => false,
     totp: {status: note('status', {enabled: false, waiting: false}), begin: note('begin', secret), confirm: note('confirm', 'done'), remove: note('remove', true)},
     recovery: {remaining: note('remaining', {left: 0, low: false}), regenerate: note('regenerate', ['aaaa-1111', 'bbbb-2222'])},
     ...overrides,
