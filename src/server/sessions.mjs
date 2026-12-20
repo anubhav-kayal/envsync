@@ -84,9 +84,10 @@ export function postgresSessions(store) {
      * the credentials row is locked in the same transaction, so a password change cannot slip in between
      * checking the password and starting the session (a change that follows ends this session too).
      * Returns null, and makes nothing, when the password has changed since.
-     * @param {{label?: string, address?: string | null, passwordHash?: string}} [details]
+     * With `secondFactor` the session records that the person has also passed a second factor, now.
+     * @param {{label?: string, address?: string | null, passwordHash?: string, secondFactor?: boolean}} [details]
      */
-    async create(userId, {label = '', address = null, passwordHash = undefined} = {}) {
+    async create(userId, {label = '', address = null, passwordHash = undefined, secondFactor = false} = {}) {
       const token = newToken();
       const made = await store.within({'envsync.user': userId}, async client => {
         if (passwordHash !== undefined) {
@@ -94,9 +95,9 @@ export function postgresSessions(store) {
           if (rowCount !== 1) return false;
         }
         await client.query(`
-          INSERT INTO envsync_sessions(digest, user_id, expires_at, label, address)
-          VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5)`,
-        [tokenDigest(token), userId, idleSeconds, label.slice(0, 200), address]);
+          INSERT INTO envsync_sessions(digest, user_id, expires_at, label, address, second_factor_at)
+          VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5, CASE WHEN $6::boolean THEN now() END)`,
+        [tokenDigest(token), userId, idleSeconds, label.slice(0, 200), address, secondFactor]);
         return true;
       });
       return made ? token : null;

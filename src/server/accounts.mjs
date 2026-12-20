@@ -42,6 +42,8 @@ export function postgresPeople(store) {
   async function savePassword(client, userId, hash, keep = null) {
     // A new password withdraws any recovery code issued before it, so an old code cannot undo the change.
     await client.query("DELETE FROM envsync_challenges WHERE purpose = 'recovery' AND user_id = $1", [userId]);
+    // A sign-in that has passed the password and waits for its second step used the old one, so it ends too.
+    await client.query("DELETE FROM envsync_challenges WHERE purpose = 'second-step' AND user_id = $1", [userId]);
     await client.query(`
       INSERT INTO envsync_credentials(user_id, password_hash) VALUES ($1, $2)
       ON CONFLICT (user_id) DO UPDATE SET password_hash = EXCLUDED.password_hash, changed_at = now()`, [userId, hash]);

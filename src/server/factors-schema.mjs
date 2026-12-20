@@ -1,4 +1,4 @@
-import {policies} from './people-schema.mjs';
+import {challengeExpired, policies} from './people-schema.mjs';
 
 // Migration 15: the authenticator app secret. It is stored only sealed with the key file, bound to its owner, so
 // a copy in another person's row does not open. The row policies open a person's own row, and the startup scope
@@ -47,4 +47,15 @@ CREATE INDEX IF NOT EXISTS envsync_recovery_codes_user ON envsync_recovery_codes
   ['add', 'INSERT', null, `user_id = ${own}`],
   ['change', 'UPDATE', `user_id = ${own}`, `user_id = ${own}`],
   ['remove', 'DELETE', `user_id = ${own}`],
+]);
+
+// Migration 17: a sign-in that passed its first step waits for the second as a challenge row, found by the digest of a
+// secret cookie. It is not a session, so nothing that reads sessions can ever see it. A person's own waiting second
+// steps may also be read and removed by them, which is how a password change withdraws them.
+const credential = "current_setting('envsync.credential', true)";
+const maintenance = "current_setting('envsync.maintenance', true) = 'on'";
+const mineWaiting = `purpose IN ('recovery', 'second-step') AND user_id = ${own}`;
+export const secondStepSchema = policies('envsync_challenges', [
+  ['read', 'SELECT', `digest = ${credential} OR (${maintenance} AND ${challengeExpired}) OR (${mineWaiting})`],
+  ['remove', 'DELETE', `digest = ${credential} OR (${maintenance} AND ${challengeExpired}) OR (${mineWaiting})`],
 ]);

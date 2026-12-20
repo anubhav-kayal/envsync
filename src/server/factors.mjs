@@ -1,9 +1,11 @@
 import {codeDigest, newCode, normalizeCode} from './operator.mjs';
+import {newToken} from './sessions.mjs';
 import {matchStep, newSecret} from './totp.mjs';
 
 /** How many recovery codes are issued at a time, and the count at or under which a person is warned to renew them. */
 export const recoveryCount = 8;
 export const recoveryLow = 2;
+const secondDigest = token => codeDigest('second-step', String(token));
 const recoveryDigest = plain => codeDigest('factor-recovery', plain);
 
 /** Authenticator setup needs the key file, and there is none. */
@@ -99,6 +101,42 @@ export function postgresFactors(store, keyring, now = Date.now) {
         const {rowCount} = await client.query('DELETE FROM envsync_totp WHERE user_id = $1', [userId]);
         await refreshHasFactor(client, userId);
         return rowCount === 1;
+      }),
+    },
+    /** Whether the person must pass a second step to sign in. */
+    hasFactor: userId => store.within(mine(userId), async client => {
+      const {rows: [row]} = await client.query('SELECT has_factor FROM envsync_users WHERE id = $1', [userId]);
+      return row?.has_factor === true;
+    }),
+    /**
+     * A sign-in that has passed its first step and waits, ten minutes, for the second. It is a challenge row under a
+     * secret the browser holds in its own cookie, never a session, so it opens nothing but the second step itself.
+     * `after` is what the page needs once the person is in, such as where to go; it holds nothing private.
+     */
+    secondStep: {
+      /** Returns the secret for the cookie. With `passwordHash` nothing is made unless it is still the person's hash; then null. */
+      async start(userId, {after = {}, passwordHash = undefined} = {}) {
+        const token = newToken();
+        const made = await store.within({'envsync.user': userId, 'envsync.credential': secondDigest(token)}, async client => {
+          if (passwordHash !== undefined) {
+            const {rowCount} = await client.query('SELECT 1 FROM envsync_credentials WHERE user_id = $1 AND password_hash = $2 FOR SHARE', [userId, passwordHash]);
+            if (rowCount !== 1) return false;
+          }
+          await client.query(`INSERT INTO envsync_challenges(digest, purpose, user_id, data, expires_at)
+            VALUES ($1, 'second-step', $2, $3, now() + make_interval(secs => 600))`, [secondDigest(token), userId, {after}]);
+          return true;
+        });
+        return made ? token : null;
+      },
+      /** Who is waiting under this secret, or null. */
+      peek: token => store.within({'envsync.credential': secondDigest(token)}, async client => {
+        const {rows: [row]} = await client.query("SELECT user_id AS \"userId\", data FROM envsync_challenges WHERE digest = $1 AND purpose = 'second-step' AND expires_at > now()", [secondDigest(token)]);
+        return row ? {userId: row.userId, after: row.data?.after ?? {}} : null;
+      }),
+      /** Ends the wait and says who it was for: once only, however many requests race for it. Null when it is gone. */
+      spend: token => store.within({'envsync.credential': secondDigest(token)}, async client => {
+        const {rows: [row]} = await client.query("DELETE FROM envsync_challenges WHERE digest = $1 AND purpose = 'second-step' AND expires_at > now() RETURNING user_id AS \"userId\", data", [secondDigest(token)]);
+        return row ? {userId: row.userId, after: row.data?.after ?? {}} : null;
       }),
     },
     recovery: {
