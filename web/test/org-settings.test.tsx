@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitFor, within} from './support';
+import {cleanup, fireEvent, render, screen, waitFor, within} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ToastProvider} from '../src/components/Toast';
@@ -139,4 +139,29 @@ test('a taken workspace name is explained, and deleting a workspace needs its na
   fireEvent.click(within(confirm).getByRole('button', {name: 'Delete Platform'}));
   await waitFor(() => assert.ok(server.seen.some(item => item.method === 'DELETE' && item.path === '/v1/workspaces/w2')));
   await waitFor(() => assert.match(document.querySelector('.toasts')?.textContent ?? '', /Platform is deleted/));
+});
+
+test('the owner turns on the second-factor rule, which sends only the rule and says what it means', async () => {
+  const server = directoryServer({'PATCH /v1/organizations/o1': {...acme, requireSecondFactor: true}});
+  open(server);
+  const sheet = await settings();
+  const box = within(sheet).getByRole('checkbox', {name: /Require a second factor of everyone/}) as HTMLInputElement;
+  assert.equal(box.checked, false);
+  assert.match(sheet.textContent ?? '', /Anyone may still leave/);
+  fireEvent.click(box);
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Save changes'}));
+  await waitFor(() => assert.deepEqual(server.seen.find(item => item.method === 'PATCH')?.body, {requireSecondFactor: true}));
+  await waitFor(() => assert.match(document.querySelector('.toasts')?.textContent ?? '', /now needs a second factor/));
+});
+
+test('an owner without a factor of their own is told so in the sheet, and only the owner sees the rule', async () => {
+  open(directoryServer({'PATCH /v1/organizations/o1': problem(409, 'Set up a second factor for your own account before you require one of everyone', 'owner_needs_factor')}));
+  const sheet = await settings();
+  fireEvent.click(within(sheet).getByRole('checkbox', {name: /Require a second factor of everyone/}));
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Save changes'}));
+  await within(sheet).findByText(/Set up a second factor for your own account/);
+  cleanup();
+  open(fresh('administrator'));
+  const admin = await settings();
+  assert.equal(within(admin).queryByRole('checkbox'), null);
 });

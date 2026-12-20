@@ -197,3 +197,24 @@ test('a workspace role is changed and a person taken out, and a refusal is said 
   await within(payments).findByText(/You do not have permission/);
   assert.ok(screen.getByRole('region', {name: 'Platform'}), 'the rest of the page stays');
 });
+
+test('administrators see who has a second factor in words, and when it is required a count of who still has none', async () => {
+  const everyoneWithFactors = [
+    {userId: 'u1', name: 'Ola Owner', email: 'owner@example.test', role: 'owner', hasFactor: true},
+    {userId: 'u3', name: 'Cy Sample', email: 'cy@example.test', role: 'member', hasFactor: false},
+    {userId: 'u4', name: 'Di Sample', email: 'di@example.test', role: 'member', hasFactor: false},
+  ];
+  show(peopleServer({'GET /v1/organizations/o1/members': {items: everyoneWithFactors}}, {...acme, requireSecondFactor: true}));
+  await screen.findByText('Cy Sample');
+  assert.match(row('Ola Owner').textContent ?? '', /Second factor on/);
+  assert.match(row('Cy Sample').textContent ?? '', /No second factor/);
+  assert.ok(row('Cy Sample').querySelector('.st.miss'), 'missing is a shape too');
+  assert.match(document.body.textContent ?? '', /2 people have no second factor yet\. Their personal access keys do not work here/);
+});
+
+test('when the rule is off a missing factor is shown quietly and nothing is counted', async () => {
+  show(peopleServer({'GET /v1/organizations/o1/members': {items: [{userId: 'u3', name: 'Cy Sample', email: 'cy@example.test', role: 'member', hasFactor: false}]}}));
+  await screen.findByText('Cy Sample');
+  assert.ok(row('Cy Sample').querySelector('.st.unk'));
+  assert.equal(/have no second factor yet/.test(document.body.textContent ?? ''), false);
+});
