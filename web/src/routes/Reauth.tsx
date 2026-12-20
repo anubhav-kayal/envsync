@@ -35,7 +35,7 @@ export function ReauthProvider({hasPassword, children}: {hasPassword: boolean; c
   return (
     <Context.Provider value={ask}>
       {children}
-      <SheetForm open={retry !== null} title="Confirm it is you" purpose="Changing how you sign in needs a sign-in within the last 10 minutes." submit="Confirm and continue" busy="Confirming…"
+      <SheetForm open={retry !== null} title="Confirm it is you" purpose="This change needs a sign-in within the last 10 minutes, such as changing how you sign in or making a key." submit="Confirm and continue" busy="Confirming…"
         onClose={close}
         run={async () => {
           try {

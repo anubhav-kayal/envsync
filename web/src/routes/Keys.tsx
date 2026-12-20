@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import {explain, when} from '../api';
 import {Button} from '../components/Button';
+import {ConfirmSheet} from '../components/ConfirmSheet';
 import {Choices, Field} from '../components/Field';
 import {Notice} from '../components/Form';
 import {KeyOnce} from '../components/KeyOnce';
@@ -41,6 +42,7 @@ export function Keys({project, title, purpose}: {project?: string; title: string
   const [name, setName] = useState('');
   const [chosen, setChosen] = useState<string[]>(['reports:read']);
   const [expires, setExpires] = useState('');
+  const [revoking, setRevoking] = useState<AccessKey | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -73,6 +75,7 @@ export function Keys({project, title, purpose}: {project?: string; title: string
                     <small>{item.expiresAt ? 'Expires ' + when(item.expiresAt) : 'No expiry'} · {item.lastUsedAt ? 'last used ' + when(item.lastUsedAt) : 'never used'}</small>
                   </span>
                   <State kind={kind}>{word}</State>
+                  {item.state === 'active' ? <Button small variant="danger" aria-label={'Revoke the key ' + item.name} onClick={() => setRevoking(item)}>Revoke</Button> : null}
                 </li>
               );
             })}
@@ -92,6 +95,14 @@ export function Keys({project, title, purpose}: {project?: string; title: string
           hint={project ? 'A service key reaches this project only.' : 'A personal key never reaches more than you do, whatever you choose here.'} />
         <Field label="Expires on" name="expires" type="date" min={day(1)} max={day(365)} value={expires} onChange={event => setExpires(event.target.value)} hint="Optional. Up to one year ahead. Leave empty for no expiry." />
       </SheetForm>
+      <ConfirmSheet open={revoking !== null} name={revoking?.name ?? ''} verb="Revoke"
+        consequence="Anything using this key stops working on its next request. A revoked key cannot be turned back on; make a new one instead."
+        run={() => act(async () => {
+          await call('DELETE', base + '/' + encodeURIComponent(revoking?.id ?? ''));
+          await load();
+          toast({message: 'The key ' + (revoking?.name ?? '') + ' is revoked.'});
+        })}
+        onClose={() => setRevoking(null)} onDone={() => setRevoking(null)} />
     </section>
   );
 }

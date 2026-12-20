@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitFor, within} from './support';
+import {cleanup, fireEvent, render, screen, waitFor, within} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ToastProvider} from '../src/components/Toast';
@@ -80,4 +80,47 @@ test('service keys of a project are listed and made under the project\'s own rou
   fireEvent.change(within(sheet).getByLabelText('Name'), {target: {value: 'Deploy 2'}});
   fireEvent.click(within(sheet).getByRole('button', {name: 'Make key'}));
   await waitFor(() => assert.ok(server.seen.some(item => item.method === 'POST' && item.path === '/v1/projects/billing/keys')));
+});
+
+test('only an active key can be revoked, and revoking asks for the name to be typed, so nothing is sent by accident', async () => {
+  const server = keysServer({'DELETE /v1/me/keys/k1': {ok: true}});
+  show(server);
+  const keys = await card();
+  await within(keys).findByText('Pipeline');
+  assert.equal(within(keys).getAllByRole('button', {name: /^Revoke the key/}).length, 1, 'the revoked key has no button');
+  fireEvent.click(within(keys).getByRole('button', {name: 'Revoke the key Pipeline'}));
+  const sheet = screen.getByRole('dialog', {name: 'Revoke Pipeline'});
+  assert.match(sheet.textContent ?? '', /stops working on its next request/);
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Revoke Pipeline'}));
+  await within(sheet).findByText(/Type the name exactly/);
+  assert.equal(server.seen.some(item => item.method === 'DELETE'), false);
+  fireEvent.change(within(sheet).getByLabelText('Type Pipeline to confirm'), {target: {value: 'Pipeline'}});
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Revoke Pipeline'}));
+  await screen.findByText('The key Pipeline is revoked.');
+  assert.equal(server.seen.filter(item => item.method === 'GET' && item.path === '/v1/me/keys').length, 2, 'the list is read again');
+});
+
+test('a refused revoke says why, and a stale sign-in asks to confirm it is you and then repeats the change', async () => {
+  show(keysServer({'DELETE /v1/me/keys/k1': problem(404, 'Resource not found', 'not_found')}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Revoke the key Pipeline'}));
+  fireEvent.change(screen.getByLabelText('Type Pipeline to confirm'), {target: {value: 'Pipeline'}});
+  fireEvent.click(within(screen.getByRole('dialog', {name: 'Revoke Pipeline'})).getByRole('button', {name: 'Revoke Pipeline'}));
+  await screen.findByText(/Resource not found/);
+  cleanup();
+  let recent = false;
+  const server = keysServer({
+    'POST /v1/me/keys': () => recent ? {...old, key: secret} : problem(403, 'Sign in again to do this.', 'recent_signin'),
+    'POST /v1/me/reauth': () => { recent = true; return {ok: true}; },
+  });
+  show(server);
+  const keys = await card();
+  await within(keys).findByText('Pipeline');
+  fireEvent.click(within(keys).getByRole('button', {name: 'Make a key'}));
+  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Name'), {target: {value: 'CI'}});
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Make key'}));
+  const confirm = await screen.findByRole('dialog', {name: 'Confirm it is you'});
+  fireEvent.change(within(confirm).getByLabelText('Your current password'), {target: {value: 'a-synthetic-password'}});
+  fireEvent.click(within(confirm).getByRole('button', {name: 'Confirm and continue'}));
+  await within(keys).findByRole('group', {name: 'Access key'});
+  assert.equal(server.seen.filter(item => item.method === 'POST' && item.path === '/v1/me/keys').length, 2);
 });
