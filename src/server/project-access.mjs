@@ -22,6 +22,18 @@ export function postgresProjectAccess(store) {
       return {decision: 'allow', item: {id, restricted}};
     }),
 
+    /**
+     * Turns off (or back on) the credentials of the projects file for this project only. Off, they are refused
+     * as if they were wrong, whatever the file says; access keys and people are not affected. Administrators and the owner.
+     */
+    setFileCredentials: (userId, id, accept, from = null) => inProject(userId, id, 'project.restrict', async (client, {project, actor}) => {
+      if (project.fileCredentials !== accept) {
+        await client.query('UPDATE envsync_projects SET accept_file_credentials = $2 WHERE id = $1', [id, accept]);
+        await record(client, project, actor, 'project.file_credentials_changed', {accept}, from);
+      }
+      return {decision: 'allow', item: {id, fileCredentials: accept}};
+    }),
+
     /** The workspace members listed for the project. */
     people: (userId, id) => inProject(userId, id, 'project.restrict', async (client, {project}) => {
       const {rows} = await client.query(`SELECT q.user_id AS "userId", u.name, coalesce(u.email, u.sign_in_email) AS email, w.role

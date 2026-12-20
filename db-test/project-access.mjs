@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
-import {seedProjects} from '../src/server/directory.mjs';
+import {postgresDirectory, seedProjects} from '../src/server/directory.mjs';
 import {migrate} from '../src/server/migrations.mjs';
 import {postgresProjectAccess} from '../src/server/project-access.mjs';
 import {postgresProjects} from '../src/server/projects.mjs';
@@ -107,4 +107,25 @@ test('a change to a project shows in that project\'s own ledger, which another p
   assert.deepEqual(items.map(row => row.action), ['project.access_changed']);
   const other = await store.activity('p' + (id === 'org1' ? 'org2' : 'org1'), {limit: 50, before: null, action: null, actorKind: null, since: null, until: null});
   assert.equal(other.items.some(row => row.subjectId === p), false);
+});
+
+test('turning off file credentials affects that project only, is for administrators, and is recorded', async () => {
+  const id = await company();
+  const other = 'q' + id;
+  await sql("INSERT INTO envsync_projects(id, organization_id, workspace_id, name) VALUES ($1, $2, $3, 'Q')", [other, id, 'a' + id]);
+  const directory = postgresDirectory(postgresStore(db.runtime()));
+  const p = 'p' + id;
+  assert.equal((await projects.get('admin', p)).item.fileCredentials, true);
+  assert.deepEqual(await access.setFileCredentials('maint', p, false), {decision: 'forbid'});
+  assert.deepEqual(await access.setFileCredentials('stranger', p, false), {decision: 'hide'});
+  assert.equal(await directory.acceptsFileCredentials(p), true, 'a refused change changes nothing');
+  assert.deepEqual(await access.setFileCredentials('admin', p, false), {decision: 'allow', item: {id: p, fileCredentials: false}});
+  assert.equal(await directory.acceptsFileCredentials(p), false);
+  assert.equal(await directory.acceptsFileCredentials(other), true, 'the other project keeps its credentials');
+  assert.equal((await projects.get('admin', p)).item.fileCredentials, false);
+  assert.deepEqual(await access.setFileCredentials('admin', p, false), {decision: 'allow', item: {id: p, fileCredentials: false}}, 'again changes nothing');
+  assert.deepEqual(await access.setFileCredentials('owner', p, true), {decision: 'allow', item: {id: p, fileCredentials: true}});
+  assert.equal(await directory.acceptsFileCredentials(p), true);
+  const noted = await sql("SELECT detail FROM envsync_activity WHERE organization_id = $1 AND action = 'project.file_credentials_changed' ORDER BY id", [id]);
+  assert.deepEqual(noted.rows.map(row => row.detail), [{accept: false}, {accept: true}]);
 });

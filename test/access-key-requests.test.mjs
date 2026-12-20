@@ -93,3 +93,19 @@ test('a revoked key fails on its next request', async () => {
   table.delete(keyDigest(key));
   assert.equal((await request('GET', '/v1/projects/billing/scans', bearer(key))).status, 401);
 });
+
+test('turning off file credentials refuses them for that project only, and keys keep working', async () => {
+  const key = newKey();
+  const server = application({
+    projects: new Map([['billing', {reader: 'r'.repeat(32), writer}], ['other', {reader: 'q'.repeat(32), writer}]]),
+    store: {list: async () => [], getPolicy: async () => null},
+    accounts: {route: async () => false, origin, userOf: async () => null},
+    directory: {acceptsFileCredentials: async project => project !== 'billing', roleOf: async () => ({role: 'viewer', name: 'Ann'})},
+    keys: {find: async presented => presented === key ? personal(['reports:read']) : null},
+  });
+  const status = (url, token) => new Promise(resolve => server.emit('request', Object.assign(Readable.from([]), {method: 'GET', url, headers: {authorization: 'Bearer ' + token}}),
+    {writeHead(code) { this.status = code; }, end() { resolve(this.status); }}));
+  assert.equal(await status('/v1/projects/billing/scans', 'r'.repeat(32)), 401, 'refused as a wrong credential');
+  assert.equal(await status('/v1/projects/other/scans', 'q'.repeat(32)), 200);
+  assert.equal(await status('/v1/projects/billing/scans', key), 200);
+});

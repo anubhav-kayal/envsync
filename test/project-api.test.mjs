@@ -12,7 +12,7 @@ const cookie = sessionCookieName + '=' + 'c'.repeat(30);
 /** A server over fake project data; `calls` records what reached it. */
 function serve(data = {}, shared = {}) {
   const calls = [];
-  const access = Object.fromEntries(['setRestricted', 'people', 'allow', 'disallow', 'move'].map(name => [name, async (...args) => {
+  const access = Object.fromEntries(['setRestricted', 'setFileCredentials', 'people', 'allow', 'disallow', 'move'].map(name => [name, async (...args) => {
     calls.push([name, ...args]);
     return shared[name]?.(...args);
   }]));
@@ -83,6 +83,14 @@ test('restricting takes true or false, and only administrators may', async () =>
   assert.deepEqual((await change('PUT', '/v1/projects/p1/restriction', {restricted: true})).body, {id: 'p1', restricted: true});
   assert.equal((await change('PUT', '/v1/projects/p2/restriction', {restricted: false})).status, 403);
   assert.deepEqual(calls.map(call => call.slice(0, 4)), [['setRestricted', 'u1', 'p1', true], ['setRestricted', 'u1', 'p2', false]]);
+});
+
+test('the file-credential switch takes true or false, and only administrators may', async () => {
+  const {change, calls} = serve({}, {setFileCredentials: async (_user, id, accept) => id === 'p2' ? {decision: 'forbid'} : {decision: 'allow', item: {id, fileCredentials: accept}}});
+  for (const accept of ['no', 0, undefined, null]) assert.equal((await change('PUT', '/v1/projects/p1/file-credentials', {accept})).body.code, 'accept');
+  assert.deepEqual((await change('PUT', '/v1/projects/p1/file-credentials', {accept: false})).body, {id: 'p1', fileCredentials: false});
+  assert.equal((await change('PUT', '/v1/projects/p2/file-credentials', {accept: true})).status, 403);
+  assert.deepEqual(calls.map(call => call.slice(0, 4)), [['setFileCredentials', 'u1', 'p1', false], ['setFileCredentials', 'u1', 'p2', true]]);
 });
 
 test('listing people for a project and moving it answer as the role table says, and a bad person is 400', async () => {

@@ -10,6 +10,7 @@ export function createProjectApi({data, access, sessions, origin, trustedProxies
   const inWorkspace = new RegExp('^/v1/workspaces/' + identifier + '/projects$');
   const one = new RegExp('^/v1/projects/' + identifier + '$');
   const restriction = new RegExp('^/v1/projects/' + identifier + '/restriction$');
+  const fileCredentials = new RegExp('^/v1/projects/' + identifier + '/file-credentials$');
   const people = new RegExp('^/v1/projects/' + identifier + '/people$');
   const person = new RegExp('^/v1/projects/' + identifier + '/people/' + identifier + '$');
   const move = new RegExp('^/v1/projects/' + identifier + '/move$');
@@ -41,6 +42,10 @@ export function createProjectApi({data, access, sessions, origin, trustedProxies
     {method: 'PUT', pattern: restriction, body: true, async run({userId, id, input, from, done, fail}) {
       if (typeof input.restricted !== 'boolean') return fail(400, 'Say true or false for restricted', 'restricted');
       outcome(done, fail)(await access.setRestricted(userId, id, input.restricted, from));
+    }},
+    {method: 'PUT', pattern: fileCredentials, body: true, async run({userId, id, input, from, done, fail}) {
+      if (typeof input.accept !== 'boolean') return fail(400, 'Say true or false for accept', 'accept');
+      outcome(done, fail)(await access.setFileCredentials(userId, id, input.accept, from));
     }},
     {method: 'GET', pattern: people, body: false, run: async ({userId, id, done, fail}) => outcome(done, fail)(await access.people(userId, id))},
     {method: 'PUT', pattern: person, body: false, run: async ({userId, id, target, from, done, fail}) => answer(await access.allow(userId, id, target, from), done, fail, problems)},

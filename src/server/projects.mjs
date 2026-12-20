@@ -5,8 +5,8 @@ import {addressFromName, organizationWork} from './organizations.mjs';
 import {personPrincipal} from './principal.mjs';
 import {workspaceWork} from './workspaces.mjs';
 
-const shape = (row, role) => ({id: row.id, organizationId: row.organizationId, workspaceId: row.workspaceId, name: row.name, description: row.description, restricted: row.restricted, role});
-const columns = 'p.id, p.organization_id AS "organizationId", p.workspace_id AS "workspaceId", p.name, p.description, p.restricted';
+const shape = (row, role) => ({id: row.id, organizationId: row.organizationId, workspaceId: row.workspaceId, name: row.name, description: row.description, restricted: row.restricted, fileCredentials: row.fileCredentials ?? true, role});
+const columns = 'p.id, p.organization_id AS "organizationId", p.workspace_id AS "workspaceId", p.name, p.description, p.restricted, p.accept_file_credentials AS "fileCredentials"';
 
 /** A project id from its name: "Billing API" becomes "billing-api-3fa91c". The random end keeps two projects of one name apart. */
 export const projectIdFrom = name => (addressFromName(name) ?? 'project').slice(0, 60).replace(/[._-]+$/, '') + '-' + randomBytes(3).toString('hex');
