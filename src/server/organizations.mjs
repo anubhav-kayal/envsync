@@ -187,14 +187,17 @@ export function postgresOrganizations(store) {
       const early = decide(role, 'organization.transfer');
       if (early !== 'allow') return {decision: early};
       const {rows: [org]} = await client.query('SELECT name FROM envsync_organizations WHERE id = $1 FOR UPDATE', [id]);
-      const {rows: [now]} = await client.query('SELECT role FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [id, userId]);
-      const decision = decide(now?.role ?? null, 'organization.transfer');
+      // Both member rows are locked, in a fixed order, and read again: a member who is being removed or is leaving
+      // holds their own row, so this waits for that and then finds them gone instead of promoting nobody.
+      const {rows: held} = await client.query('SELECT user_id, role FROM envsync_members WHERE organization_id = $1 AND user_id = ANY($2) ORDER BY user_id FOR UPDATE', [id, [userId, target]]);
+      const roles = Object.fromEntries(held.map(row => [row.user_id, row.role]));
+      const decision = decide(roles[userId] ?? null, 'organization.transfer');
       if (decision !== 'allow') return {decision};
-      const {rows: [next]} = target === userId ? {rows: []} : await client.query('SELECT 1 FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [id, target]);
-      if (!next) return {problem: 'target'};
+      if (target === userId || !roles[target]) return {problem: 'target'};
       // The old owner steps down first: at most one owner exists at any moment, and the index enforces it.
       await client.query("UPDATE envsync_members SET role = 'administrator' WHERE organization_id = $1 AND user_id = $2", [id, userId]);
-      await client.query("UPDATE envsync_members SET role = 'owner' WHERE organization_id = $1 AND user_id = $2", [id, target]);
+      const {rowCount} = await client.query("UPDATE envsync_members SET role = 'owner' WHERE organization_id = $1 AND user_id = $2", [id, target]);
+      if (rowCount !== 1) throw new Error('The new owner could not be promoted; the transfer is rolled back');
       await recordOrganizationEvent(client, id, {actor, action: 'organization.ownership_transferred', subject: {kind: 'organization', id, label: org.name}, detail: {from: userId, to: target}, address: from});
       return {decision: 'allow'};
     }),

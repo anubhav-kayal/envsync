@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {AddressInUse, OwnedLimit, ownedLimit, postgresOrganizations} from '../src/server/organizations.mjs';
+import {postgresMembers} from '../src/server/org-members.mjs';
 import {migrate} from '../src/server/migrations.mjs';
 import {postgresStore} from '../src/server/store.mjs';
 import {freshDatabase} from './lib/database.mjs';
@@ -120,4 +121,30 @@ test('transfers started together leave exactly one owner', async () => {
   assert.ok(results.filter(result => result.decision !== 'allow').every(result => result.decision === 'forbid'));
   const now = Object.values(await rolesIn(id));
   assert.equal(now.filter(role => role === 'owner').length, 1);
+});
+
+test('a transfer racing the new owner leaving or being removed never leaves an organization without an owner', async () => {
+  const members = postgresMembers(store);
+  for (let round = 0; round < 12; round++) {
+    const id = await team('dan', [['ann', 'administrator'], ['bob', 'member']]);
+    const [moved, gone] = await Promise.all([orgs.transfer('dan', id, 'bob'), round % 2 ? members.leave('bob', id) : members.remove('ann', id, 'bob')]);
+    const roles = Object.values(await rolesIn(id));
+    assert.equal(roles.filter(role => role === 'owner').length, 1, 'exactly one owner, whichever won: ' + JSON.stringify([moved, gone, roles]));
+    const {rows} = await db.admin.query("SELECT 1 FROM envsync_activity WHERE organization_id = $1 AND action = 'organization.ownership_transferred'", [id]);
+    assert.equal(rows.length, moved.decision === 'allow' ? 1 : 0, 'a transfer is recorded only when it happened');
+  }
+});
+
+test('a transfer to a member who has just gone is refused as a bad target', async () => {
+  const id = await team('dan', [['bob', 'member']]);
+  const held = await db.admin.connect();
+  await held.query('BEGIN');
+  await held.query('SELECT 1 FROM envsync_members WHERE organization_id = $1 AND user_id = $2 FOR UPDATE', [id, 'bob']);
+  const pending = orgs.transfer('dan', id, 'bob');
+  await new Promise(resolve => setTimeout(resolve, 300));
+  await held.query('DELETE FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [id, 'bob']);
+  await held.query('COMMIT');
+  held.release();
+  assert.deepEqual(await pending, {problem: 'target'});
+  assert.deepEqual(await rolesIn(id), {dan: 'owner'});
 });
