@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS envsync_totp (
 export const factorTables = [
   {table: 'envsync_totp', policy: 'envsync_totp_read', since: 15, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], custom: true},
   {table: 'envsync_recovery_codes', policy: 'envsync_recovery_codes_read', since: 16, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], custom: true},
+  {table: 'envsync_passkeys', policy: 'envsync_passkeys_read', since: 18, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], custom: true},
 ];
 
 // Migration 16: recovery codes, eight at a time, for a person who has lost their authenticator. Only a digest of each
@@ -58,4 +59,29 @@ const mineWaiting = `purpose IN ('recovery', 'second-step') AND user_id = ${own}
 export const secondStepSchema = policies('envsync_challenges', [
   ['read', 'SELECT', `digest = ${credential} OR (${maintenance} AND ${challengeExpired}) OR (${mineWaiting})`],
   ['remove', 'DELETE', `digest = ${credential} OR (${maintenance} AND ${challengeExpired}) OR (${mineWaiting})`],
+]);
+
+// Migration 18: passkeys, a second factor next to the authenticator app. Only the public half is kept, so nothing here
+// can sign anyone in by itself. `id` is the credential id the browser reports, so one passkey cannot be added twice, to
+// one person or to two. The counter is the newest value an assertion showed; a passkey that counts must never go back.
+// Passkey challenges are rows of envsync_challenges under a digest, like every other one-time secret.
+export const passkeySchema = `
+CREATE TABLE IF NOT EXISTS envsync_passkeys (
+  id text PRIMARY KEY CHECK (id <> ''),
+  user_id text NOT NULL REFERENCES envsync_users(id) ON DELETE CASCADE,
+  public_key bytea NOT NULL,
+  counter bigint NOT NULL DEFAULT 0,
+  transports text[] NOT NULL DEFAULT '{}',
+  name text NOT NULL CHECK (name <> ''),
+  device_type text NOT NULL DEFAULT 'singleDevice',
+  backed_up boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_used_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS envsync_passkeys_user ON envsync_passkeys(user_id);
+` + policies('envsync_passkeys', [
+  ['read', 'SELECT', `user_id = ${own}`],
+  ['add', 'INSERT', null, `user_id = ${own}`],
+  ['change', 'UPDATE', `user_id = ${own}`, `user_id = ${own}`],
+  ['remove', 'DELETE', `user_id = ${own}`],
 ]);

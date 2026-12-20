@@ -4,6 +4,7 @@ import {projectDirectory} from '../access.mjs';
 import {postgresKeys} from './access-keys.mjs';
 import {createAccounts, liveSubjects, postgresPeople} from './accounts.mjs';
 import {postgresFactors} from './factors.mjs';
+import {postgresPasskeys} from './passkeys.mjs';
 import {postgresDirectory, seedProjects} from './directory.mjs';
 import {createSignedInApi} from './signed-in-api.mjs';
 import {createOIDC} from './oidc.mjs';
@@ -84,7 +85,7 @@ async function start() {
   let accounts;
   const people = postgresPeople(store);
   const sessions = postgresSessions(store);
-  const factors = postgresFactors(store, keyring);
+  const factors = postgresFactors(store, keyring, undefined, settings.accounts ? postgresPasskeys(store, {origin: /** @type {string} */ (settings.origin)}) : undefined);
   if (process.env.ENVSYNC_OIDC_FILE) {
     const config = JSON.parse(await readFile(process.env.ENVSYNC_OIDC_FILE, 'utf8'));
     if (settings.accounts) checkOidcOrigin(config, /** @type {string} */ (settings.origin));

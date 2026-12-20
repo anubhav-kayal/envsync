@@ -18,7 +18,7 @@ export class FactorsUnavailable extends Error {
 
 /** Whether the person now has any second factor, kept on their row so the sign-in step need not look further. */
 export async function refreshHasFactor(client, userId) {
-  const {rows: [row]} = await client.query('UPDATE envsync_users SET has_factor = EXISTS (SELECT 1 FROM envsync_totp WHERE user_id = $1 AND secret IS NOT NULL) WHERE id = $1 RETURNING has_factor', [userId]);
+  const {rows: [row]} = await client.query('UPDATE envsync_users SET has_factor = EXISTS (SELECT 1 FROM envsync_totp WHERE user_id = $1 AND secret IS NOT NULL) OR EXISTS (SELECT 1 FROM envsync_passkeys WHERE user_id = $1) WHERE id = $1 RETURNING has_factor', [userId]);
   // Recovery codes back up a factor; with none left they would be a way in on their own.
   if (row && !row.has_factor) await client.query('DELETE FROM envsync_recovery_codes WHERE user_id = $1', [userId]);
 }
@@ -28,8 +28,9 @@ export async function refreshHasFactor(client, userId) {
  * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
  * @param {import('./keyring.mjs').Keyring | null} keyring null when there is no key file
  * @param {() => number} [now] milliseconds, for tests
+ * @param {ReturnType<typeof import('./passkeys.mjs').postgresPasskeys>} [passkeys] passkeys, when the server knows its own address
  */
-export function postgresFactors(store, keyring, now = Date.now) {
+export function postgresFactors(store, keyring, now = Date.now, passkeys = undefined) {
   const context = (userId, name) => ({purpose: 'totp', scope: userId, name});
   const mine = userId => ({'envsync.user': userId});
   const need = () => {
@@ -39,6 +40,8 @@ export function postgresFactors(store, keyring, now = Date.now) {
   return {
     /** Whether authenticator setup can be offered at all. */
     available: Boolean(keyring),
+    /** Passkeys; they need the site's address but no key file. Undefined where that is not known. */
+    passkeys,
     totp: {
       /** Whether the person has an authenticator, and whether a setup is waiting for its first code. */
       status: userId => store.within(mine(userId), async client => {
