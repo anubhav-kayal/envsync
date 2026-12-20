@@ -1,4 +1,10 @@
+import {codeDigest, newCode, normalizeCode} from './operator.mjs';
 import {matchStep, newSecret} from './totp.mjs';
+
+/** How many recovery codes are issued at a time, and the count at or under which a person is warned to renew them. */
+export const recoveryCount = 8;
+export const recoveryLow = 2;
+const recoveryDigest = plain => codeDigest('factor-recovery', plain);
 
 /** Authenticator setup needs the key file, and there is none. */
 export class FactorsUnavailable extends Error {
@@ -10,7 +16,9 @@ export class FactorsUnavailable extends Error {
 
 /** Whether the person now has any second factor, kept on their row so the sign-in step need not look further. */
 export async function refreshHasFactor(client, userId) {
-  await client.query('UPDATE envsync_users SET has_factor = EXISTS (SELECT 1 FROM envsync_totp WHERE user_id = $1 AND secret IS NOT NULL) WHERE id = $1', [userId]);
+  const {rows: [row]} = await client.query('UPDATE envsync_users SET has_factor = EXISTS (SELECT 1 FROM envsync_totp WHERE user_id = $1 AND secret IS NOT NULL) WHERE id = $1 RETURNING has_factor', [userId]);
+  // Recovery codes back up a factor; with none left they would be a way in on their own.
+  if (row && !row.has_factor) await client.query('DELETE FROM envsync_recovery_codes WHERE user_id = $1', [userId]);
 }
 
 /**
@@ -90,6 +98,34 @@ export function postgresFactors(store, keyring, now = Date.now) {
       remove: userId => store.within(mine(userId), async client => {
         const {rowCount} = await client.query('DELETE FROM envsync_totp WHERE user_id = $1', [userId]);
         await refreshHasFactor(client, userId);
+        return rowCount === 1;
+      }),
+    },
+    recovery: {
+      /**
+       * Replaces every recovery code with eight new ones and returns them, once: only digests are kept. Null when
+       * the person has no second factor, because codes without one would be a way in on their own.
+       */
+      regenerate: userId => store.within(mine(userId), async client => {
+        const {rows: [user]} = await client.query('SELECT has_factor FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
+        if (!user?.has_factor) return null;
+        const codes = Array.from({length: recoveryCount}, newCode);
+        await client.query('DELETE FROM envsync_recovery_codes WHERE user_id = $1', [userId]);
+        for (const code of codes) await client.query('INSERT INTO envsync_recovery_codes(digest, user_id) VALUES ($1, $2)', [recoveryDigest(normalizeCode(code)), userId]);
+        return codes;
+      }),
+
+      /** How many codes are left, and whether that is few enough to warn about. Zero codes issued is not low. */
+      remaining: userId => store.within(mine(userId), async client => {
+        const {rows: [row]} = await client.query('SELECT count(*) FILTER (WHERE used_at IS NULL)::int AS left, count(*)::int AS issued FROM envsync_recovery_codes WHERE user_id = $1', [userId]);
+        return {left: row.left, low: row.issued > 0 && row.left <= recoveryLow};
+      }),
+
+      /** Spends one code. True exactly once, however many requests race for it. */
+      spend: (userId, code) => store.within(mine(userId), async client => {
+        const plain = normalizeCode(code);
+        if (!plain) return false;
+        const {rowCount} = await client.query('UPDATE envsync_recovery_codes SET used_at = now() WHERE user_id = $1 AND digest = $2 AND used_at IS NULL', [userId, recoveryDigest(plain)]);
         return rowCount === 1;
       }),
     },

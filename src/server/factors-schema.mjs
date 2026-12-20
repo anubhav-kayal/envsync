@@ -28,4 +28,23 @@ CREATE TABLE IF NOT EXISTS envsync_totp (
 // For grants, startup checks and isolation checks. Accounts mode only.
 export const factorTables = [
   {table: 'envsync_totp', policy: 'envsync_totp_read', since: 15, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], custom: true},
+  {table: 'envsync_recovery_codes', policy: 'envsync_recovery_codes_read', since: 16, privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], custom: true},
 ];
+
+// Migration 16: recovery codes, eight at a time, for a person who has lost their authenticator. Only a digest of each
+// is stored, and a spent code keeps its row with the time it was spent. Codes belong to the second-factor rule, not to
+// password recovery, which uses operator-issued codes in envsync_challenges.
+export const recoveryCodeSchema = `
+CREATE TABLE IF NOT EXISTS envsync_recovery_codes (
+  digest text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES envsync_users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  used_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS envsync_recovery_codes_user ON envsync_recovery_codes(user_id);
+` + policies('envsync_recovery_codes', [
+  ['read', 'SELECT', `user_id = ${own}`],
+  ['add', 'INSERT', null, `user_id = ${own}`],
+  ['change', 'UPDATE', `user_id = ${own}`, `user_id = ${own}`],
+  ['remove', 'DELETE', `user_id = ${own}`],
+]);
