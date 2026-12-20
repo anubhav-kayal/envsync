@@ -28,6 +28,181 @@ paths:
                         role: {enum: [viewer, maintainer]}
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/me:
+    get:
+      summary: The signed-in person's account
+      description: Accounts mode only. Needs the session cookie.
+      tags: [Account]
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+    patch:
+      summary: Change the display name
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 100, description: No control characters}
+      responses:
+        '200':
+          description: The account after the change
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+  /v1/me/password:
+    put:
+      summary: Change the password
+      description: >
+        Needs the current password and a sign-in within the last ten minutes (`recent_signin` otherwise; see `/v1/me/reauth`).
+        Every other session ends. Wrong current passwords are limited per place; no rule across places ever refuses the right one.
+        Any outstanding recovery code is withdrawn.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current, password]
+              properties:
+                current: {type: string, maxLength: 256}
+                password: {type: string, minLength: 12, maxLength: 256}
+      responses:
+        '200':
+          description: Changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {const: true}
+                  ended: {type: integer, description: Other sessions that ended}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The current password is incorrect, the sign-in is not recent, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: This account has no password; add one with POST
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      summary: Add a first password to an account that signs in only through a provider
+      description: >
+        Uses the person's verified email as the sign-in address. Refused with 409 before any hashing when a password exists.
+        A session may try this five times an hour, counted whether or not it succeeds. Needs a recent sign-in. Withdraws
+        any outstanding recovery code and ends every other session.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: {type: string, minLength: 12, maxLength: 256}
+      responses:
+        '200':
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {const: true}
+                  signInEmail: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The sign-in is not recent, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: The account already has a password, has no verified email, or the address is unavailable
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/me/reauth:
+    post:
+      summary: Prove who you are again without ending the session
+      description: Re-entering the password renews the recent sign-in that password and identity changes need. Limited like sign-in.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: {type: string, maxLength: 256}
+      responses:
+        '200':
+          description: Renewed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {const: true}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The password is incorrect, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: This account has no password; sign in again with the provider
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/scans:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -513,6 +688,25 @@ components:
         title: {type: string}
         status: {type: integer}
         code: {type: string, description: A short stable reason such as credentials, limited, origin or recent_signin}
+    Account:
+      type: object
+      properties:
+        id: {type: string}
+        email: {type: [string, 'null']}
+        emailVerified: {type: boolean}
+        signInEmail: {type: [string, 'null'], description: The address used for password sign-in}
+        name: {type: string}
+        hasFactor: {type: boolean}
+        hasPassword: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        identities:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string, description: Opaque; the provider subject is never shown}
+              issuer: {type: string}
+              createdAt: {type: string, format: date-time}
     Report:
       type: object
       required: [version, revision, findings, checks]
@@ -531,6 +725,11 @@ components:
         keys: {type: array, maxItems: 5000, items: {type: string}}
         coveredKeys: {type: array, maxItems: 5000, items: {type: string}}
   responses:
+    SignInRequired:
+      description: No live session. Sign in to continue.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     SessionStarted:
       description: A session started. The `__Host-envsync` cookie is set; no token is in the body.
       headers:
