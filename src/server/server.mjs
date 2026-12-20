@@ -3,7 +3,9 @@ import {createServer} from 'node:http';
 import {activityItem, parseActivityQuery, publicationEvent} from './activity.mjs';
 import {addressBucket, clientAddress} from './client-address.mjs';
 import {bucketKey, memoryLimits, rules} from './limits.mjs';
-import {filePrincipal, oidcPrincipal} from './principal.mjs';
+import {authorize} from './authorize.mjs';
+import {filePrincipal, oidcPrincipal, personPrincipal} from './principal.mjs';
+import {changeProblem} from './sessions.mjs';
 import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
@@ -49,6 +51,8 @@ export function application({
   credentialLimits = trustedProxies ? limits : memoryLimits(),
   // Accounts mode only: the password routes. Without it nothing below changes.
   accounts = undefined,
+  // Accounts mode only: what role a signed-in person has on a project (see postgresDirectory).
+  directory = undefined,
 }) {
   if (metricsToken !== undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(metricsToken)) {
     throw new Error('Invalid metrics credential.');
@@ -146,18 +150,50 @@ export function application({
       if (!write && !editPolicy && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
       const credentials = auth.get(project);
       const token = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
-      const role = write ? 'writer' : editPolicy || activity ? 'maintainer' : 'reader';
+      const action = write ? 'report.publish' : editPolicy ? 'policy.write' : policy ? 'policy.read'
+        : activity ? 'project_activity.read' : 'report.read';
+      const resource = {project};
+      // Who is asking, in the order they are tried: a file credential, a signed-in person, an oidc.json member.
+      // The first to be allowed wins; a person who cannot see the project is told what a missing one is told.
       const tokenDigest = token && digest(token[1]);
-      const bearer = credentials?.[role] && tokenDigest && timingSafeEqual(tokenDigest, credentials[role]);
-      const maintainerRead = policy && !editPolicy && credentials?.maintainer && tokenDigest
-        && timingSafeEqual(tokenDigest, credentials.maintainer);
-      await oidc?.refresh?.(request);
-      const browserAccess = editPolicy ? oidc?.canEditPolicy(request, project)
-        : activity ? oidc?.canViewActivity?.(request, project)
-          : !write && oidc?.canRead(request, project);
-      if (!bearer && !maintainerRead && !browserAccess) return await rejectCredential(request, response, project, token?.[1]);
+      let fileRole = null;
+      if (credentials && tokenDigest) {
+        for (const name of /** @type {const} */ (['reader', 'writer', 'maintainer'])) {
+          if (credentials[name] && timingSafeEqual(tokenDigest, credentials[name])) fileRole = name;
+        }
+      }
+      let decision = fileRole ? authorize({kind: 'file_credential', role: fileRole, project}, action, resource) : 'signin';
+      /** @type {import('./principal.mjs').Principal | null} */
+      let principal = decision === 'allow' ? filePrincipal(/** @type {'reader' | 'writer' | 'maintainer'} */ (fileRole)) : null;
+      // Browsers never publish; a person's cookie is checked for origin on every change, like the account routes.
+      if (decision !== 'allow' && accounts && directory && !write
+        && !(request.method !== 'GET' && changeProblem(request, accounts.origin, {json: false}))) {
+        const userId = await accounts.userOf(request);
+        if (userId) {
+          const found = await directory.roleOf(userId, project);
+          const verdict = authorize({kind: 'person', role: found?.role ?? null}, action, resource);
+          decision = verdict;
+          if (verdict === 'allow') principal = personPrincipal(userId, found?.name);
+        }
+      }
+      if (decision !== 'allow') {
+        await oidc?.refresh?.(request);
+        // oidc.json grants are decided by the provider session; the answer that fits this action becomes the role.
+        const oidcRole = write || !oidc ? null
+          : editPolicy ? (oidc.canEditPolicy(request, project) ? 'maintainer' : null)
+            : activity ? (oidc.canViewActivity?.(request, project) ? 'maintainer' : null)
+              : oidc.canRead(request, project) ? 'viewer' : null;
+        if (authorize({kind: 'oidc', role: oidcRole}, action, resource) === 'allow') {
+          decision = 'allow';
+          principal = oidcPrincipal(oidc?.subject?.(request) ?? 'unknown');
+        }
+      }
+      if (decision === 'hide') return problem(response, 404, 'Resource not found');
+      if (decision === 'forbid') return problem(response, 403, 'You do not have permission to do this');
+      if (decision !== 'allow' || !principal) {
+        return await rejectCredential(request, response, project, token?.[1]);
+      }
       if (policy) {
-        const principal = bearer ? filePrincipal('maintainer') : oidcPrincipal(oidc?.subject?.(request) ?? 'unknown');
         const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
         return await servePolicy({request, response, project, store, reply, problem, parseBody, principal, address});
       }

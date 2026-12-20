@@ -479,6 +479,13 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
 
   return {
     signup,
+    /** The origin every cookie-authenticated change must come from. */
+    origin,
+    /** The signed-in person's id for a request's session cookie, or null. */
+    async userOf(request) {
+      const session = await sessions.find(readCookie(request, sessionCookieName));
+      return session ? session.userId : null;
+    },
 
     /**
      * What a verified provider sign-in means. A known identity signs in. An unknown one makes an account
