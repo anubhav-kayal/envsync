@@ -7,7 +7,7 @@ export function metricRoute(pathname) {
   if (['/v1/me', '/v1/me/password', '/v1/me/reauth', '/v1/me/identities/link'].includes(pathname) || pathname.startsWith('/v1/me/identities/')) return 'account';
   if (pathname.startsWith('/auth/') || pathname === '/v1/me/projects' || pathname === '/v1/auth/methods' || pathname === '/v1/auth/second') return 'auth';
   if (pathname === '/v1/organizations' || /^\/v1\/organizations\/[^/]+(?:\/(?:transfer|leave|activity))?$/.test(pathname)) return 'organizations';
-  if (/^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+)?$/.test(pathname)) return 'members';
+  if (/^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+(?:\/reset-factors)?)?$/.test(pathname)) return 'members';
   if (/^\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+)?$/.test(pathname)) return 'invitations';
   if (/^\/v1\/me\/keys(?:\/[^/]+)?$/.test(pathname) || /^\/v1\/projects\/[^/]+\/keys(?:\/[^/]+)?$/.test(pathname)
     || /^\/v1\/organizations\/[^/]+\/members\/[^/]+\/service-keys$/.test(pathname)) return 'keys';

@@ -19,7 +19,8 @@ function serve(data = {}, people = {}) {
   const organizations = createOrganizationApi({
     data: /** @type {any} */ ({list: record('list'), get: record('get'), create: record('create'), update: record('update'), transfer: record('transfer'), remove: record('remove')}),
     members: /** @type {any} */ ({list: async (...args) => { calls.push(['members', ...args]); return people.list?.(...args); }, setRole: async (...args) => { calls.push(['setRole', ...args]); return people.setRole?.(...args); },
-      remove: async (...args) => { calls.push(['remove', ...args]); return people.remove?.(...args); }, leave: async (...args) => { calls.push(['leave', ...args]); return people.leave?.(...args); }}),
+      remove: async (...args) => { calls.push(['remove', ...args]); return people.remove?.(...args); }, leave: async (...args) => { calls.push(['leave', ...args]); return people.leave?.(...args); },
+      resetFactors: async (...args) => { calls.push(['reset', ...args]); return people.resetFactors?.(...args); }}),
     sessions: {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date()}
       : token === 'o'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date(Date.now() - 3600000)} : null},
     origin,
@@ -170,4 +171,19 @@ test('the second-factor rule is changed by PATCH with a true or false, and an ow
   const before = calls.length;
   assert.equal((await change('PATCH', '/v1/organizations/o1', {requireSecondFactor: 'yes'})).body.code, 'rule');
   assert.equal(calls.length, before);
+});
+
+test('resetting a member\'s factors answers by what the data says, in words, and counts against its own tight limit', async () => {
+  const results = {ok: {decision: 'allow'}, other: {problem: 'elsewhere'}, none: {problem: 'none'}, self: {problem: 'self'}, stranger: {decision: 'hide'}, admin: {decision: 'forbid'}};
+  const {change, calls} = serve({}, {resetFactors: async (_user, _org, target) => results[target]});
+  const reset = target => change('POST', '/v1/organizations/o1/members/' + target + '/reset-factors');
+  assert.deepEqual((await reset('ok')).body, {ok: true});
+  assert.deepEqual(calls.at(-1), ['reset', 'u1', 'o1', 'ok', null]);
+  const other = await reset('other');
+  assert.deepEqual([other.status, other.body.code], [409, 'elsewhere']);
+  assert.match(other.body.title, /only an operator/);
+  assert.equal((await reset('none')).body.code, 'no_factor');
+  assert.equal((await reset('self')).body.code, 'self');
+  assert.equal((await reset('stranger')).status, 404);
+  assert.equal((await reset('admin')).status, 403);
 });

@@ -8,6 +8,8 @@ const problems = {
   target: [404, 'That person is not a member of this organization', 'target'],
   owner: [400, 'The owner changes only by a transfer', 'owner'],
   self: [400, 'Use leave to leave an organization', 'self'],
+  elsewhere: [409, 'This person belongs to other organizations too, so only an operator can reset their second factors', 'elsewhere'],
+  none: [409, 'This person has no second factor to reset', 'no_factor'],
 };
 
 /**
@@ -102,6 +104,10 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
       const outcome = await members.remove(userId, id, target, from, {revokeKeys: query.get('revokeKeys') === 'true'});
       if (outcome.decision === 'allow' && outcome.revoked !== undefined) return done(200, {ok: true, revokedKeys: outcome.revoked});
       answer(outcome, done, fail, problems);
+    }},
+    // A protected action with its own, tighter limit: it leaves an account open to its password alone.
+    {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/members/' + identifier + '/reset-factors$'), body: false, recent: true, verify: true, spend: 'memberReset', async run({userId, id, target, from, done, fail}) {
+      answer(await members.resetFactors(userId, id, target, from), done, fail, problems);
     }},
     {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/leave$'), body: false, async run({userId, id, from, done, fail}) {
       answer(await members.leave(userId, id, from), done, fail, problems);

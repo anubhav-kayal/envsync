@@ -36,6 +36,8 @@ export const rules = {
   // Setting up or renewing a second factor, and the first code that confirms an authenticator.
   factorSetup: {max: 10, window: 3600, block: 1800},
   factorCode: {max: 10, window: 900, block: 900},
+  // Resetting another person's second factors: far fewer than anything else, because it opens an account to a password alone.
+  memberReset: {max: 3, window: 3600, block: 3600},
   // A search reads many reports, so each is counted per person, a minute at a time.
   find: {max: 120, window: 60, block: 60},
 };

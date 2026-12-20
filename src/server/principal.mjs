@@ -3,7 +3,7 @@ const clip = (value, size = 200) => String(value).slice(0, size);
 /**
  * Who is acting, as recorded in activity. Never holds a credential: a file credential
  * is named by its role, a legacy OIDC session by its subject.
- * @typedef {{kind: 'file_credential' | 'oidc' | 'person' | 'access_key', id: string, label: string}} Principal
+ * @typedef {{kind: 'file_credential' | 'oidc' | 'person' | 'access_key' | 'operator', id: string, label: string}} Principal
  */
 
 /** @param {'reader' | 'writer' | 'maintainer'} role @returns {Principal} */

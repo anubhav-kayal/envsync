@@ -32,7 +32,7 @@ function serve({factor}) {
   const apis = [
     createFactorApi({factors, people: {account: async () => ({})}, ...shared}),
     createKeyApi({data: /** @type {any} */ ({createPersonal: note('createPersonal', {decision: 'allow', item: {}, key: 'k'}), createService: note('createService', {decision: 'allow', item: {}, key: 'k'})}), ...shared}),
-    createOrganizationApi({data: /** @type {any} */ ({remove: note('removeOrganization', {decision: 'allow'}), transfer: note('transfer', {decision: 'allow'}), get: note('get', {})}), members: /** @type {any} */ ({}), ...shared}),
+    createOrganizationApi({data: /** @type {any} */ ({remove: note('removeOrganization', {decision: 'allow'}), transfer: note('transfer', {decision: 'allow'}), get: note('get', {})}), members: /** @type {any} */ ({resetFactors: note('resetFactors', {decision: 'allow'})}), ...shared}),
     createProjectApi({data: /** @type {any} */ ({remove: note('removeProject', {decision: 'allow'})}), access: /** @type {any} */ ({}), ...shared}),
   ];
   const organizations = {async route(call) { for (const api of apis) if (await api.route(call)) return true; return false; }};
@@ -56,6 +56,7 @@ const actions = [
   ['deleting an organization', 'DELETE', '/v1/organizations/acme', undefined, 'removeOrganization'],
   ['transferring ownership', 'POST', '/v1/organizations/acme/transfer', {userId: 'u2'}, 'transfer'],
   ['deleting a project', 'DELETE', '/v1/projects/p1', undefined, 'removeProject'],
+  ['resetting a member\'s second factors', 'POST', '/v1/organizations/acme/members/u2/reset-factors', undefined, 'resetFactors'],
 ];
 
 for (const [name, method, url, body, ran] of actions) {
