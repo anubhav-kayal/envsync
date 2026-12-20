@@ -271,3 +271,13 @@ test('removing the last factor is refused while an organization requires one, na
     assert.match(refused.body.title, /Acme, Bolt.*requires a second factor/);
   }
 });
+
+test('authenticator setup and confirmation are protected actions, and a second factor leaves the saved recovery codes alone', async () => {
+  const protectedPerson = serve({hasFactor: async () => true});
+  assert.equal((await protectedPerson.change('POST', '/v1/me/factors/authenticator')).body.code, 'verify_required');
+  assert.equal((await protectedPerson.change('POST', '/v1/me/factors/authenticator/confirm', {code: '123456'})).body.code, 'verify_required');
+  assert.deepEqual(protectedPerson.calls, []);
+  const first = serve();
+  assert.equal((await first.change('POST', '/v1/me/factors/authenticator')).status, 200, 'first-time setup needs only a recent sign-in');
+  assert.deepEqual((await first.change('POST', '/v1/me/factors/authenticator/confirm', {code: '123456'})).body.recovery, ['aaaa-1111', 'bbbb-2222']);
+});

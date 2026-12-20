@@ -68,7 +68,7 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
       if (!options) return fail(409, 'You have no passkey to check', 'no_passkey');
       done(200, options);
     }},
-    {method: 'POST', pattern: /^\/v1\/me\/factors\/authenticator$/, body: false, recent: true, spend: 'factorSetup', async run({userId, done, fail}) {
+    {method: 'POST', pattern: /^\/v1\/me\/factors\/authenticator$/, body: false, recent: true, verify: true, spend: 'factorSetup', async run({userId, done, fail}) {
       if (!factors.available) return fail(503, unavailable, 'unavailable');
       const secret = await guarded(fail, () => factors.totp.begin(userId));
       if (secret === undefined) return;
@@ -76,13 +76,15 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
       const account = await people.account(userId);
       done(200, {secret: base32Encode(secret), uri: otpauthUri({secret, account: account?.email ?? account?.signInEmail ?? 'account'})});
     }},
-    {method: 'POST', pattern: /^\/v1\/me\/factors\/authenticator\/confirm$/, body: true, recent: true, spend: 'factorCode', async run({userId, input, done, fail}) {
+    {method: 'POST', pattern: /^\/v1\/me\/factors\/authenticator\/confirm$/, body: true, recent: true, verify: true, spend: 'factorCode', async run({userId, input, done, fail}) {
       if (typeof input.code !== 'string') return fail(400, 'Send the code from your authenticator app', 'code');
+      // Only the first factor brings recovery codes; adding another leaves the saved ones alone.
+      const first = !await factors.hasFactor(userId);
       const result = await guarded(fail, () => factors.totp.confirm(userId, input.code));
       if (result === undefined) return;
       if (result === 'none') return fail(409, 'No setup is waiting. Start again', 'no_setup');
       if (result === 'wrong') return fail(400, 'That code is not valid. Check the time on your phone and try the next one', 'code');
-      done(200, {ok: true, recovery: await factors.recovery.regenerate(userId)});
+      done(200, {ok: true, ...(first ? {recovery: await factors.recovery.regenerate(userId)} : {})});
     }},
     // Passkeys: the browser makes one for the options this sends, and the second call keeps it. Both are protected
     // actions for a person who already has a factor, and need a recent sign-in for everyone else.
