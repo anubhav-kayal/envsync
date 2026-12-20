@@ -175,3 +175,17 @@ export interface VariablesView {
   total: number;
   items: VariableRow[];
 }
+
+/** One project with a name that matches, from GET /v1/find. */
+export interface FindItem {
+  project: {id: string; name: string; organizationId: string; workspaceId: string};
+  scan: {id: string; receivedAt: string};
+  environments: string[];
+  matches: {key: string; state: VariableRow['state']; differs: boolean; cells: Record<string, VariableCell | null>}[];
+  moreMatches: number;
+}
+
+export interface FindAnswer {
+  items: FindItem[];
+  truncated: boolean;
+}

@@ -141,10 +141,13 @@ test('a signed-out visitor can still open the sample report from its address', a
   await screen.findByRole('heading', {level: 1, name: 'Configuration review'});
 });
 
-test('Find says it arrives with the variables release, and an unknown address says nothing lives there', async () => {
-  start('#/find');
-  render(<App fetch={fetcher(server({person: ann}))} />);
-  assert.ok(await screen.findByText('Find a variable is not here yet'));
+test('Find opens from its address and searches the name in it, and an unknown address says nothing lives there', async () => {
+  start('#/find?q=DATABASE');
+  const s = server({person: ann}, {'GET /v1/find?q=DATABASE': {items: [], truncated: false}});
+  render(<App fetch={fetcher(s)} />);
+  assert.ok(await screen.findByText('No project has a name like DATABASE'));
+  assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Find a variable/);
+  cleanup();
   cleanup();
   start('#/nowhere/at/all');
   render(<App fetch={fetcher(server({person: ann}))} />);

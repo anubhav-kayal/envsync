@@ -49,3 +49,6 @@ const common = ['development', 'staging', 'production'];
 /** Development, staging and production first, in that order, as everywhere else; the server lists environments by name. */
 export const inOrder = (names: readonly string[]): string[] =>
   [...names].sort((a, b) => (common.includes(a) ? common.indexOf(a) : common.length) - (common.includes(b) ? common.indexOf(b) : common.length) || (a < b ? -1 : 1));
+
+/** A name Find can search for: the server accepts only letters, digits and underscores. */
+export const searchable = (text: string): boolean => /^[A-Za-z0-9_]{1,100}$/.test(text);

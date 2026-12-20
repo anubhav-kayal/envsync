@@ -8,6 +8,7 @@ import {createCall} from './api';
 import type {Fetch} from './api';
 import {hrefFor, matchRoute, navigate, useRoute} from './router';
 import {Account} from './routes/Account';
+import {Find} from './routes/Find';
 import {Directory} from './routes/Directory';
 import {Join} from './routes/Join';
 import {OrgActivity} from './routes/OrgActivity';
@@ -42,7 +43,7 @@ function arrival(search: string) {
 
 function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me | null>; arrived: ReturnType<typeof arrival>}) {
   const {person, methods} = boot;
-  const {segments} = useRoute();
+  const {segments, query} = useRoute();
   const toast = useToast();
   const [organization, setOrganization] = useState<string | null>(null);
   const [named, setNamed] = useState<{id: string; name: string} | null>(null);
@@ -119,9 +120,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     return frame(crumbsFor(named?.id === projectId ? named.name : projectId), <Project key={projectId} id={projectId} tab={tab} explicit={Boolean(projectTab)} selected={projectKey ?? null} onName={name => setNamed({id: projectId, name})} />);
   }
   if (org || segments.length === 0 || matchRoute(segments, 'sign-in')) return frame([{label: organization ?? 'Directory'}], <Directory address={org?.address ?? null} onOrganization={setOrganization} />);
-  if (segments[0] === 'find') {
-    return frame(crumbsFor('Find a variable'), <Pending title="Find a variable">Searching variable names across every project arrives with the variables release. Until then, open a project and filter its variables by name.</Pending>);
-  }
+  if (segments[0] === 'find') return frame(crumbsFor('Find a variable'), <Find query={query.get('q') ?? ''} />);
   return frame(crumbsFor('Page not found'), <Pending title="Page not found" headline="Nothing lives at this address">Nothing lives at this address. Go back to the directory and choose a project from there.</Pending>);
 }
 
