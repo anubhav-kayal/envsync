@@ -59,6 +59,14 @@ export function createOrganizationApi({data, sessions, origin, trustedProxies}) 
         throw error;
       }
     }},
+    {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/transfer$'), body: true, recent: true, async run({userId, id, input, from, done, fail}) {
+      if (typeof input.userId !== 'string' || !input.userId || input.userId.length > 200) return fail(400, 'Choose a member of this organization', 'target');
+      const outcome = await data.transfer(userId, id, input.userId, from);
+      if (outcome.decision === 'hide') return fail(404, 'Resource not found', 'not_found');
+      if (outcome.decision === 'forbid') return fail(403, forbidden, 'forbidden');
+      if (outcome.problem) return fail(400, 'Choose a member of this organization', 'target');
+      done(200, await data.get(userId, id));
+    }},
   ];
 
   return {

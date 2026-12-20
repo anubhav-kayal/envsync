@@ -17,8 +17,9 @@ function serve(data = {}) {
     return data[name]?.(...args);
   };
   const organizations = createOrganizationApi({
-    data: /** @type {any} */ ({list: record('list'), get: record('get'), create: record('create'), update: record('update')}),
-    sessions: {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date()} : null},
+    data: /** @type {any} */ ({list: record('list'), get: record('get'), create: record('create'), update: record('update'), transfer: record('transfer')}),
+    sessions: {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date()}
+      : token === 'o'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date(Date.now() - 3600000)} : null},
     origin,
   });
   const server = application({projects: new Map(), store: {}, organizations});
@@ -88,4 +89,18 @@ test('other methods and other paths are left alone', async () => {
   assert.equal((await change('DELETE', '/v1/organizations')).status, 405);
   assert.equal((await send('GET', '/v1/organizations-other')).status, 404);
   assert.equal((await send('GET', '/v1/organizations/o1/unknown', {headers: {cookie}})).status, 404);
+});
+
+test('transferring needs a recent sign-in, a named member and the owner role', async () => {
+  const outcomes = {o1: {decision: 'allow'}, o2: {decision: 'forbid'}, o3: {decision: 'hide'}, o4: {problem: 'target'}};
+  const {change, send, calls} = serve({transfer: async (_user, id) => outcomes[id], get: async (_user, id) => ({id})});
+  const old = await send('POST', '/v1/organizations/o1/transfer', {body: {userId: 'u2'}, headers: {cookie: sessionCookieName + '=' + 'o'.repeat(30), origin, 'content-type': 'application/json'}});
+  assert.deepEqual([old.status, old.body.code], [403, 'recent_signin']);
+  assert.deepEqual(calls, []);
+  assert.equal((await change('POST', '/v1/organizations/o1/transfer', {})).body.code, 'target');
+  assert.equal((await change('POST', '/v1/organizations/o1/transfer', {userId: 7})).body.code, 'target');
+  assert.equal((await change('POST', '/v1/organizations/o1/transfer', {userId: 'u2'})).status, 200);
+  assert.equal((await change('POST', '/v1/organizations/o2/transfer', {userId: 'u2'})).status, 403);
+  assert.equal((await change('POST', '/v1/organizations/o3/transfer', {userId: 'u2'})).status, 404);
+  assert.equal((await change('POST', '/v1/organizations/o4/transfer', {userId: 'u2'})).body.code, 'target');
 });

@@ -160,5 +160,32 @@ export function postgresOrganizations(store) {
         throw error;
       }
     },
+
+    /**
+     * Hands ownership to another member; the owner becomes an administrator. The organization row is locked
+     * first and the caller's role read again under the lock, so of several transfers started together one
+     * wins and the others find they are no longer the owner.
+     * `{problem: 'target'}` when the new owner is not a member, or is the caller.
+     * @param {string} userId
+     * @param {string} id
+     * @param {string} target
+     * @param {string | null} [from]
+     */
+    transfer: (userId, id, target, from = null) => inOrganization(userId, id, async (client, {role, actor}) => {
+      if (!role) return {decision: 'hide'};
+      const early = decide(role, 'organization.transfer');
+      if (early !== 'allow') return {decision: early};
+      const {rows: [org]} = await client.query('SELECT name FROM envsync_organizations WHERE id = $1 FOR UPDATE', [id]);
+      const {rows: [now]} = await client.query('SELECT role FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [id, userId]);
+      const decision = decide(now?.role ?? null, 'organization.transfer');
+      if (decision !== 'allow') return {decision};
+      const {rows: [next]} = target === userId ? {rows: []} : await client.query('SELECT 1 FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [id, target]);
+      if (!next) return {problem: 'target'};
+      // The old owner steps down first: at most one owner exists at any moment, and the index enforces it.
+      await client.query("UPDATE envsync_members SET role = 'administrator' WHERE organization_id = $1 AND user_id = $2", [id, userId]);
+      await client.query("UPDATE envsync_members SET role = 'owner' WHERE organization_id = $1 AND user_id = $2", [id, target]);
+      await recordOrganizationEvent(client, id, {actor, action: 'organization.ownership_transferred', subject: {kind: 'organization', id, label: org.name}, detail: {from: userId, to: target}, address: from});
+      return {decision: 'allow'};
+    }),
   };
 }

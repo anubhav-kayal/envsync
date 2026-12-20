@@ -59,3 +59,17 @@ test('a person who has not signed in gets 401, and a change from another origin 
   assert.equal((await out.post('/v1/organizations', {name: 'X'})).status, 401);
   assert.equal((await ann.post('/v1/organizations', {name: 'X'}, {origin: 'https://evil.example.test'})).status, 403);
 });
+
+test('ownership moves through the route, and the old owner is then an administrator', async () => {
+  const ann = await person('Annt');
+  const org = await (await ann.post('/v1/organizations', {name: 'Handover'})).json();
+  const bob = await person('Bobt');
+  const bobId = (await (await bob.get('/v1/me')).json()).id;
+  await db.admin.query("INSERT INTO envsync_members(organization_id, user_id, role) VALUES ($1, $2, 'member')", [org.id, bobId]);
+  assert.equal((await bob.post('/v1/organizations/' + org.id + '/transfer', {userId: bobId})).status, 403, 'a member cannot take it');
+  const moved = await ann.post('/v1/organizations/' + org.id + '/transfer', {userId: bobId});
+  assert.equal(moved.status, 200);
+  assert.equal((await moved.json()).role, 'administrator');
+  assert.equal((await (await bob.get('/v1/organizations/' + org.id)).json()).role, 'owner');
+  assert.equal((await ann.post('/v1/organizations/' + org.id + '/transfer', {userId: bobId})).status, 403, 'it cannot be done twice');
+});

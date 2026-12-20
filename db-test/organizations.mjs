@@ -86,3 +86,38 @@ test('organization activity is open to its own scope only', async () => {
   assert.equal(await read({'envsync.user': 'dan'}), 0);
   await assert.rejects(store.within({'envsync.organization': id}, client => client.query("UPDATE envsync_activity SET action = 'x'")), {code: '42501'}, 'the record cannot be rewritten');
 });
+
+async function team(owner, others) {
+  const {id} = await orgs.create(owner, {name: 'Team of ' + owner, address: 'team-' + owner + '-' + Math.random().toString(36).slice(2, 8)});
+  for (const [user, role] of others) await db.admin.query('INSERT INTO envsync_members(organization_id, user_id, role) VALUES ($1, $2, $3)', [id, user, role]);
+  return id;
+}
+const rolesIn = id => db.admin.query('SELECT user_id, role FROM envsync_members WHERE organization_id = $1 ORDER BY user_id', [id]).then(result => Object.fromEntries(result.rows.map(row => [row.user_id, row.role])));
+
+test('the owner hands ownership to a member and becomes an administrator, with a record', async () => {
+  const id = await team('dan', [['ann', 'administrator'], ['bob', 'member']]);
+  assert.deepEqual(await orgs.transfer('dan', id, 'bob', '198.51.100.4'), {decision: 'allow'});
+  assert.deepEqual(await rolesIn(id), {ann: 'administrator', bob: 'owner', dan: 'administrator'});
+  const {rows} = await activity(id);
+  assert.equal(rows.at(-1).action, 'organization.ownership_transferred');
+  assert.deepEqual(rows.at(-1).detail, {from: 'dan', to: 'bob'});
+});
+
+test('only the owner transfers, only to a member, and a stranger cannot tell the organization exists', async () => {
+  const id = await team('dan', [['ann', 'administrator'], ['bob', 'member']]);
+  assert.deepEqual(await orgs.transfer('ann', id, 'bob'), {decision: 'forbid'});
+  assert.deepEqual(await orgs.transfer('bob', id, 'bob'), {decision: 'forbid'});
+  assert.deepEqual(await orgs.transfer('cat', id, 'cat'), {decision: 'hide'});
+  assert.deepEqual(await orgs.transfer('dan', id, 'cat'), {problem: 'target'}, 'not a member');
+  assert.deepEqual(await orgs.transfer('dan', id, 'dan'), {problem: 'target'}, 'already the owner');
+  assert.deepEqual(await rolesIn(id), {ann: 'administrator', bob: 'member', dan: 'owner'});
+});
+
+test('transfers started together leave exactly one owner', async () => {
+  const id = await team('dan', [['ann', 'administrator'], ['bob', 'member'], ['cat', 'member']]);
+  const results = await Promise.all([orgs.transfer('dan', id, 'ann'), orgs.transfer('dan', id, 'bob'), orgs.transfer('dan', id, 'cat'), orgs.transfer('dan', id, 'ann')]);
+  assert.equal(results.filter(result => result.decision === 'allow').length, 1);
+  assert.ok(results.filter(result => result.decision !== 'allow').every(result => result.decision === 'forbid'));
+  const now = Object.values(await rolesIn(id));
+  assert.equal(now.filter(role => role === 'owner').length, 1);
+});
