@@ -135,7 +135,7 @@ export function application({
         response.writeHead(200, {
           'content-type': asset.type,
           'x-content-type-options': 'nosniff',
-          'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'",
+          'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'",
         });
         response.end(asset.body);
         return;
