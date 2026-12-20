@@ -280,10 +280,10 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  *   hasher: ReturnType<typeof import('./passwords.mjs').createPasswordHasher>,
  *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>},
  *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
- *   onSignOut?: (request: object) => void, listed?: (subject: string) => boolean,
+ *   pause?: (seconds: number) => Promise<void>, onSignOut?: (request: object) => void, listed?: (subject: string) => boolean,
  *   oidc?: {startLink(userId: string): {location: string, cookie: string}}}} options
  */
-export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined}) {
+export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined, pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000))}) {
   /** Starts a session and answers with its cookie, returning true. Any session this browser already had ends first. */
   async function startSession(request, response, userId, status, body, reply, more = [], passwordHash = undefined) {
     await sessions.end(readCookie(request, sessionCookieName));
@@ -304,8 +304,10 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
   /**
    * Runs a password check under limit buckets: refuses while one is blocked, counts a failure in each when
    * the check fails and clears only `pair` when it passes. Answers 'ok', 'wrong', 'busy' or {wait}.
+   * `slowed` is the per-account bucket. It is never checked before the password and never refuses anyone:
+   * a wrong guess that it counts waits a short, capped time before its answer, and the right password does not wait.
    */
-  async function guarded(buckets, pair, test) {
+  async function guarded(buckets, pair, test, slowed) {
     let seconds = 0;
     for (const [key] of buckets) seconds = Math.max(seconds, await limits.check(key));
     if (seconds) return {wait: seconds};
@@ -319,7 +321,10 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
     if (!good) {
       let after = 0;
       for (const [key, rule] of buckets) after = Math.max(after, await limits.fail(key, rule));
-      return after ? {wait: after} : 'wrong';
+      const slow = slowed ? Math.min(await limits.fail(slowed, rules.account), rules.account.block) : 0;
+      if (after) return {wait: after};
+      if (slow) await pause(slow);
+      return 'wrong';
     }
     // A success clears only this pair, so it cannot be used to wipe the counts of other attempts.
     await limits.clear(pair);
@@ -329,8 +334,8 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
   /** Checks the signed-in person's current password. Wrong guesses are counted for them, from this place and from anywhere. */
   function currentPassword(userId, place, hash, text) {
     const pair = bucketKey('password-change-pair', userId, place);
-    return guarded([[pair, rules.password], [bucketKey('password-change-user', userId), rules.account]], pair,
-      async () => Buffer.byteLength(text) <= 256 && await hasher.verify(text, hash));
+    return guarded([[pair, rules.password]], pair,
+      async () => Buffer.byteLength(text) <= 256 && await hasher.verify(text, hash), bucketKey('password-change-user', userId));
   }
   const ownName = value => {
     const name = typeof value === 'string' ? value.trim() : '';
@@ -558,18 +563,18 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         const keyed = String(typed ?? '').trim().toLowerCase().slice(0, 254);
         const pair = bucketKey('signin-pair', keyed, place);
         /** @type {[string, {max: number, window: number, block: number}][]} */
-        const buckets = [[pair, rules.password], [bucketKey('signin-account', keyed), rules.account], [bucketKey('signin-address', place), rules.address]];
-        return {pair, buckets};
+        const buckets = [[pair, rules.password], [bucketKey('signin-address', place), rules.address]];
+        return {pair, buckets, slowed: bucketKey('signin-account', keyed)};
       }
       /** Checks an address and password together, doing the same work for an unknown address. */
       async function checkLogin(typed, text) {
-        const {pair, buckets} = signInBuckets(typed);
+        const {pair, buckets, slowed} = signInBuckets(typed);
         const typedEmail = normalizeEmail(typed);
         let person = null;
         const outcome = await guarded(buckets, pair, async () => {
           person = typedEmail && Buffer.byteLength(text) <= 256 ? await people.findByAddress(typedEmail) : null;
           return Buffer.byteLength(text) <= 256 && await hasher.verify(text, person?.hash) && Boolean(person);
-        });
+        }, slowed);
         return {outcome, person};
       }
 

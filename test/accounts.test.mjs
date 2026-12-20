@@ -83,13 +83,13 @@ function fakePeople(hasher) {
   }};
 }
 
-async function running({signup = 'invite', hasherOptions, limits = memoryLimits(), trusted = 'none'} = {}) {
+async function running({signup = 'invite', hasherOptions, limits = memoryLimits(), trusted = 'none', pause = async () => {}} = {}) {
   const {hasher, calls} = fastHasher(hasherOptions);
   const fake = fakePeople(hasher);
   const signedOut = [];
   const accounts = createAccounts({
     people: fake.people, sessions: fake.sessions, hasher, limits, origin,
-    trustedProxies: parseTrustedProxies(trusted), signup, onSignOut: request => signedOut.push(request.url),
+    trustedProxies: parseTrustedProxies(trusted), signup, pause, onSignOut: request => signedOut.push(request.url),
   });
   const server = application({projects: new Map(), store: {}, accounts, trustedProxies: parseTrustedProxies(trusted)});
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -196,16 +196,37 @@ test('ten wrong passwords block that address and account pair, even for the righ
   }
 });
 
-test('many addresses guessing one account only ever delay it briefly', async () => {
+test('the owner signs in during a guessing attack from many addresses, and only the wrong guesses wait', async () => {
+  const pauses = [];
+  const app = await running({trusted: '127.0.0.1', pause: async seconds => { pauses.push(seconds); }});
+  try {
+    await app.addUser('ann@example.test', strong);
+    const attempt = (password, address) => app.post('/auth/password', {email: 'ann@example.test', password}, {'x-forwarded-for': address}).then(app.answer);
+    for (let index = 0; index < 120; index++) {
+      const wrong = await attempt('nope' + index, '198.51.100.' + (index % 250 + 1));
+      assert.equal(wrong.status, 401, 'a guess is answered, never blocked on the account');
+      // The owner signs in from their own address in the middle of the attack, every time.
+      if (index % 20 === 19) assert.equal((await attempt(strong, '203.0.113.50')).status, 200, 'the owner is never refused');
+    }
+    assert.ok(pauses.length > 100, 'guesses past the fifth wait');
+    assert.ok(pauses.every(seconds => seconds > 0 && seconds <= 2), 'every wait is short and bounded');
+    pauses.length = 0;
+    assert.equal((await attempt(strong, '203.0.113.50')).status, 200);
+    assert.deepEqual(pauses, [], 'the right password does not wait');
+  } finally {
+    await app.close();
+  }
+});
+
+test('no limit bucket refuses a correct password because of failures from other places', async () => {
   const app = await running({trusted: '127.0.0.1'});
   try {
     await app.addUser('ann@example.test', strong);
-    let last;
-    for (let index = 0; index < 30; index++) {
-      last = await app.post('/auth/password', {email: 'ann@example.test', password: 'nope' + index}, {'x-forwarded-for': '198.51.100.' + (index + 1)}).then(app.answer);
+    for (let index = 0; index < 400; index++) {
+      await app.post('/auth/password', {email: 'ann@example.test', password: 'nope' + index}, {'x-forwarded-for': '10.' + (index % 200) + '.0.9'}).then(app.answer);
     }
-    assert.equal(last.status, 429);
-    assert.ok(Number(last.retry) <= 30, 'capped at 30 seconds, got ' + last.retry);
+    const owner = await app.answer(await app.post('/auth/password', {email: 'ann@example.test', password: strong}, {'x-forwarded-for': '203.0.113.99'}));
+    assert.equal(owner.status, 200);
   } finally {
     await app.close();
   }

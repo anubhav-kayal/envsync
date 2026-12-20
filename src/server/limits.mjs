@@ -9,9 +9,10 @@ export const rules = {
   address: {max: 60, window: 900, block: 900},
   // Password sign-in: ten wrong passwords for one address from one place block that pair for 15 minutes.
   password: {max: 10, window: 900, block: 900},
-  // Across every place, an account waits only a short, capped time, so guessing from many addresses is slowed.
-  // While it waits, even the right password is refused, so a determined stranger can still slow the owner down.
-  account: {max: 30, window: 900, block: 30},
+  // Across every place, wrong guesses at one account each wait a short, capped time (`block` seconds) once five
+  // have landed. Only a failed attempt waits and nothing here is ever checked before a password, so this rule can
+  // never refuse the right one: a stranger cannot use it to lock the owner out.
+  account: {max: 5, window: 900, block: 2},
   // Creating accounts and spending codes, counted per address whether or not they succeed.
   register: {max: 10, window: 3600, block: 3600},
 };
