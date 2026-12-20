@@ -6,8 +6,8 @@ import {authorize, minimumRole, roles} from '../src/server/authorize.mjs';
 // Columns: owner, administrator, maintainer, consumer, viewer.
 const published = {
   'organization.delete': [1, 0, 0, 0, 0], 'organization.transfer': [1, 0, 0, 0, 0], 'organization.second_factor_rule': [1, 0, 0, 0, 0],
-  'administrator.manage': [1, 0, 0, 0, 0], 'factor.reset': [1, 0, 0, 0, 0],
-  'people.manage': [1, 1, 0, 0, 0], 'workspace.manage': [1, 1, 0, 0, 0], 'invitation.manage': [1, 1, 0, 0, 0],
+  'administrator.manage': [1, 0, 0, 0, 0], 'factor.reset': [1, 0, 0, 0, 0], 'organization.address': [1, 0, 0, 0, 0],
+  'people.manage': [1, 1, 0, 0, 0], 'organization.edit': [1, 1, 0, 0, 0], 'workspace.manage': [1, 1, 0, 0, 0], 'invitation.manage': [1, 1, 0, 0, 0],
   'project.restrict': [1, 1, 0, 0, 0], 'project.move': [1, 1, 0, 0, 0], 'project.delete': [1, 1, 0, 0, 0], 'activity.read_all': [1, 1, 0, 0, 0],
   'project.write': [1, 1, 1, 0, 0], 'environment.write': [1, 1, 1, 0, 0], 'values.write': [1, 1, 1, 0, 0], 'policy.write': [1, 1, 1, 0, 0],
   'service_key.manage': [1, 1, 1, 0, 0], 'project_activity.read': [1, 1, 1, 0, 0], 'report.publish': [1, 1, 1, 0, 0],
@@ -27,7 +27,7 @@ test('every role and action pair matches the published table', () => {
       cells++;
     });
   }
-  assert.equal(cells, 26 * 5);
+  assert.equal(cells, 28 * 5);
 });
 
 test('a person who cannot see the thing gets hide, the same whatever they ask for', () => {

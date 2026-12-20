@@ -71,3 +71,19 @@ export function activityItem(row) {
     ...(row.address ? {address: row.address} : {}),
   };
 }
+
+/**
+ * Records an event of an organization (no project) in the transaction that makes the change, so the two
+ * commit together or neither does. `client` must have the organization scope set.
+ * @param {import('pg').PoolClient} client
+ * @param {string} organizationId
+ * @param {ActivityEvent} event
+ */
+export function recordOrganizationEvent(client, organizationId, event) {
+  const {actor, action, subject, detail = {}, address = null} = event;
+  return client.query(`INSERT INTO envsync_activity(organization_id, user_id, actor_kind, actor_id, actor_label, action,
+      subject_kind, subject_id, subject_label, detail, address)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+  [organizationId, actor.kind === 'person' ? actor.id : null, actor.kind, actor.id, actor.label, action,
+    subject.kind, subject.id, subject.label ?? null, detail, address]);
+}

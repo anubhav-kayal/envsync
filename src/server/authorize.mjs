@@ -8,9 +8,9 @@ export const roles = ['owner', 'administrator', 'maintainer', 'consumer', 'viewe
 export const minimumRole = Object.freeze({
   // Owner only.
   'organization.delete': 'owner', 'organization.transfer': 'owner', 'organization.second_factor_rule': 'owner',
-  'administrator.manage': 'owner', 'factor.reset': 'owner',
+  'administrator.manage': 'owner', 'factor.reset': 'owner', 'organization.address': 'owner',
   // Administrators.
-  'people.manage': 'administrator', 'workspace.manage': 'administrator', 'invitation.manage': 'administrator',
+  'people.manage': 'administrator', 'organization.edit': 'administrator', 'workspace.manage': 'administrator', 'invitation.manage': 'administrator',
   'project.restrict': 'administrator', 'project.move': 'administrator', 'project.delete': 'administrator',
   'activity.read_all': 'administrator',
   // Maintainers.

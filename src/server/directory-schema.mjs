@@ -113,3 +113,33 @@ export const directoryTables = [
   {table: 'envsync_project_people', policy: 'envsync_project_people_read', since: 8, privileges: all, custom: true},
   {table: 'envsync_seeded_projects', policy: 'envsync_seeded_projects_read', since: 8, privileges: ['SELECT', 'INSERT', 'UPDATE'], custom: true},
 ];
+
+// Migration 9: what organization work needs beyond the tables themselves.
+//   people of an organization can read each other's names (organization scope opens them)
+//   the activity log accepts and shows events of an organization, which have no project
+//   envsync.claim lets a setup code look up an organization by its address, and only while it is spent
+const orgScope = "organization_id = current_setting('envsync.organization', true)";
+export const organizationAccessSchema = `
+DROP POLICY IF EXISTS envsync_users_read ON envsync_users;
+CREATE POLICY envsync_users_read ON envsync_users FOR SELECT USING (
+  id = current_setting('envsync.user', true) OR sign_in_email = current_setting('envsync.login', true)
+  OR email = current_setting('envsync.login', true)
+  OR id IN (SELECT user_id FROM envsync_members WHERE ${orgScope})
+);
+DROP POLICY IF EXISTS envsync_activity_read ON envsync_activity;
+DROP POLICY IF EXISTS envsync_activity_add ON envsync_activity;
+CREATE POLICY envsync_activity_read ON envsync_activity FOR SELECT USING (
+  project = current_setting('envsync.project', true) OR ${orgScope}
+  OR (current_setting('envsync.maintenance', true) = 'on'
+    AND occurred_at < now() - make_interval(days => (SELECT value::int FROM envsync_settings WHERE key = 'activity_retention_days')))
+);
+CREATE POLICY envsync_activity_add ON envsync_activity FOR INSERT WITH CHECK (
+  project = current_setting('envsync.project', true) OR ${orgScope}
+);
+DROP POLICY IF EXISTS envsync_organizations_read ON envsync_organizations;
+CREATE POLICY envsync_organizations_read ON envsync_organizations FOR SELECT USING (
+  id = current_setting('envsync.organization', true) OR current_setting('envsync.seed', true) = 'on'
+  OR current_setting('envsync.claim', true) = 'on'
+  OR id IN (SELECT organization_id FROM envsync_members WHERE user_id = current_setting('envsync.user', true))
+);
+`;
