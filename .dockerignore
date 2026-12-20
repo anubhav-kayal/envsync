@@ -6,3 +6,4 @@ deploy/projects.local.json
 *.tgz
 artifacts
 .playwright-mcp
+src/server/web/dist

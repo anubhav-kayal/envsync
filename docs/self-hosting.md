@@ -20,9 +20,9 @@ envsync doctor --ref HEAD --inventory inventory.json --json > report.json
 envsync publish --address https://envsync.example.org --project billing --file report.json
 ```
 
-Set the writer token in `ENVSYNC_PUBLISH_TOKEN` using the trusted runner's credential mechanism. The publisher accepts HTTPS and refuses redirects. For idempotent retries supply the same UUID through `--id`. The dashboard token has read permission and cannot submit reports.
+Set the writer token in `ENVSYNC_PUBLISH_TOKEN` using the trusted runner's credential mechanism. The publisher accepts HTTPS, or plain http on a loopback address (`localhost`, `127.0.0.0/8`, `[::1]`) for local development, and refuses redirects. Secret providers still require HTTPS. A failed call says whether the server was unreachable, timed out, rejected the credential, did not know the project, was limiting requests, or failed itself. For idempotent retries supply the same UUID through `--id`. The dashboard token has read permission and cannot submit reports.
 
-The latest 50 reports per project are listed. The service deletes reports older than 30 days via an hourly task. To back up the metadata store, take an encrypted off-host PostgreSQL backup. Restore into a fresh database and validate project-scoped access before routing traffic to it. Keep credential configuration separately and rotate it when restoring from a suspected compromise.
+The latest 50 reports per project are listed. The service deletes reports older than 30 days via an hourly task that covers every project in the database, including any not listed in the projects file. To back up the metadata store, take an encrypted off-host PostgreSQL backup. Restore into a fresh database and validate project-scoped access before routing traffic to it. Keep credential configuration separately and rotate it when restoring from a suspected compromise.
 
 To view the metadata graph, select a report and click a variable. The view lists observed source and target connections from that report. An absent connection can reflect limited scanner coverage.
 
@@ -46,6 +46,84 @@ Provide an operator-owned JSON file via `ENVSYNC_OIDC_FILE` and supply the clien
 
 Members are mapped by issuer subject. Sessions last one hour, are revoked at sign-out, and clear on process restart. Configure HTTPS at the proxy so the browser can use secure cookies. OIDC sessions grant access according to explicit project memberships. A separate project writer identity is still required to publish.
 
+## Failed credentials and proxies
+
+Repeated failed project credentials are limited: after 20 failures with the same credential for a project within 15 minutes, further failures for it get `429` with a `Retry-After` header. A valid credential or session is checked first and is never blocked or slowed by these counters. Counters live in PostgreSQL, so a restart does not reset them. Run `migrate` after upgrading; it adds the `envsync_limits` table and grants the runtime role access to it.
+
+Limits by caller address need to know who the caller is. Set `ENVSYNC_TRUSTED_PROXIES` to a comma-separated list of the addresses or CIDR ranges of your reverse proxies (for example `10.0.0.0/8`), or to `none` when clients connect directly. With it set, 60 failures from one address in 15 minutes block that address's failed attempts. The address is the connection peer, unless the peer is a trusted proxy; then `X-Forwarded-For` is read from the right, skipping trusted hops, so a value a client forges is ignored. IPv6 addresses are counted by their /64 prefix. Without the setting there are no address limits, because everyone behind a proxy would otherwise share one address, and failed-credential counters then live in memory only (bounded, and reset on restart) so invented tokens cannot grow the database. The Compose file passes the variable through, and the Kubernetes Deployment carries it with an empty value.
+
+## Accounts mode settings
+
+By default EnvSync behaves as before: project credentials from the projects file, and sign-in sessions held in memory. Setting `ENVSYNC_ACCOUNTS=true` selects accounts mode, which keeps people and sessions in the database. It is off unless the value is exactly `true`; with it off, the settings below are ignored.
+
+| Variable | Needed | Meaning |
+|---|---|---|
+| `ENVSYNC_ACCOUNTS` | to switch on | `true` or `false` (empty means `false`) |
+| `ENVSYNC_ORIGIN` | accounts mode | The address people use, such as `https://envsync.example.org`. Scheme, host and optional port only. It must be `https`, or `http` on `localhost` or a loopback address for development |
+| `ENVSYNC_TRUSTED_PROXIES` | accounts mode | As above: a list of proxy addresses or CIDR ranges, or `none`. Accounts mode refuses to start without it, because sign-in limits need the caller's address |
+| `ENVSYNC_SIGNUP` | optional | `invite` (default) or `open`; who may create an account |
+
+In accounts mode the projects file is optional. A missing or invalid setting stops startup with a message naming it.
+
+Migration 6 creates the tables for people and sign-in sessions (`envsync_users`, `envsync_identities`, `envsync_credentials`, `envsync_sessions`, `envsync_challenges`), each with row policies keyed by what the request proves: the person, the sign-in address, the OIDC identity, or the digest of a cookie or one-time code. Cookies and codes are stored only as SHA-256 digests. Sessions end after 7 days whatever their activity, and the hourly cleanup removes expired sessions and codes. Only accounts mode needs these tables: with `ENVSYNC_ACCOUNTS` off, startup neither checks their grants nor waits for the migration. To run accounts mode under a restricted role, run `migrate` with `ENVSYNC_ACCOUNTS=true` and `ENVSYNC_RUNTIME_ROLE` as well; otherwise the role is not granted access to them and startup prints the missing grants. The Compose and Kubernetes migrate jobs carry the variable.
+
+Migration 8 creates the directory: organizations, their members, workspaces, projects and who may open a restricted project (`envsync_organizations`, `envsync_members`, `envsync_workspaces`, `envsync_workspace_members`, `envsync_projects`, `envsync_project_people`, `envsync_seeded_projects`). It is also accounts mode only, and an organization has at most one owner. When the server starts in accounts mode with a projects file, each project in it is copied into the directory once, without its credentials, under the organization and workspace the file names (default for either when absent). The copy is recorded, so a project that is later deleted or moved is never restored or moved back by a restart. A project id in the file that already belongs to a project made in the dashboard stops startup with a message naming it.
+
+In accounts mode a signed-in person may use the project routes too, with the role the directory gives them: owner and administrator of the organization (both see every project, restricted or not), or the workspace role of a member (maintainer, consumer or viewer; a restricted project also needs them listed for it). Viewers and above read reports and policy; maintainers and above also edit policy and read project activity; stored values come later. A project the person cannot see answers 404 with the same body as a project that does not exist, and one they can see but may not change answers 403. File credentials and `oidc.json` members keep their meaning and still answer 401 for every failure; a browser still cannot publish reports, and a change made with a cookie needs the exact origin, as elsewhere.
+
+Migration 9 lets the people of one organization read each other's names, lets organization events (no project) enter the activity log, and lets a setup code look up an organization by its address. In accounts mode a signed-in person may create an organization (up to 20 owned), and administrators rename it; only the owner changes its address, hands ownership to a member (within 10 minutes of signing in) or removes administrators. The owner cannot leave without transferring first, so an organization always has an owner. See `docs/openapi.yaml` for the routes.
+
+Migration 10 lets a workspace be found by its id alone, so a route that names only a workspace can find its organization before deciding what the caller may see. Owners and administrators make workspaces, list ordinary members in them (as maintainer, consumer or viewer) and delete them; maintainers of a workspace, administrators and the owner make and edit projects there, whose ids are made from the name and are never one the projects file used. Administrators and the owner delete projects, restrict a project to the people listed for it, and move it to another workspace of the same organization (listed people who are also in the new workspace stay listed). Deleting a project removes its scans, inventories, deployments and policy in one transaction and makes its file credentials answer 401 from then on; deleting a workspace deletes its projects, and the owner, within 10 minutes of signing in, may delete the organization. The activity record of each deletion stays. Accounts mode now also needs `DELETE` on `envsync_policies`: a restricted-role install runs `migrate` again with `ENVSYNC_RUNTIME_ROLE` and `ENVSYNC_ACCOUNTS=true`, or applies the grant the server prints at startup.
+
+Migration 11 adds invitations (`envsync_invitations`). Owners and administrators make them (only the owner may invite administrators) with `POST /v1/organizations/{id}/invitations`: a role, optionally one workspace with a workspace role for an ordinary member, up to 100 uses and up to 720 hours (defaults: one use, seven days). The answer holds the code once, as `join-` and four groups of four characters, with a link that carries it in the fragment (`/#/join/<code>`); only a digest is stored, so a lost code cannot be recovered, only replaced. They can be listed and revoked; an organization may have 100 open at a time. `POST /v1/invitations/preview` shows what a code offers without an account. A signed-in person joins with `POST /v1/invitations/accept`, a new person with `invitation` on `POST /auth/register` (the account and the membership are made together, or neither is), and a provider sign-in with `POST /auth/oidc/start`, which also makes an account for an unknown identity when sign-up is by invitation only. A person who is a member already keeps their role and uses nothing up. An invitation stops working the moment the person who made it no longer may (they left, were demoted, or for an administrator invitation are no longer the owner). Uses are counted under a row lock, so parallel accepts never exceed the limit. Every code that cannot be used answers the same, and wrong ones are counted per person and, where trusted proxies are set, per address.
+
+Migration 13 adds access keys (`envsync_tokens`): personal keys for a person and service keys for a project, stored only as SHA-256 digests, with permissions, an expiry of up to a year, the time of last use, and row policies that open a key by its digest, by its owner, or by its organization. The runtime role needs `SELECT, INSERT, UPDATE` on it (a restricted-role install runs `migrate` again with `ENVSYNC_RUNTIME_ROLE` and `ENVSYNC_ACCOUNTS=true`, or applies the grant the server prints at startup). Keys are never deleted by the server; deleting a project or a person removes theirs. See [Access keys](access-keys.md) for what a key may do, the limits, and moving a project off the projects file's tokens.
+
+`GET /auth/login?return=%23%2Fprojects%2Fbilling` (or `returnTo` on `POST /auth/oidc/start`) brings a provider sign-in back to that dashboard page. Only a fragment of letters, digits, dot, hyphen, underscore and slash is accepted, up to 200 characters; anything else is ignored. It stays on the server with the flow and is never sent to the provider. Existing installs need `migrate` with `ENVSYNC_ACCOUNTS=true` to apply migration 11; the runtime role gets `SELECT, INSERT, UPDATE` on `envsync_invitations`.
+
+### Password storage
+
+Passwords are stored as scrypt hashes (N=2^15, r=8, p=3, a random 16-byte salt) and compared in constant time. Each hash may use up to 64 MiB, so at most two run at once and four more may wait; a further check is refused at once instead of queuing memory without bound (the sign-in routes answer that with `429` and a `Retry-After` of two seconds). A sign-in for an unknown address does the same work as one for a known address. New passwords must be 12 characters to 256 bytes long.
+
+### Password sign-in, codes and limits
+
+In accounts mode people sign in with an email address and password at `POST /auth/password`, sign out at `POST /auth/logout`, and the server keeps their sessions in the database. The cookie is a random 256-bit secret named `__Host-envsync`; only its SHA-256 is stored. A session ends after 12 hours without use and after 7 days whatever its use. Every change made with the cookie must carry an `Origin` header equal to `ENVSYNC_ORIGIN` exactly, and JSON routes must send `Content-Type: application/json`; anything else is refused with `403` or `415`.
+
+There is no emailed reset. An operator issues one-time codes with the owner database role (`ADMIN_DATABASE_URL`), after running `migrate` with `ENVSYNC_ACCOUNTS=true`:
+
+```sh
+node src/server/main.mjs setup "Acme"      # a code for the first owner, valid 24 hours; names are optional
+node src/server/main.mjs recover ann@example.org   # a code to set a new password, valid one hour
+```
+
+A setup code lets one person register at `POST /auth/register` when `ENVSYNC_SIGNUP` is `invite`; with `open`, anyone may register without a code. A recovery code is spent at `POST /auth/recover` with a new password and ends all of that person's sessions. Codes are four groups of four characters, are stored only as digests, and work once. Organizations named in a setup code are claimed by whoever spends it, in the same step: each one that has no owner gets this person as owner (one that does is left alone, and one that does not exist is created), and the claim is recorded in the organization's activity.
+
+Failed sign-ins are counted in PostgreSQL, so they survive a restart: ten wrong passwords for one account from one address block that pair for 15 minutes, 60 failures from one address block it, and once an account has seen five wrong passwords from anywhere in 15 minutes, each further wrong password waits two seconds before it is answered. No account-wide rule ever refuses the right password, so a stranger who keeps guessing cannot lock the owner out; the right password is never delayed. A correct sign-in clears only its own pair. Creating accounts and guessing codes are limited per address too. All of this uses the address found through `ENVSYNC_TRUSTED_PROXIES`.
+
+With accounts mode on, the OIDC sign-in asks for `openid email profile`, `members` in the OIDC file may be left out, and an entry for a project this server does not know grants nothing and is reported at startup. The `origin` in the OIDC file must be the same as `ENVSYNC_ORIGIN`, or startup stops.
+
+Signing in through OIDC now makes an account. A known identity (issuer and subject) signs in to its person and starts a database session. An unknown one creates a person when `ENVSYNC_SIGNUP=open`, or when the operator has listed that subject in `members`; with `ENVSYNC_SIGNUP=invite` anyone else is sent back to the sign-in page (invitations arrive with organizations). The provider's `email_verified` must be the JSON value `true` for the address to count as verified.
+
+A matching email never links an identity by itself. When a verified address is already held by another person, or is another person's password sign-in address, nothing is created or linked: the browser lands on `/?sign-in=choose` with a ten-minute choice. The person can prove they own the existing account by entering its address and password (`POST /auth/oidc/link`), which adds the identity to it, or continue as a separate account (`POST /auth/oidc/continue`). A separate account keeps the address verified unless another person already holds it verified, because only one person can; an unverified password registration never blocks it. A signed-in person can also add a sign-in with `POST /v1/me/identities/link`, which returns the provider address to send the browser to. The project access `members` grants follows the person's live database session: it works for every sign-in method of a person who has linked a listed identity, and it ends at once when the session ends or expires, or when the identity is removed.
+
+## Your own account (accounts mode)
+
+`GET /v1/me` shows the person (name, addresses, whether there is a password, linked identities without their provider subject). `PATCH /v1/me` changes the name. `PUT /v1/me/password` takes `current` and `password`, ends every other session and keeps this one. `GET /v1/me/sessions` lists live sessions with the current one marked, `DELETE /v1/me/sessions/{id}` ends one and `DELETE /v1/me/sessions` ends all the others. `DELETE /v1/me/identities/{id}` removes a linked sign-in, but never the last way to sign in. All of these need the session cookie, and every change needs the exact `Origin` and a JSON content type.
+
+Changing a password and adding or removing a linked sign-in need a sign-in within the last 10 minutes; otherwise the answer is 403 with code `recent_signin`. Signing in again satisfies it, and so does `POST /v1/me/reauth` with the password, which keeps the session. For a person who signs in only through a provider this is only as strong as the provider's own session, which may let them straight back in. Wrong current passwords are counted per person, from each place and from anywhere, and then block for a short time. A person with only a provider sign-in adds a first password with `POST /v1/me/password` (`password` only). It needs the same recent sign-in. The sign-in address is the person's own verified email; an unverified or missing email answers 409 `no_verified_email`, an account that has a password answers 409 `has_password`, and an address that is already another person's password sign-in address answers 409 `address_unavailable` without saying whose it is. Other sessions end, as with a change.
+
+### Compose with accounts mode
+
+`deploy/compose.accounts.yaml` is an overlay that turns accounts mode on and runs the server as a restricted database role:
+
+```sh
+POSTGRES_PASSWORD=... ENVSYNC_RUNTIME_PASSWORD=... DATABASE_URL=unused \
+ENVSYNC_ORIGIN=http://localhost:8080 ENVSYNC_TRUSTED_PROXIES=none \
+docker compose -f deploy/compose.yaml -f deploy/compose.accounts.yaml up --build
+```
+
+A one-shot `role` service creates (or resets the password of) the login role `envsync_runtime`, which is not a superuser, owns nothing and cannot bypass row policies. `migrate` runs as the database owner and grants that role exactly what the server uses, including the people and session tables. The server gets only the restricted role's address and starts with `ENVSYNC_REQUIRE_RLS=true`. The projects file is not mounted in this setup. Use letters and digits in the two passwords, because they are placed in connection addresses. The base file still insists on `DATABASE_URL`, so give it any value; the overlay replaces it. For anything beyond a local preview put an HTTPS proxy in front, set `ENVSYNC_ORIGIN` to its address and `ENVSYNC_TRUSTED_PROXIES` to its addresses.
+
 ## Verify a deployment
 
 For a disposable project with a reader and writer configuration, run the live smoke test from a trusted machine.
@@ -62,19 +140,31 @@ The smoke test checks dashboard assets, reader and writer permissions, redaction
 
 The dashboard shows scan publication events. API clients can read the latest 50 events at `GET /v1/projects/{id}/audit-events` with the project's reader authorization.
 
+Every publication (scan, inventory snapshot or deployment) is also recorded in the activity log (`envsync_activity`, added by migration 3) in the same database statement as the report. An activity row holds the credential kind and role (the project writer credential, never the token), the subject, the time, and the client address when `ENVSYNC_TRUSTED_PROXIES` is configured. Project policy edits (`PATCH .../policy`) are recorded the same way as `policy.updated`, naming the maintainer credential or the signed-in OIDC subject, the keys changed and the version change, and are committed with the new policy version. A retried publication adds no second row. The runtime role can add and read activity but not change it, and rows are deleted only after the retention period in the owner-written `envsync_settings` table (`activity_retention_days`, 365 by default; change it with `UPDATE envsync_settings SET value = '730' WHERE key = 'activity_retention_days'` as the database owner). The hourly cleanup applies it, and database policies (migration 4) define the cutoffs. Under a restricted runtime role those policies stop the server deleting activity newer than the retention period; reports, snapshots and deployments are still deletable by the runtime role within a project, and a server running as the table owner is not bound by the policies. Run `migrate` after upgrading.
+
+Read the log at `GET /v1/projects/{id}/activity` with the project maintainer credential or a maintainer OIDC session. It returns up to 100 entries per page, newest first, with `next` as the cursor for the following page. Filters are `action`, `actor` (`file_credential` or `oidc`), `since`, `until` and `limit`; see the [OpenAPI interface](openapi.yaml). Reader and writer credentials cannot read it.
+
 A publication and its audit event are stored in the same database statement. Events contain the scan ID and publication timestamp. The shared writer token identifies the project-scoped capability rather than a person. These events describe report publication only. Check the provider's audit trail for secret lifecycle events.
 
 ## Restrict the database runtime role
 
 The default Compose instructions are intended for a local preview. For an isolated database deployment, provision a dedicated login role, for example `envsync_runtime`, with no ownership or membership in the migration role and with neither superuser nor BYPASSRLS privileges. Manage its password outside source control.
 
-Run the migration using the table owner, then provision permissions:
+Run the migration as the table owner with `ENVSYNC_RUNTIME_ROLE=envsync_runtime`. After applying any missing migrations it grants that role exactly the access the server uses, and it can be rerun safely:
 
-```sql
-GRANT USAGE ON SCHEMA public TO envsync_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON envsync_scans TO envsync_runtime;
-GRANT SELECT, INSERT ON envsync_audit_events TO envsync_runtime;
+```sh
+ADMIN_DATABASE_URL=... ENVSYNC_RUNTIME_ROLE=envsync_runtime node src/server/main.mjs migrate
 ```
+
+The Compose `migrate` service reads `ENVSYNC_RUNTIME_ROLE`, and the Kubernetes migration job sets it to `envsync_runtime`. Edit the job if your role has another name.
+
+At startup the server checks its tables, grants and migration state. If something is missing it prints the exact `GRANT` statements or the `migrate` command to run, then exits.
+
+**Upgrading a restricted-role install:** always run `migrate` with `ENVSYNC_RUNTIME_ROLE` set before starting the new version. Applying printed grants alone cannot work, because the `envsync_migrations` table does not exist until `migrate` creates it, and the runtime role then needs `SELECT` on it. `migrate` needs only `ADMIN_DATABASE_URL` (or `DATABASE_URL`); it does not read the projects file. The role must already exist, and any role name is accepted.
+
+## Migrations
+
+`migrate` applies numbered, additive steps in order. Each runs in its own transaction while holding a database lock, so several `migrate` runs at once apply each step only once. The first step is the schema earlier versions created, so existing databases adopt it without losing data.
 
 Set `ADMIN_DATABASE_URL` for migrations and use the restricted role for `DATABASE_URL`. Set `ENVSYNC_REQUIRE_RLS=true` on the application to reject a startup configuration that bypasses database row policies. The application container does not receive the admin connection string.
 
@@ -93,7 +183,7 @@ envsync policy --address https://envsync.example.org --project billing --patch p
 
 Provide the project token through `ENVSYNC_PROJECT_TOKEN`. A policy patch accepts an enforcement mode, blocking rules, and the fresh-inventory setting. A stale update is rejected. Re-read the current version before applying edits.
 
-For restricted database roles, add `GRANT SELECT, INSERT, UPDATE ON envsync_policies TO envsync_runtime;` after migration. The project policy table uses the same project-scoped row isolation as reports.
+The `migrate` grants already cover the policy table for a restricted role. It uses the same project-scoped row isolation as reports.
 
 A shared policy is a draft for review and distribution. Pull request Guard still reads its enforcement policy from the protected base commit. After review, commit the chosen shared policy fields to that branch.
 
@@ -106,7 +196,7 @@ envsync publish --address https://envsync.example.org --project billing --kind i
 
 Project readers can list observations at `GET /v1/projects/{id}/inventory-snapshots` and retrieve an individual observation from `/inventory-snapshots/{snapshotId}`. Only allowlisted metadata is stored. Snapshots and scan reports have separate histories and permissions remain scoped to the project.
 
-For a restricted runtime role, grant `SELECT, INSERT, UPDATE, DELETE` on `envsync_inventory`. The migration enables project row policies, and the service retains snapshots for 90 days.
+The migration enables project row policies, and the service retains snapshots for 90 days.
 
 List and download snapshots with a project reader token provided through `ENVSYNC_PROJECT_TOKEN`:
 

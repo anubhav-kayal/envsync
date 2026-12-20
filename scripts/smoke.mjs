@@ -43,7 +43,8 @@ async function expect(path, code, options) {
 }
 
 await expect('/', 200);
-await expect('/app.js', 200);
+await expect('/app/app.js', 200);
+await expect('/app/app.css', 200);
 await expect(root + '/scans', 401);
 if (other) {
   await expect(root + '/scans', 401, {token: other.reader});

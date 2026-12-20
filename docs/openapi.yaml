@@ -28,6 +28,991 @@ paths:
                         role: {enum: [viewer, maintainer]}
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/me:
+    get:
+      summary: The signed-in person's account
+      description: Accounts mode only. Needs the session cookie.
+      tags: [Account]
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+    patch:
+      summary: Change the display name
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 100, description: No control characters}
+      responses:
+        '200':
+          description: The account after the change
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+  /v1/me/password:
+    put:
+      summary: Change the password
+      description: >
+        Needs the current password and a sign-in within the last ten minutes (`recent_signin` otherwise; see `/v1/me/reauth`).
+        Every other session ends. Wrong current passwords are limited per place; no rule across places ever refuses the right one.
+        Any outstanding recovery code is withdrawn.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current, password]
+              properties:
+                current: {type: string, maxLength: 256}
+                password: {type: string, minLength: 12, maxLength: 256}
+      responses:
+        '200':
+          description: Changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {const: true}
+                  ended: {type: integer, description: Other sessions that ended}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The current password is incorrect, the sign-in is not recent, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: This account has no password; add one with POST
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      summary: Add a first password to an account that signs in only through a provider
+      description: >
+        Uses the person's verified email as the sign-in address. Refused with 409 before any hashing when a password exists.
+        A session may try this five times an hour, counted whether or not it succeeds. Needs a recent sign-in. Withdraws
+        any outstanding recovery code and ends every other session.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: {type: string, minLength: 12, maxLength: 256}
+      responses:
+        '200':
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {const: true}
+                  signInEmail: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The sign-in is not recent, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: The account already has a password, has no verified email, or the address is unavailable
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/me/reauth:
+    post:
+      summary: Prove who you are again without ending the session
+      description: Re-entering the password renews the recent sign-in that password and identity changes need. Limited like sign-in.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: {type: string, maxLength: 256}
+      responses:
+        '200':
+          description: Renewed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {const: true}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The password is incorrect, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: This account has no password; sign in again with the provider
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/me/sessions:
+    get:
+      summary: The signed-in person's live sessions
+      description: Ids are opaque and are not the cookie. At most 100, newest first.
+      tags: [Account]
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        current: {type: boolean, description: True for the session that made this request}
+                        label: {type: string, description: The browser that signed in}
+                        address: {type: [string, 'null']}
+                        createdAt: {type: string, format: date-time}
+                        seenAt: {type: string, format: date-time}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+    delete:
+      summary: End every other session
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: {type: object, properties: {ended: {type: integer}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+  /v1/me/sessions/{id}:
+    delete:
+      summary: End one session
+      description: Ending the current session also clears its cookie.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - {in: path, name: id, required: true, description: An id from the sessions list, schema: {type: string}}
+      responses:
+        '200':
+          description: Ended
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {const: true}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+        '404':
+          description: No such session of yours
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /v1/me/identities/link:
+    post:
+      summary: Start linking a provider identity to this account
+      description: Needs a recent sign-in. Answers the provider address to send the browser to; the link completes at `/auth/callback`.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '200':
+          description: Where to continue
+          content:
+            application/json:
+              schema: {type: object, properties: {url: {type: string}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The sign-in is not recent, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '404':
+          description: Provider sign-in is not set up
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /v1/me/identities/{id}:
+    delete:
+      summary: Remove a linked provider identity
+      description: Needs a recent sign-in. The last way to sign in cannot be removed.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - {in: path, name: id, required: true, description: An id from the account's identities, schema: {type: string}}
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {const: true}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The sign-in is not recent, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '404':
+          description: No such identity of yours
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: It is the only way left to sign in; add a password or another identity first
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /v1/organizations:
+    get:
+      summary: Organizations you belong to
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      responses:
+        '200':
+          description: Each with your role in it (owner, administrator or member)
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Organization'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+    post:
+      summary: Create an organization and become its owner
+      description: The address defaults to one made from the name. A person may own at most 20 organizations.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, address: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: 'The address is taken (code address_taken) or you own the most allowed (organization_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/organizations/{organization}:
+    get:
+      summary: One organization you belong to
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200': {description: The organization, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Rename an organization or change its address
+      description: Administrators and the owner rename; only the owner changes the address. If any field is not allowed, nothing changes.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 100}, address: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'}}}
+      responses:
+        '200': {description: The organization as changed, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The address is taken (address_taken), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    delete:
+      summary: Delete an organization with its people, workspaces, projects and their data
+      description: Owner only, and only within 10 minutes of signing in (recent_signin). The activity record stays.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/transfer:
+    post:
+      summary: Hand ownership to another member
+      description: Owner only, and only within 10 minutes of signing in. You become an administrator. Of several transfers at once, one succeeds.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [userId], properties: {userId: {type: string}}}
+      responses:
+        '200': {description: The organization, with your new role, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {description: 'Not the owner (forbidden) or the sign-in is too old (recent_signin)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/activity:
+    get:
+      summary: Everything recorded in an organization, newest first
+      description: Administrators and the owner only. People, invitations, workspaces and projects, and who changed them. Entries never contain credentials or values.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {in: query, name: before, description: Cursor from the previous page's next field, schema: {type: string}}
+        - {in: query, name: action, description: 'Exact action, for example member.removed', schema: {type: string}}
+        - {in: query, name: actor, description: 'Actor kind, person or file_credential', schema: {type: string}}
+        - {in: query, name: since, schema: {type: string, format: date-time}}
+        - {in: query, name: until, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: One page of activity, in the same shape as a project's
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object}}, next: {type: [string, 'null']}}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/members:
+    get:
+      summary: The people of an organization
+      description: Administrators and the owner only. Owner first, then administrators.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200':
+          description: Members
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Member'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/members/{user}:
+    patch:
+      summary: Make a member an administrator, or an ordinary member
+      description: Administrators manage members; only the owner manages administrators. The owner changes only by a transfer (code owner).
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}, {$ref: '#/components/parameters/User'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [role], properties: {role: {enum: [administrator, member]}}}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    delete:
+      summary: Remove a member, and with them their workspace places
+      description: The same authority as changing a role. The owner cannot be removed, and nobody removes themselves (use leave).
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/members/{user}/service-keys:
+    get:
+      summary: The live service keys a member made, for the prompt before they are removed
+      description: Owners and administrators. Removing the member with `?revokeKeys=true` revokes these keys in the same step.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200':
+          description: The keys
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/AccessKey'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/leave:
+    post:
+      summary: Leave an organization
+      description: Anyone but the owner, who must transfer ownership first (code owner).
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/invitations:
+    get:
+      summary: The latest 200 invitations of an organization
+      description: >
+        Owners and administrators. Each shows who made it, how often it was used and its state (`open`, `used`, `expired`
+        or `revoked`). A code is never listed: only its digest is stored.
+      tags: [Invitations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200':
+          description: Invitations, newest first
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Invitation'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Make an invitation
+      description: >
+        Owners and administrators; only the owner may invite administrators. The code and a link that carries it in the
+        fragment are in this answer and nowhere else. An organization may have 100 open invitations (code `invitation_limit`).
+        A workspace goes with an ordinary member and a workspace role.
+      tags: [Invitations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: {enum: [administrator, member], default: member}
+                maxUses: {type: integer, minimum: 1, maximum: 100, default: 1}
+                expiresInHours: {type: integer, minimum: 1, maximum: 720, default: 168}
+                workspaceId: {type: string}
+                workspaceRole: {enum: [maintainer, consumer, viewer]}
+      responses:
+        '201':
+          description: The invitation, with its code
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Invitation'}
+                  - type: object
+                    properties:
+                      code: {type: string, example: join-ABCD-EFGH-JKMN-PQRS}
+                      link: {type: string}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409':
+          description: Too many invitations are open
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/organizations/{organization}/invitations/{invitation}:
+    delete:
+      summary: Revoke an invitation
+      description: Revoking one that is revoked already changes nothing.
+      tags: [Invitations]
+      security: [{browserSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Organization'
+        - {in: path, name: invitation, required: true, schema: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/invitations/preview:
+    post:
+      summary: See what an invitation offers
+      description: >
+        Needs no account. Answers the organization's name, the role and the workspace. Every code that cannot be used
+        (malformed, unknown, revoked, expired, spent, or its maker no longer has authority) answers the same 404, and wrong
+        codes are counted per address (where trusted proxies are set).
+      tags: [Invitations]
+      security: []
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], properties: {code: {type: string}}}
+      responses:
+        '200':
+          description: What the invitation offers
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationPreview'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /v1/invitations/accept:
+    post:
+      summary: Join an organization with an invitation
+      description: >
+        Needs a signed-in person. A person who is a member already keeps their role and uses nothing up (`joined` is false).
+        Wrong codes are counted per person and per address.
+      tags: [Invitations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], properties: {code: {type: string}}}
+      responses:
+        '200':
+          description: Joined, or already a member
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  joined: {type: boolean}
+                  organization: {type: object, properties: {id: {type: string}, address: {type: string}, name: {type: string}, role: {type: string}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /v1/organizations/{organization}/workspaces:
+    get:
+      summary: Workspaces you can open
+      description: Owners and administrators see every workspace; a member only those they are listed in.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200': {description: The list, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Workspace'}}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Create a workspace
+      description: Owners and administrators. The name must be unused in the organization.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, description: {type: string, maxLength: 500}}}
+      responses:
+        '201': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/Workspace'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The name is taken (name_taken), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/workspaces/{workspace}:
+    get:
+      summary: One workspace you can open
+      description: A member of the organization who is not listed in it gets 404, the same as for one that does not exist.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Workspace'}]
+      responses:
+        '200': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/Workspace'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Rename a workspace or change its description
+      description: Owners and administrators.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 100}, description: {type: string, maxLength: 500}}}
+      responses:
+        '200': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/Workspace'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The name is taken (name_taken), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    delete:
+      summary: Delete a workspace and every project in it, with their data
+      description: Owners and administrators. The activity record stays.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/workspaces/{workspace}/members:
+    get:
+      summary: The people listed in a workspace
+      description: Owners and administrators.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Workspace'}]
+      responses:
+        '200': {description: The list, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/WorkspaceMember'}}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/workspaces/{workspace}/members/{user}:
+    put:
+      summary: List an ordinary member of the organization in the workspace, or change their role
+      description: Owners and administrators are never listed; they reach every workspace. A person who is not an ordinary member is code target.
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}, {$ref: '#/components/parameters/User'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [role], properties: {role: {enum: [maintainer, consumer, viewer]}}}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    delete:
+      summary: Take a person out of the workspace, and off its restricted projects
+      tags: [Workspaces]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/workspaces/{workspace}/projects:
+    get:
+      summary: Projects of a workspace you can open
+      description: A member does not see a restricted project they are not listed for.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Workspace'}]
+      responses:
+        '200': {description: The list, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/DirectoryProject'}}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Create a project
+      description: Maintainers of the workspace, administrators and the owner. The id is made from the name and is never one the projects file used.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, description: {type: string, maxLength: 500}}}
+      responses:
+        '201': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/DirectoryProject'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/projects/{project}:
+    get:
+      summary: One project you can open
+      description: A restricted project you are not listed for is 404, the same as a missing one.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Project'}]
+      responses:
+        '200': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/DirectoryProject'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Rename a project or change its description
+      description: Maintainers and above.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 100}, description: {type: string, maxLength: 500}}}
+      responses:
+        '200': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/DirectoryProject'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    delete:
+      summary: Delete a project with its scans, inventories, deployments and policy
+      description: Administrators and the owner. Its file credentials are refused afterwards. The activity record stays.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/restriction:
+    put:
+      summary: Restrict a project to the people listed for it, or lift the restriction
+      description: Administrators and the owner. They always keep access.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [restricted], properties: {restricted: {type: boolean}}}
+      responses:
+        '200': {description: The new state, content: {application/json: {schema: {type: object, properties: {id: {type: string}, restricted: {type: boolean}}}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/me/keys:
+    get:
+      summary: Your personal access keys, newest first, revoked and expired ones included
+      description: A key is never shown again after it is made; each item has only a short hint to tell keys apart.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      responses:
+        '200':
+          description: Up to 100 keys
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/AccessKey'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+    post:
+      summary: Make a personal access key
+      description: >
+        Needs a sign-in within ten minutes. The key is in this answer and nowhere else. A personal key follows its owner:
+        it reaches only the projects its owner reaches now, and never more than the owner's role allows, whatever
+        permissions it was given. A person may have 25 live keys (code `key_limit`), and make 10 keys an hour (429).
+        Send it as a bearer token wherever a project credential is accepted, for example in `ENVSYNC_PUBLISH_TOKEN`.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccessKeyRequest'}
+      responses:
+        '201': {$ref: '#/components/responses/AccessKeyMade'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: The person has 25 live keys, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/keys/{key}:
+    delete:
+      summary: Revoke one of your personal keys
+      description: The key fails on its next request. Revoking a key that is revoked already is not an error.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {in: path, name: key, required: true, schema: {type: string}}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/keys:
+    get:
+      summary: The service keys of a project
+      description: Maintainers, administrators and the owner. A service key belongs to the project, not to a person.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Project'}]
+      responses:
+        '200':
+          description: Up to 100 keys
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/AccessKey'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Make a service key for a project
+      description: >
+        Needs a sign-in within ten minutes. A service key reaches its own project only, and never more than a
+        maintainer could do. The project may have 25 live keys. Making and revoking one is recorded in the project's activity.
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccessKeyRequest'}
+      responses:
+        '201': {$ref: '#/components/responses/AccessKeyMade'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The project has 25 live keys, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/projects/{project}/keys/{key}:
+    delete:
+      summary: Revoke a service key of a project
+      tags: [Access keys]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}, {in: path, name: key, required: true, schema: {type: string}}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/file-credentials:
+    put:
+      summary: Accept or refuse the projects file's credentials for this project
+      description: >
+        Administrators and the owner. Off, the reader, writer and maintainer tokens from the projects file are refused for
+        this project as if they were wrong, and no other project changes. Access keys and people are not affected.
+        An older server ignores this setting, so also remove the tokens from the file.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [accept], properties: {accept: {type: boolean}}}
+      responses:
+        '200': {description: The new state, content: {application/json: {schema: {type: object, properties: {id: {type: string}, fileCredentials: {type: boolean}}}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/people:
+    get:
+      summary: Workspace members listed for the project
+      description: Administrators and the owner.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Project'}]
+      responses:
+        '200': {description: The list, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/WorkspaceMember'}}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/people/{user}:
+    put:
+      summary: List a member of the project workspace for the project
+      description: Listing twice is harmless. Anyone not in the workspace is code target.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    delete:
+      summary: Take a person off the project list
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/move:
+    post:
+      summary: Move a project to another workspace of the same organization
+      description: Administrators and the owner. Listed people who are also in the new workspace stay listed; the rest lose their place. The restriction stays.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [workspaceId], properties: {workspaceId: {type: string}}}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
   /v1/projects/{project}/scans:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -38,6 +1023,12 @@ paths:
           description: Latest 50 scans, newest first
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     post:
       summary: Publish a scan using project writer credentials
       parameters:
@@ -55,6 +1046,12 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '409':
           $ref: '#/components/responses/Conflict'
   /v1/projects/{project}/scans/{id}:
@@ -72,8 +1069,12 @@ paths:
                 $ref: '#/components/schemas/Report'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/scans/{id}/graph:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -89,8 +1090,12 @@ paths:
           description: Key, files, and targets
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/inventory-snapshots:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -101,6 +1106,12 @@ paths:
           description: Latest 50 snapshots, newest first
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     post:
       summary: Publish a key inventory using project writer credentials
       parameters:
@@ -118,6 +1129,12 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '409':
           $ref: '#/components/responses/Conflict'
   /v1/projects/{project}/inventory-snapshots/{id}:
@@ -135,8 +1152,12 @@ paths:
                 $ref: '#/components/schemas/Inventory'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/audit-events:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -147,6 +1168,60 @@ paths:
           description: Latest 50 publication events
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/projects/{project}/activity:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: List project activity, newest first, with the credential kind or OIDC subject behind each entry
+      description: Requires the project maintainer credential or a maintainer session. Entries never contain credentials or values.
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {in: query, name: before, description: Cursor from the previous page's next field, schema: {type: string}}
+        - {in: query, name: action, description: 'Exact action, for example scan.published or policy.updated', schema: {type: string}}
+        - {in: query, name: actor, description: 'Actor kind, file_credential or oidc', schema: {type: string}}
+        - {in: query, name: since, schema: {type: string, format: date-time}}
+        - {in: query, name: until, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: One page of activity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        occurredAt: {type: string, format: date-time}
+                        actor:
+                          type: object
+                          properties: {kind: {type: string}, id: {type: string}, label: {type: string}}
+                        action: {type: string}
+                        subject:
+                          type: object
+                          properties: {kind: {type: string}, id: {type: string}, label: {type: string}}
+                        detail: {type: object}
+                        address: {type: string}
+                  next: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/policy:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -157,6 +1232,12 @@ paths:
           $ref: '#/components/responses/Policy'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     patch:
       summary: Update policy using distinct project maintainer credentials
       parameters:
@@ -176,12 +1257,296 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '412':
           description: Policy version changed
         '415':
           description: Expected JSON merge patch media type
         '428':
           description: Missing If-Match precondition
+  /v1/auth/methods:
+    get:
+      summary: Which sign-in methods this server offers
+      description: Public. With accounts mode off the answer is only `oidc`.
+      security: []
+      responses:
+        '200':
+          description: Sign-in methods
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [oidc]
+                properties:
+                  oidc: {type: boolean}
+                  password: {type: boolean, description: Present only in accounts mode}
+                  signup: {enum: [invite, open], description: Present only in accounts mode}
+  /auth/password:
+    post:
+      summary: Sign in with an email address and password
+      description: >
+        Accounts mode only. A wrong password and an unknown address get the same answer after the same work.
+        Ten wrong passwords for one address from one place block that pair for 15 minutes, 429 included for the right
+        password. Wrong guesses at one account from anywhere wait a short, capped time; the right password never does.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, maxLength: 254}
+                password: {type: string, maxLength: 256}
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionStarted'
+        '401':
+          $ref: '#/components/responses/Credentials'
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/register:
+    post:
+      summary: Create an account with a password
+      description: >
+        Accounts mode only. Needs a setup code or invitation, unless the operator allows open sign-up.
+        Counted per address whether or not it succeeds.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, maxLength: 254}
+                name: {type: string, maxLength: 100}
+                password: {type: string, minLength: 12, maxLength: 256}
+                code: {type: string, description: Setup code}
+                invitation: {type: string, description: An invitation code. Not together with a setup code. The person joins its organization in the same transaction, and the answer then also carries the organization.}
+      responses:
+        '201':
+          $ref: '#/components/responses/SessionStarted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          description: The code or the invitation is not valid (code `code` or `invitation`)
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '403':
+          description: Registration needs a setup code or an invitation, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: That address is already registered
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/recover:
+    post:
+      summary: Set a new password with an operator recovery code
+      description: Accounts mode only. The code is spent once, every session of that person ends, and no session starts.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, password]
+              properties:
+                code: {type: string}
+                password: {type: string, minLength: 12, maxLength: 256}
+      responses:
+        '200':
+          description: The password was set
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {const: true}}}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          description: The code is not valid
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/logout:
+    post:
+      summary: Sign out
+      description: Ends this browser's session and clears the cookie. Needs the exact origin; carries no body.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '303':
+          description: Signed out; redirects to `/` with the cookie cleared
+          headers:
+            Location: {schema: {type: string}}
+            Set-Cookie: {schema: {type: string}}
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+  /auth/login:
+    get:
+      summary: Start a provider sign-in
+      description: >
+        Redirects to the configured OpenID Connect provider. Only when a provider is configured. `return` names a dashboard
+        page (a fragment such as `#/projects/billing`) to come back to; anything else is ignored. It is kept on the server
+        with the flow, never sent to the provider.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - {in: query, name: return, schema: {type: string, maxLength: 200}}
+      responses:
+        '302':
+          description: Redirect to the provider
+  /auth/callback:
+    get:
+      summary: Finish a provider sign-in
+      description: >
+        The provider redirects here. A known identity signs in; an unknown one makes an account, is refused, or is asked
+        to choose by redirecting to `/?sign-in=choose`. Failures redirect to `/` with a `sign-in` or `link` query value.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - {in: query, name: code, schema: {type: string}}
+        - {in: query, name: state, schema: {type: string}}
+      responses:
+        '302':
+          description: Redirect to `/`
+  /auth/oidc/start:
+    post:
+      summary: Start a provider sign-in that carries an invitation and a page to return to
+      description: >
+        Answers the provider address in `url` and sets the short flow cookie. An invitation must be usable now (404, code
+        `invitation`, otherwise; wrong ones are counted per address). With it, an unknown identity may make an account
+        even when sign-up is by invitation only, and whoever signs in joins the organization. The callback then redirects
+        to `/?joined=<organization address>` or `/?invitation=invalid`, followed by the return page.
+      tags: [Sign-in]
+      security: []
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invitation: {type: string}
+                returnTo: {type: string, maxLength: 200}
+      responses:
+        '200':
+          description: Where to send the browser
+          content:
+            application/json:
+              schema: {type: object, properties: {url: {type: string}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/oidc/pending:
+    get:
+      summary: What a provider sign-in that is waiting for a choice contains
+      description: Needs the short-lived sign-in cookie. Shows only the address and name the provider gave, never the subject.
+      tags: [Sign-in]
+      security: []
+      responses:
+        '200':
+          description: The waiting sign-in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email: {type: [string, 'null']}
+                  name: {type: string}
+                  verified: {type: boolean}
+        '404':
+          description: No sign-in is waiting
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /auth/oidc/continue:
+    post:
+      summary: Make a separate account from a waiting provider sign-in
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '201':
+          $ref: '#/components/responses/SessionStarted'
+        '409':
+          description: That identity is already in use
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '410':
+          description: The waiting sign-in has expired
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /auth/oidc/link:
+    post:
+      summary: Join a waiting provider sign-in to an existing account by proving its password
+      description: Checked under the same limits as `/auth/password`.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, maxLength: 254}
+                password: {type: string, maxLength: 256}
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionStarted'
+        '401':
+          $ref: '#/components/responses/Credentials'
+        '409':
+          description: That identity belongs to another account
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '410':
+          description: The waiting sign-in has expired
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 components:
   securitySchemes:
     browserSession:
@@ -192,10 +1557,130 @@ components:
       type: http
       scheme: bearer
   parameters:
+    Origin: {in: header, name: Origin, required: true, description: The exact origin of this server; a change from anywhere else is refused with 403, schema: {type: string}}
+    Organization: {in: path, name: organization, required: true, schema: {type: string}}
+    User: {in: path, name: user, required: true, description: A person's id, as the member list gives it, schema: {type: string}}
+    Workspace: {in: path, name: workspace, required: true, schema: {type: string}}
     Project: {in: path, name: project, required: true, schema: {type: string}}
     ResourceId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
     IdempotencyKey: {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
   schemas:
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        title: {type: string}
+        status: {type: integer}
+        code: {type: string, description: A short stable reason such as credentials, limited, origin or recent_signin}
+    Account:
+      type: object
+      properties:
+        id: {type: string}
+        email: {type: [string, 'null']}
+        emailVerified: {type: boolean}
+        signInEmail: {type: [string, 'null'], description: The address used for password sign-in}
+        name: {type: string}
+        hasFactor: {type: boolean}
+        hasPassword: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        identities:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string, description: Opaque; the provider subject is never shown}
+              issuer: {type: string}
+              createdAt: {type: string, format: date-time}
+    Organization:
+      type: object
+      properties:
+        id: {type: string}
+        address: {type: string}
+        name: {type: string}
+        role: {enum: [owner, administrator, member], description: Your role in it}
+        requireSecondFactor: {type: boolean}
+    Workspace:
+      type: object
+      properties:
+        id: {type: string}
+        organizationId: {type: string}
+        name: {type: string}
+        description: {type: string}
+        role: {enum: [owner, administrator, maintainer, consumer, viewer], description: Your role in it}
+    WorkspaceMember:
+      type: object
+      properties:
+        userId: {type: string}
+        name: {type: string}
+        email: {type: [string, 'null']}
+        role: {enum: [maintainer, consumer, viewer]}
+    DirectoryProject:
+      type: object
+      properties:
+        id: {type: string}
+        organizationId: {type: string}
+        workspaceId: {type: string}
+        name: {type: string}
+        description: {type: string}
+        restricted: {type: boolean}
+        role: {enum: [owner, administrator, maintainer, consumer, viewer], description: Your role on it}
+    Member:
+      type: object
+      properties:
+        userId: {type: string}
+        name: {type: string}
+        email: {type: [string, 'null']}
+        role: {enum: [owner, administrator, member]}
+        joinedAt: {type: string, format: date-time}
+    AccessKey:
+      type: object
+      properties:
+        id: {type: string}
+        hint: {type: string, example: esk1_AbCd, description: The prefix and four characters; never enough to use the key}
+        name: {type: string}
+        kind: {enum: [personal, service]}
+        project: {type: [string, 'null']}
+        permissions: {type: array, items: {enum: ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write']}}
+        state: {enum: [active, expired, revoked]}
+        expiresAt: {type: [string, 'null'], format: date-time}
+        lastUsedAt: {type: [string, 'null'], format: date-time, description: Noted at most once a minute}
+        createdAt: {type: string, format: date-time}
+        createdBy: {type: string}
+    AccessKeyRequest:
+      type: object
+      required: [name, permissions]
+      properties:
+        name: {type: string, maxLength: 100}
+        permissions:
+          type: array
+          minItems: 1
+          items: {enum: ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write']}
+          description: >
+            reports:read opens reports, readiness, names and policy; reports:write publishes; policy:write edits policy and reads
+            the project's activity. The values permissions open nothing until stored values exist.
+        expiresAt: {type: [string, 'null'], description: A date or time in the future and within a year, or none}
+    Invitation:
+      type: object
+      properties:
+        id: {type: string}
+        role: {enum: [administrator, member]}
+        workspaceId: {type: [string, 'null']}
+        workspaceRole: {enum: [maintainer, consumer, viewer, null]}
+        uses: {type: integer}
+        maxUses: {type: integer}
+        expiresAt: {type: string, format: date-time}
+        revokedAt: {type: [string, 'null'], format: date-time}
+        createdAt: {type: string, format: date-time}
+        createdByName: {type: [string, 'null']}
+        status: {enum: [open, used, expired, revoked]}
+    InvitationPreview:
+      type: object
+      properties:
+        organization: {type: string}
+        role: {enum: [administrator, member]}
+        workspace: {type: [string, 'null']}
+        workspaceRole: {enum: [maintainer, consumer, viewer, null]}
+        expiresAt: {type: string, format: date-time}
     Report:
       type: object
       required: [version, revision, findings, checks]
@@ -214,12 +1699,84 @@ components:
         keys: {type: array, maxItems: 5000, items: {type: string}}
         coveredKeys: {type: array, maxItems: 5000, items: {type: string}}
   responses:
+    AccessKeyMade:
+      description: The key. It is in this answer only; keep it now.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/AccessKey'}
+              - type: object
+                properties:
+                  key: {type: string, example: esk1_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG}
+    CreationLimited:
+      description: This person made too many of these in the last hour. Wait the number of seconds in Retry-After.
+      headers:
+        Retry-After: {description: Seconds to wait, schema: {type: integer}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Hidden:
+      description: No such organization, or you are not in it (the same answer for both), or the member is not one
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Forbidden:
+      description: Your role does not allow this
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    BadOrganizationRequest:
+      description: A field is not valid (name, address, role or target), or the change is not allowed on the owner (owner) or on yourself (self)
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Done:
+      description: Done
+      content:
+        application/json:
+          schema: {type: object, properties: {ok: {const: true}}}
+    SignInRequired:
+      description: No live session. Sign in to continue.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    SessionStarted:
+      description: A session started. The `__Host-envsync` cookie is set; no token is in the body.
+      headers:
+        Set-Cookie: {schema: {type: string}}
+      content:
+        application/json:
+          schema: {type: object, properties: {ok: {const: true}}}
+    Credentials:
+      description: Email or password is incorrect (the same answer for an unknown address)
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    WrongOrigin:
+      description: The request did not come from this server's origin
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     Unauthorized:
       description: Project authorization required
+    TooManyRequests:
+      description: Too many failed credentials from one presented credential or, behind declared proxies, one address. Valid credentials are never limited.
+      headers:
+        Retry-After: {description: Seconds to wait, schema: {type: integer}}
     Invalid:
       description: Invalid envelope or unsupported fields
     NotFound:
-      description: Resource not found within the authorized project
+      description: >
+        No such resource in the project, or a project the signed-in person or access key cannot see (the same answer for
+        both). File credentials never get 404 for a project: every failure of theirs is 401.
+    ProjectForbidden:
+      description: >
+        A signed-in person or an access key that can see the project lacks the role or the permission for this. File
+        credentials never get 403: every failure of theirs is 401.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     Conflict:
       description: Idempotency key reused with different metadata
     Created:

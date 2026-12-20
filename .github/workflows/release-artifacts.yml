@@ -25,6 +25,7 @@ jobs:
       - name: Test source and installed CLI
         run: |
           npm ci --ignore-scripts
+          npm run build:web
           npm test
           npm run pack:cli
           npm run check:cli

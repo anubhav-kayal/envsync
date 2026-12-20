@@ -1,0 +1,44 @@
+import {grantStatements, migrations, quoteRole, runtimeGrants} from './migrations.mjs';
+
+/**
+ * Checks what the server needs from its database role and returns plain
+ * instructions for anything missing. An empty list means the server can start.
+ * Only accounts mode needs the people and session tables and their migration.
+ */
+export async function startupProblems(pool, steps = migrations, {accounts = false} = {}) {
+  const {rows: [{role}]} = await pool.query('SELECT current_user AS role');
+  const problems = [];
+  const grants = [];
+  const hint = 'Run "migrate" with the database owner role';
+  const withRole = hint + ' and ENVSYNC_RUNTIME_ROLE=' + role + (accounts ? ' and ENVSYNC_ACCOUNTS=true' : '');
+  const {rows: [{usage}]} = await pool.query("SELECT has_schema_privilege(current_user, 'public', 'USAGE') AS usage");
+  if (!usage) {
+    // Without USAGE the tables look absent, so report the real cause and stop.
+    return ['Database role ' + role + ' cannot use schema public. ' + withRole + ', or apply these grants as the database owner:',
+      ...grantStatements(role, {accounts})];
+  }
+  for (const [table, privileges] of runtimeGrants({accounts})) {
+    const {rows: [found]} = await pool.query('SELECT to_regclass($1) IS NOT NULL AS exists', [table]);
+    if (!found?.exists) {
+      problems.push('Table ' + table + ' does not exist. ' + withRole + '.');
+      continue;
+    }
+    const missing = [];
+    for (const privilege of privileges) {
+      const {rows: [{allowed}]} = await pool.query('SELECT has_table_privilege(current_user, $1, $2) AS allowed', [table, privilege]);
+      if (!allowed) missing.push(privilege);
+    }
+    if (missing.length) grants.push(`GRANT ${missing.join(', ')} ON ${table} TO ${quoteRole(role)};`);
+  }
+  if (grants.length) {
+    problems.push('Database role ' + role + ' is missing access. Run "migrate" with ENVSYNC_RUNTIME_ROLE=' + role
+      + (accounts ? ' and ENVSYNC_ACCOUNTS=true' : '') + ', or apply these grants as the database owner:', ...grants);
+  }
+  if (!problems.length) {
+    const {rows} = await pool.query('SELECT version FROM envsync_migrations');
+    const done = new Set(rows.map(row => row.version));
+    const pending = steps.filter(step => (accounts || !step.accounts) && !done.has(step.version)).map(step => step.version);
+    if (pending.length) problems.push('Database migrations ' + pending.join(', ') + ' have not been applied. ' + withRole + '.');
+  }
+  return problems;
+}

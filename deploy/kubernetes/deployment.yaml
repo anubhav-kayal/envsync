@@ -36,6 +36,18 @@ spec:
                   key: database-url
             - name: ENVSYNC_PROJECTS_FILE
               value: /config/projects.json
+            # Addresses or CIDR ranges of your ingress, or "none". Empty means no address limits
+            # and no client address in activity.
+            - name: ENVSYNC_TRUSTED_PROXIES
+              value: ""
+            # Accounts mode (people and sessions in the database). Leave empty for today's behaviour.
+            # Needs ENVSYNC_ORIGIN (https, or http on loopback) and ENVSYNC_TRUSTED_PROXIES above.
+            - name: ENVSYNC_ACCOUNTS
+              value: ""
+            - name: ENVSYNC_ORIGIN
+              value: ""
+            - name: ENVSYNC_SIGNUP
+              value: ""
           volumeMounts:
             - mountPath: /config
               name: project-credentials

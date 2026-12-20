@@ -11,7 +11,10 @@
   },
   "scripts": {
     "test": "node --test",
-    "typecheck": "tsc -p tsconfig.json",
+    "test:db": "node --test --test-concurrency=1 db-test/*.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json",
+    "prepack": "npm run build:web",
     "pack:cli": "node scripts/pack-cli.mjs",
     "check:cli": "node scripts/check-cli-package.mjs",
     "verify:cli": "node scripts/verify-package.mjs",
@@ -33,7 +36,15 @@
     "SECURITY.md"
   ],
   "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "22.20.8",
-    "@types/pg": "8.23.1"
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

@@ -1,0 +1,32 @@
+import {postgresKeys} from './access-keys.mjs';
+import {combineRoutes} from './api-routes.mjs';
+import {createInvitationApi} from './invitation-api.mjs';
+import {createJoinApi} from './invitation-join.mjs';
+import {postgresInvitations} from './invitations.mjs';
+import {createKeyApi} from './key-api.mjs';
+import {createOrganizationApi} from './organization-api.mjs';
+import {postgresProjectAccess} from './project-access.mjs';
+import {createProjectApi} from './project-api.mjs';
+import {postgresMembers} from './org-members.mjs';
+import {postgresOrganizations} from './organizations.mjs';
+import {postgresProjects} from './projects.mjs';
+import {createWorkspaceApi} from './workspace-api.mjs';
+import {postgresWorkspaces} from './workspaces.mjs';
+
+/**
+ * Every route for signed-in people that works on organizations: the organizations, their people, workspaces and projects.
+ * Accounts mode only. `store` is the PostgreSQL store.
+ * @param {{store: any, sessions: any, origin: string, trustedProxies?: any, limits?: any}} options
+ */
+export function createSignedInApi({store, sessions, origin, trustedProxies}) {
+  const shared = {sessions, origin, trustedProxies, limits: store.limits};
+  const invitations = postgresInvitations(store);
+  return combineRoutes(
+    createOrganizationApi({data: postgresOrganizations(store), members: postgresMembers(store), ...shared}),
+    createInvitationApi({data: invitations, ...shared}),
+    createJoinApi({data: invitations, limits: store.limits, ...shared}),
+    createKeyApi({data: postgresKeys(store), ...shared}),
+    createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),
+    createProjectApi({data: postgresProjects(store), access: postgresProjectAccess(store), ...shared}),
+  );
+}

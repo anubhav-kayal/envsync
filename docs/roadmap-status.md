@@ -42,6 +42,7 @@ Update this table as evidence arrives. Record the source revision, provider conf
 - [Scanner coverage](scanners.md)
 - [Release workflow](releasing.md)
 - [Self-hosting](self-hosting.md)
+- [Access keys](access-keys.md)
 - [Recovery procedure](recovery.md)
 
 A readiness report gives evidence for one input and target at a point in time. Deployment behavior requires separate verification.

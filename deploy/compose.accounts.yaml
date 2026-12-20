@@ -1,0 +1,45 @@
+# Accounts mode on top of compose.yaml, with the server running as a restricted database role.
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.accounts.yaml up --build
+#
+# Needs POSTGRES_PASSWORD (the database owner, used only by `role` and `migrate`),
+# ENVSYNC_RUNTIME_PASSWORD (the restricted role the server uses), ENVSYNC_ORIGIN (the address people
+# use, https or http on localhost) and ENVSYNC_TRUSTED_PROXIES (your proxy addresses, or "none").
+# Use letters and digits in passwords, because they are placed in connection addresses.
+# The base file still asks for DATABASE_URL; the overlay replaces it with the restricted role's address.
+services:
+  # Creates or updates the restricted login role. It owns nothing, is not a superuser and cannot bypass
+  # row policies; `migrate` then grants it exactly the access the server uses.
+  role:
+    image: postgres:17
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-v", "password=${ENVSYNC_RUNTIME_PASSWORD:?set ENVSYNC_RUNTIME_PASSWORD}",
+      "-h", "db", "-U", "envsync", "-d", "envsync", "-f", "/role.sql"]
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - ./accounts-role.sql:/role.sql:ro
+    depends_on:
+      db:
+        condition: service_healthy
+  migrate:
+    environment:
+      DATABASE_URL: postgresql://envsync:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db/envsync
+      ENVSYNC_RUNTIME_ROLE: envsync_runtime
+      ENVSYNC_ACCOUNTS: "true"
+      ENVSYNC_PROJECTS_FILE: !reset null
+    volumes: !reset []
+    depends_on:
+      db:
+        condition: service_healthy
+      role:
+        condition: service_completed_successfully
+  app:
+    environment:
+      DATABASE_URL: postgresql://envsync_runtime:${ENVSYNC_RUNTIME_PASSWORD:?set ENVSYNC_RUNTIME_PASSWORD}@db/envsync
+      ENVSYNC_REQUIRE_RLS: "true"
+      ENVSYNC_ACCOUNTS: "true"
+      ENVSYNC_ORIGIN: ${ENVSYNC_ORIGIN:?set ENVSYNC_ORIGIN}
+      ENVSYNC_TRUSTED_PROXIES: ${ENVSYNC_TRUSTED_PROXIES:?set ENVSYNC_TRUSTED_PROXIES to your proxy addresses, or none}
+      # In accounts mode projects live in the database, so the credentials file is not needed.
+      ENVSYNC_PROJECTS_FILE: !reset null
+    volumes: !reset []

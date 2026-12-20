@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {normalizeEmail} from '../src/server/accounts.mjs';
+import {codeDigest, newCode, normalizeCode, OperatorError, organizationNames, runOperator} from '../src/server/operator.mjs';
+
+test('a code is four groups of four from an alphabet without look-alikes, and differs each time', () => {
+  const seen = new Set();
+  for (let index = 0; index < 200; index++) {
+    const code = newCode();
+    assert.match(code, /^(?:[A-HJKMNP-Z2-9]{4}-){3}[A-HJKMNP-Z2-9]{4}$/);
+    seen.add(code);
+  }
+  assert.equal(seen.size, 200);
+});
+
+test('a typed code ignores case, spaces and hyphens, and anything else is refused', () => {
+  const code = newCode();
+  const plain = normalizeCode(code);
+  assert.equal(plain.length, 16);
+  assert.equal(normalizeCode(code.toLowerCase().replaceAll('-', ' ')), plain);
+  assert.equal(normalizeCode(' ' + code + ' '), plain);
+  for (const bad of [undefined, null, 5, '', 'ABCD', plain + 'A', 'ABCD-EFGH-IJKL-MNP0', 'x'.repeat(100), '1'.repeat(16)]) {
+    assert.equal(normalizeCode(bad), null, String(bad));
+  }
+});
+
+test('a code is stored by a digest that depends on its purpose', () => {
+  const plain = normalizeCode(newCode());
+  assert.notEqual(codeDigest('setup', plain), codeDigest('recovery', plain));
+  assert.match(codeDigest('setup', plain), /^[a-f0-9]{64}$/);
+  assert.ok(!codeDigest('setup', plain).includes(plain));
+});
+
+test('organization names are plain, distinct and few', () => {
+  assert.deepEqual(organizationNames([' Acme ', '', 'Beta']), ['Acme', 'Beta']);
+  assert.throws(() => organizationNames(['Acme', 'acme']), OperatorError);
+  assert.throws(() => organizationNames(['x'.repeat(101)]), OperatorError);
+  assert.throws(() => organizationNames(['bad\nname']), OperatorError);
+  assert.throws(() => organizationNames(Array.from({length: 21}, (_, index) => 'o' + index)), OperatorError);
+});
+
+test('setup prints a code once and never the digest, and recover needs a known address', async () => {
+  const queries = [];
+  const admin = {async query(sql, args) {
+    queries.push([sql.trim().split(/\s+/)[0], args]);
+    return {rows: sql.includes('SELECT id') && args[0] === 'ann@example.test' ? [{id: 'u1'}] : []};
+  }};
+  const lines = [];
+  await runOperator(['setup', 'Acme'], admin, line => lines.push(line));
+  const printed = lines[0].match(/[A-Z2-9]{4}(?:-[A-Z2-9]{4}){3}/)[0];
+  const [, [digest, purpose, userId, data, hours]] = queries[0];
+  assert.deepEqual([purpose, userId, data, hours], ['setup', null, {organizations: ['Acme']}, 24]);
+  assert.equal(digest, codeDigest('setup', normalizeCode(printed)));
+  assert.match(lines[1], /Acme/);
+
+  lines.length = 0;
+  queries.length = 0;
+  await runOperator(['recover', ' Ann@Example.test '], admin, line => lines.push(line));
+  assert.deepEqual(queries.map(([verb]) => verb), ['SELECT', 'DELETE', 'INSERT']);
+  assert.equal(queries[2][1][2], 'u1');
+  assert.equal(queries[2][1][4], 1);
+  await assert.rejects(runOperator(['recover', 'nobody@example.test'], admin, () => {}), /No password account/);
+  await assert.rejects(runOperator(['recover'], admin, () => {}), OperatorError);
+  await assert.rejects(runOperator(['bogus'], admin, () => {}), /Commands:/);
+});
+
+test('an email address is trimmed, lower-cased and must look like one', () => {
+  assert.equal(normalizeEmail('  Ann@Example.TEST '), 'ann@example.test');
+  for (const bad of [undefined, 5, '', 'ann', 'ann@', '@example.test', 'ann@example', 'a b@example.test', 'ann@@example.test', 'a@b..c', 'x'.repeat(250) + '@example.test']) {
+    assert.equal(normalizeEmail(bad), null, String(bad));
+  }
+});

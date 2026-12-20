@@ -1,0 +1,130 @@
+import {directorySchema, directoryTables, invitationSchema, organizationAccessSchema, seededOrganizationSchema, workspaceLookupSchema} from './directory-schema.mjs';
+import {peopleSchema, accountTables, recoveryWithdrawalSchema} from './people-schema.mjs';
+import {tokenSchema, tokenTables} from './tokens-schema.mjs';
+import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
+
+// Numbered, additive steps. Version 1 is the schema that existed before numbering,
+// unchanged, so an existing database adopts it without losing data.
+export const migrations = [
+  {version: 1, name: 'initial schema', sql: schema + isolation},
+  {version: 2, name: 'failed-credential limits', sql: limitsSchema},
+  {version: 3, name: 'activity log and settings', sql: activitySchema},
+  {version: 4, name: 'cleanup across projects', sql: cleanupSchema},
+  {version: 5, name: 'indexes for batched cleanup', sql: indexSchema},
+  // Always created, but only accounts mode needs it: startup in today's mode does not wait for it.
+  {version: 6, name: 'people and sessions', sql: peopleSchema, accounts: true},
+  {version: 7, name: 'withdraw recovery codes', sql: recoveryWithdrawalSchema, accounts: true},
+  {version: 8, name: 'organizations, workspaces and projects', sql: directorySchema, accounts: true},
+  {version: 9, name: 'organization access', sql: organizationAccessSchema, accounts: true},
+  {version: 10, name: 'workspace lookup', sql: workspaceLookupSchema, accounts: true},
+  {version: 11, name: 'invitations', sql: invitationSchema, accounts: true},
+  {version: 12, name: 'organizations made from the projects file', sql: seededOrganizationSchema, accounts: true},
+  {version: 13, name: 'access keys', sql: tokenSchema, accounts: true},
+];
+
+// Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
+const lockKey = 7458319001;
+
+/** A problem the operator can fix; its message is safe to print. */
+export class ConfigError extends Error {}
+
+/** Quotes a PostgreSQL identifier. Any name is valid once quoted, except empty, NUL or over 63 bytes. */
+export function quoteRole(role) {
+  if (typeof role !== 'string' || role === '' || role.includes('\0') || Buffer.byteLength(role) > 63) {
+    throw new ConfigError('ENVSYNC_RUNTIME_ROLE must be a role name of 1 to 63 bytes.');
+  }
+  return '"' + role.replaceAll('"', '""') + '"';
+}
+
+/**
+ * Every table privilege the server needs, as [table, privileges] pairs. The people and session tables
+ * are included only in accounts mode.
+ * @returns {[string, string[]][]}
+ */
+export function runtimeGrants({accounts = false} = {}) {
+  /** @type {[string, string[]][]} */
+  const grants = isolatedTables.map(entry => [entry.table, entry.privileges]);
+  for (const entry of unscopedTables) grants.push([entry.table, entry.privileges]);
+  if (accounts) {
+    for (const entry of [...accountTables, ...directoryTables, ...tokenTables]) grants.push([entry.table, entry.privileges]);
+    // Deleting a project removes its policy; today's mode never deletes one, so only accounts mode needs this.
+    grants.push(['envsync_policies', ['DELETE']]);
+  }
+  grants.push(['envsync_migrations', ['SELECT']]);
+  return grants;
+}
+
+/** GRANT statements that give a restricted login role exactly what the server uses. */
+export function grantStatements(role, {accounts = false} = {}) {
+  const name = quoteRole(role);
+  return ['GRANT USAGE ON SCHEMA public TO ' + name + ';',
+    ...runtimeGrants({accounts}).map(([table, privileges]) => `GRANT ${privileges.join(', ')} ON ${table} TO ${name};`)];
+}
+
+/**
+ * Applies every missing migration in order. Runs on one connection so the
+ * advisory lock covers the whole run, and each step has its own transaction
+ * without the pool's statement time limit.
+ */
+export async function migrate(pool, steps = migrations, /** @type {{runtimeRole?: string, accounts?: boolean}} */ {runtimeRole, accounts = false} = {}) {
+  const grants = runtimeRole ? grantStatements(runtimeRole, {accounts}) : [];
+  const client = await pool.connect();
+  let broken;
+  const applied = [];
+  // A failed rollback must not hide the error that caused it; the connection is discarded instead.
+  const rollback = () => client.query('ROLLBACK').catch(error => { broken = error; });
+  try {
+    await client.query('SET statement_timeout = 0');
+    await client.query('SELECT pg_advisory_lock($1)', [lockKey]);
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS envsync_migrations (
+          version integer PRIMARY KEY CHECK (version > 0),
+          name text NOT NULL,
+          applied_at timestamptz NOT NULL DEFAULT now()
+        )
+      `);
+      const {rows} = await client.query('SELECT version FROM envsync_migrations');
+      const done = new Set(rows.map(row => row.version));
+      for (const step of [...steps].sort((a, b) => a.version - b.version)) {
+        if (done.has(step.version)) continue;
+        await client.query('BEGIN');
+        try {
+          await client.query(step.sql);
+          await client.query('INSERT INTO envsync_migrations(version, name) VALUES ($1, $2)', [step.version, step.name]);
+          await client.query('COMMIT');
+        } catch (error) {
+          await rollback();
+          throw error;
+        }
+        applied.push(step.version);
+      }
+      if (grants.length) {
+        const {rowCount} = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [runtimeRole]);
+        if (!rowCount) throw new ConfigError('Role ' + runtimeRole + ' does not exist. Create it, or correct ENVSYNC_RUNTIME_ROLE.');
+        await client.query('BEGIN');
+        try {
+          await client.query(grants.join('\n'));
+          await client.query('COMMIT');
+        } catch (error) {
+          await rollback();
+          throw error;
+        }
+      }
+    } finally {
+      try {
+        await client.query('SELECT pg_advisory_unlock($1)', [lockKey]);
+      } catch (error) {
+        // Keep the original failure; a session that cannot unlock is discarded below.
+        broken = error;
+      }
+    }
+    if (broken) throw broken;
+    return applied;
+  } catch (error) {
+    broken ??= error;
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}

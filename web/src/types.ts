@@ -1,0 +1,129 @@
+/** What /v1/auth/methods says this server offers. */
+export interface Methods {
+  oidc?: boolean;
+  password?: boolean;
+  signup?: string;
+}
+
+export interface Identity {
+  id: string;
+  issuer: string;
+  createdAt: string;
+}
+
+/** The signed-in person, from /v1/me. */
+export interface Me {
+  id: string;
+  name: string | null;
+  email: string | null;
+  emailVerified: boolean;
+  signInEmail: string | null;
+  hasPassword: boolean;
+  identities: Identity[];
+}
+
+export interface SessionItem {
+  id: string;
+  current: boolean;
+  label: string | null;
+  address: string | null;
+  createdAt: string;
+  seenAt: string;
+}
+
+export interface Organization {
+  id: string;
+  address: string;
+  name: string;
+  role: string;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  description: string;
+  role: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  restricted: boolean;
+  /** Whether the projects file's reader, writer and maintainer tokens still open this project. Absent on an older server. */
+  fileCredentials?: boolean;
+}
+
+export interface Check {
+  key: string;
+  target: string;
+  status: 'present' | 'absent' | 'unknown';
+  evidence: {file: string; line: number}[];
+}
+
+export interface Report {
+  checks: Check[];
+  findings: {rule: string; target?: string; key?: string}[];
+}
+
+/** A person in an organization or a workspace, as the members routes list them. */
+export interface Member {
+  userId: string;
+  name: string | null;
+  email: string | null;
+  role: string;
+}
+
+/** One invitation of an organization. The code and link exist only in the answer to making it. */
+export interface Invitation {
+  id: string;
+  role: string;
+  maxUses: number;
+  uses: number;
+  status: 'open' | 'used' | 'expired' | 'revoked';
+  expiresAt: string;
+  createdAt: string;
+  createdByName?: string | null;
+  workspaceId?: string | null;
+  workspaceRole?: string | null;
+  link?: string;
+}
+
+/** One line of the ledger: who did what to what, when and from where. */
+export interface ActivityItem {
+  id: string;
+  occurredAt: string;
+  actor: {kind: string; label: string};
+  action: string;
+  subject: {kind: string; id?: string; label?: string | null};
+  address?: string | null;
+  detail?: unknown;
+}
+
+/** A project as GET /v1/projects/{id} describes it for the person asking. */
+export interface ProjectRecord extends Project {
+  role: string;
+  organizationId: string;
+  workspaceId: string;
+}
+
+export interface Scan {
+  id: string;
+  revision: string;
+  receivedAt: string;
+}
+
+/** An access key as the key routes list it. The key itself exists only in the answer to making it. */
+export interface AccessKey {
+  id: string;
+  hint: string;
+  name: string;
+  kind: 'personal' | 'service';
+  project: string | null;
+  permissions: string[];
+  state: 'active' | 'expired' | 'revoked';
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+  key?: string;
+}

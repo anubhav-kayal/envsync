@@ -1,4 +1,5 @@
 import {readPolicy} from '../policy.mjs';
+import {policyEvent} from './activity.mjs';
 
 function mergePolicy(previous, changes) {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new TypeError();
@@ -12,7 +13,8 @@ function mergePolicy(previous, changes) {
   return candidate;
 }
 
-export async function servePolicy({request, response, project, store, reply, problem, parseBody}) {
+/** `principal` and `address` say who is editing, for the activity row stored with the new version. */
+export async function servePolicy({request, response, project, store, reply, problem, parseBody, principal, address = null}) {
   const current = await store.getPolicy(project) ?? {version: 0, policy: {}};
   if (request.method === 'GET') {
     return reply(response, 200, current, 'application/json', {etag: '"' + current.version + '"'});
@@ -25,12 +27,15 @@ export async function servePolicy({request, response, project, store, reply, pro
     return problem(response, 415, 'Expected a JSON merge patch');
   }
   let policy;
+  let changed;
   try {
-    policy = mergePolicy(current.policy, await parseBody(request));
+    const changes = await parseBody(request);
+    policy = mergePolicy(current.policy, changes);
+    changed = Object.keys(changes).sort();
   } catch {
     return problem(response, 400, 'Invalid project policy');
   }
-  const saved = await store.updatePolicy(project, current.version, policy);
+  const saved = await store.updatePolicy(project, current.version, policy, policyEvent(principal, address, project, current.version, changed));
   if (!saved) return problem(response, 412, 'Project policy changed');
   return reply(response, 200, saved, 'application/json', {etag: '"' + saved.version + '"'});
 }

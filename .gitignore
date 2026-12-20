@@ -5,3 +5,4 @@ deploy/projects.local.json
 
 /artifacts/
 /.playwright-mcp/
+src/server/web/dist/

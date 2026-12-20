@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {parse} from 'yaml';
+
+const read = name => readFileSync(new URL('../deploy/' + name, import.meta.url), 'utf8');
+const tags = [
+  {tag: '!reset', identify: () => false, resolve: () => null},
+  {tag: '!reset', collection: 'seq', identify: () => false, resolve: () => []},
+];
+const overlay = parse(read('compose.accounts.yaml'), {customTags: tags}).services;
+const base = parse(read('compose.yaml')).services;
+
+test('the overlay runs the server as a restricted role with accounts and row isolation required', () => {
+  const env = overlay.app.environment;
+  assert.equal(env.ENVSYNC_ACCOUNTS, 'true');
+  assert.equal(env.ENVSYNC_REQUIRE_RLS, 'true');
+  assert.match(env.DATABASE_URL, /^postgresql:\/\/envsync_runtime:/);
+  assert.match(env.ENVSYNC_ORIGIN, /:\?set ENVSYNC_ORIGIN/, 'the origin has no default');
+  assert.match(env.ENVSYNC_TRUSTED_PROXIES, /:\?set ENVSYNC_TRUSTED_PROXIES/, 'the proxy list has no default');
+  assert.doesNotMatch(env.DATABASE_URL, /POSTGRES_PASSWORD|envsync:/, 'the server never holds the owner password');
+});
+
+test('migrate runs as the owner, grants the runtime role including the account tables, and waits for the role', () => {
+  const migrate = overlay.migrate;
+  assert.match(migrate.environment.DATABASE_URL, /^postgresql:\/\/envsync:/);
+  assert.equal(migrate.environment.ENVSYNC_RUNTIME_ROLE, 'envsync_runtime');
+  assert.equal(migrate.environment.ENVSYNC_ACCOUNTS, 'true');
+  assert.equal(migrate.depends_on.role.condition, 'service_completed_successfully');
+  assert.equal(migrate.depends_on.db.condition, 'service_healthy');
+  assert.equal(base.app.depends_on.migrate.condition, 'service_completed_successfully', 'the app still waits for migrate');
+});
+
+test('the role script creates a login role that cannot own, escalate or bypass row policies', () => {
+  const sql = read('accounts-role.sql');
+  assert.match(sql, /CREATE ROLE envsync_runtime LOGIN PASSWORD %L NOSUPERUSER NOBYPASSRLS/);
+  assert.match(sql, /ALTER ROLE envsync_runtime LOGIN PASSWORD %L NOSUPERUSER NOBYPASSRLS/);
+  assert.match(sql, /:'password'/, 'the password is passed as a quoted psql variable, never pasted into the text');
+  assert.ok(overlay.role.command.includes('ON_ERROR_STOP=1'));
+  assert.ok(overlay.role.command.some(part => part.startsWith('password=')));
+});
