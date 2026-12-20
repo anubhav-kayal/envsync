@@ -143,7 +143,7 @@ export function createReport({document, fetch}) {
         new Date(event.occurredAt).toLocaleString() + ' · Scan ' + event.scanId.slice(0, 8) + ' published'),
         'No publication events');
       byId('scope').scrollIntoView({block: 'center'});
-    }, 'connection-status');
+    }, byId('connection').hidden ? 'status' : 'connection-status');
   });
 
   picker.addEventListener('change', () => execute(showReport));
@@ -179,5 +179,12 @@ export function createReport({document, fetch}) {
     byId('assigned').hidden = false;
   }
 
-  return {showSample, sessionProjects};
+  /** Opens a project of the signed-in person, with no token: the session is the credential. */
+  function openProject(project) {
+    byId('project').value = project;
+    byId('token').value = '';
+    byId('connect').requestSubmit();
+  }
+
+  return {showSample, sessionProjects, openProject};
 }

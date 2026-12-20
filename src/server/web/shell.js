@@ -1,5 +1,6 @@
 import {api} from './api.js';
 import {createAccount} from './account.js';
+import {createDirectory} from './directory.js';
 import {createReport} from './app.js';
 import {dom} from './dom.js';
 import {createSignIn} from './sign-in.js';
@@ -46,6 +47,7 @@ export async function start(context) {
       report.sessionProjects(methods, false).catch(() => {});
     },
   });
+  const directory = createDirectory({document, fetch, storage});
   const account = createAccount({
     document, fetch, methods, storage,
     chooseTheme: choice => chooseTheme({document, storage}, choice),
@@ -63,6 +65,7 @@ export async function start(context) {
   async function refresh(repaint = true) {
     const was = person;
     unreachable = false;
+    desked = null;
     person = await call('GET', '/v1/me').catch(error => {
       unreachable = error?.status !== 401;
       return null;
@@ -79,6 +82,7 @@ export async function start(context) {
     const nav = byId('account-nav');
     nav.hidden = false;
     nav.replaceChildren(...(person ? [
+      h('a', {href: '#/'}, 'Directory'),
       h('a', {className: 'who', href: '#/account'}, h('span', {className: 'mark', 'aria-hidden': 'true'}, '●'),
         h('span', {className: 'sr'}, 'Signed in as '), person.name || person.email || 'Signed in'),
       h('form', {method: 'post', action: '/auth/logout'}, h('button', {className: 'secondary', type: 'submit'}, 'Sign out')),
@@ -95,20 +99,52 @@ export async function start(context) {
   }
 
   let open = false;
+  /** The address the directory shows now, so a repeated route does not reload it. */
+  let desked = null;
+  /** The project whose report is open, so a repeated route does not reload it. */
+  let evidence = null;
   /** The result of a provider link attempt, said once when the panel first opens. */
   let linkResult = accountLink;
 
-  /** Shows the account panel instead of the report while the address says so, and the report otherwise. */
+  /** What the address asks a signed-in person to see: the account, the old report page, a project's evidence, or the directory. */
+  function view() {
+    const here = location.hash;
+    if (!person) return {name: 'entry'};
+    if (here === '#/account') return {name: 'account'};
+    if (here === '#/report') return {name: 'report'};
+    const project = /^#\/project\/([\w.-]+)$/.exec(here);
+    if (project) return {name: 'evidence', project: project[1]};
+    return {name: 'desk', organization: /^#\/org\/([a-z0-9._-]+)$/.exec(here)?.[1] ?? null};
+  }
+
+  /** The tabs inside a project: where you are is marked with `aria-current`. */
+  function paintProject(project) {
+    const nav = byId('project-nav');
+    nav.hidden = !project;
+    nav.replaceChildren(...(project ? [['Evidence', ''], ['Activity', '/activity'], ['Access', '/access']].map(([text, path]) =>
+      h('a', {href: '#/project/' + project + path, ...(path === '' ? {'aria-current': 'page'} : {})}, text)) : []));
+  }
+
+  /** Shows the page the address asks for and hides the others. */
   function route() {
     const here = location.hash;
-    const showAccount = Boolean(person) && here === '#/account';
-    for (const id of ['entry', 'reports', 'connection']) byId(id).hidden = showAccount;
-    byId('account').hidden = !showAccount;
-    if (showAccount && !open) {
+    const {name, project, organization} = view();
+    const showReport = name === 'entry' || name === 'report' || name === 'evidence';
+    byId('entry').hidden = !showReport;
+    byId('reports').hidden = !showReport;
+    byId('connection').hidden = !(name === 'entry' || name === 'report');
+    byId('account').hidden = name !== 'account';
+    byId('desk').hidden = name !== 'desk';
+    paintProject(name === 'evidence' ? project : null);
+    if (name === 'account' && !open) {
       account.show(linkResult);
       linkResult = null;
     } else remember();
-    open = showAccount;
+    open = name === 'account';
+    if (name === 'desk' && desked !== here) directory.show(organization);
+    desked = name === 'desk' ? here : null;
+    if (name === 'evidence' && evidence !== project) report.openProject(project);
+    evidence = name === 'evidence' ? project : null;
   }
 
   const params = new URLSearchParams(location.search);
