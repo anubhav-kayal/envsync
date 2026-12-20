@@ -11,7 +11,7 @@ import {State} from '../components/State';
 import {useToast} from '../components/Toast';
 import {useServices} from '../services';
 import type {FactorStatus} from '../types';
-import {needsRecent, useReauth} from './Reauth';
+import {proofFor, useReauth} from './Reauth';
 
 interface Begun {
   secret: string;
@@ -80,7 +80,8 @@ export function Factors() {
     try {
       await task();
     } catch (failure) {
-      if (needsRecent(failure)) ask(task);
+      const proof = proofFor(failure);
+      if (proof) ask(task, proof);
       else setError(explain(failure));
     }
   }
@@ -133,9 +134,10 @@ export function Factors() {
           try {
             await remove();
           } catch (failure) {
-            if (!needsRecent(failure)) throw failure;
+            const proof = proofFor(failure);
+            if (!proof) throw failure;
             setRemoving(false);
-            ask(remove);
+            ask(remove, proof);
           }
         }}>
         <p className="plain">This turns off the second step for your account. Make a new one whenever you like.</p>

@@ -109,3 +109,23 @@ test('new recovery codes are shown once, can be saved as a file, and a low count
   fireEvent.click(screen.getByRole('button', {name: 'I have saved them'}));
   await waitFor(() => assert.equal(screen.queryByRole('group', {name: 'Recovery codes'}), null));
 });
+
+test('removing the authenticator asks for a fresh second factor, not a password, and then removes it', async () => {
+  const state = {status: on};
+  let tries = 0;
+  const {server} = setup(state, {
+    'DELETE /v1/me/factors/authenticator': () => {
+      if (tries++ === 0) return problem(403, 'Check it is you with your second factor to do this', 'verify_required');
+      state.status = off;
+      return {ok: true};
+    },
+    'POST /v1/me/verify': {ok: true},
+  });
+  fireEvent.click(await screen.findByRole('button', {name: 'Remove'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Remove authenticator'}));
+  await screen.findByRole('dialog', {name: 'Check it is you'});
+  digits('419273');
+  fireEvent.click(screen.getByRole('button', {name: 'Check and continue'}));
+  await waitFor(() => assert.ok(screen.getByRole('button', {name: 'Set up'})));
+  assert.deepEqual(server.paths().filter(path => path.includes('factors/authenticator') || path.includes('verify')), ['DELETE /v1/me/factors/authenticator', 'POST /v1/me/verify', 'DELETE /v1/me/factors/authenticator']);
+});
