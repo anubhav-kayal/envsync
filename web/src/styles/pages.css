@@ -58,3 +58,24 @@
 .facts dd { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
 .card .part-title { margin: 0; font-size: 14px; font-weight: 620; }
 .card .code-host { font: 12.5px var(--mono); }
+
+/* ---------- the configuration report ---------- */
+.scope { margin: 0 0 6px; font: 500 12.5px var(--mono); color: var(--muted); }
+.report-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; margin-top: 8px; }
+.report-grid > .card, .table-wrap { min-width: 0; }
+.table-wrap { overflow-x: auto; }
+.rtable { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.rtable th { text-align: left; padding: 10px 16px; background: var(--sunken); color: var(--muted); font: 600 11.5px/1 var(--mono); letter-spacing: .03em; text-transform: uppercase; }
+.rtable td { padding: 12px 16px; border-top: 1px solid var(--line); vertical-align: middle; }
+.rtable tr[aria-selected="true"] td { background: var(--accent-soft); }
+.rtable .key { padding: 0; border: 0; background: none; font: 550 13px var(--mono); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.rtable .key[aria-current="true"] { color: var(--accent); }
+.rail-state { margin: 8px 0 0; }
+.rail-state .st { white-space: normal; }
+.counts { display: flex; gap: 18px; flex-wrap: wrap; margin: 0 0 16px; }
+.findings { margin: 0; padding: 0; list-style: none; }
+.findings li { padding: 8px 0; border-top: 1px dashed var(--line); }
+.findings li:first-child { border-top: 0; padding-top: 0; }
+.connect { margin-top: 24px; max-width: 560px; }
+.report-section { margin-top: 20px; }
+@media (max-width: 900px) { .report-grid { grid-template-columns: 1fr; } }
