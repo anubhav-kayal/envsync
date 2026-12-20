@@ -11,8 +11,8 @@ import {peopleServer} from '../test-support/people';
 function show(server: ReturnType<typeof peopleServer>, address = 'acme') {
   render(withServices(<ToastProvider><ReauthProvider hasPassword><People address={address} /></ReauthProvider></ToastProvider>, {fetch: server.fetch}));
 }
-const row = (name: string) => screen.getByText(name, {selector: 'b'}).closest('li') as HTMLElement;
 const members = () => screen.getByRole('region', {name: 'Members'});
+const row = (name: string) => within(members()).getByText(name, {selector: 'b'}).closest('li') as HTMLElement;
 
 test('who may change or remove whom follows the role table', () => {
   assert.equal(canManage('owner', 'administrator'), true);
