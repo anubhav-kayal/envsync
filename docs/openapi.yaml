@@ -246,6 +246,146 @@ paths:
           description: Expected JSON merge patch media type
         '428':
           description: Missing If-Match precondition
+  /v1/auth/methods:
+    get:
+      summary: Which sign-in methods this server offers
+      description: Public. With accounts mode off the answer is only `oidc`.
+      security: []
+      responses:
+        '200':
+          description: Sign-in methods
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [oidc]
+                properties:
+                  oidc: {type: boolean}
+                  password: {type: boolean, description: Present only in accounts mode}
+                  signup: {enum: [invite, open], description: Present only in accounts mode}
+  /auth/password:
+    post:
+      summary: Sign in with an email address and password
+      description: >
+        Accounts mode only. A wrong password and an unknown address get the same answer after the same work.
+        Ten wrong passwords for one address from one place block that pair for 15 minutes, 429 included for the right
+        password. Wrong guesses at one account from anywhere wait a short, capped time; the right password never does.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, maxLength: 254}
+                password: {type: string, maxLength: 256}
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionStarted'
+        '401':
+          $ref: '#/components/responses/Credentials'
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/register:
+    post:
+      summary: Create an account with a password
+      description: >
+        Accounts mode only. Needs a setup code or invitation, unless the operator allows open sign-up.
+        Counted per address whether or not it succeeds.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, maxLength: 254}
+                name: {type: string, maxLength: 100}
+                password: {type: string, minLength: 12, maxLength: 256}
+                code: {type: string, description: Setup code}
+      responses:
+        '201':
+          $ref: '#/components/responses/SessionStarted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          description: The code is not valid
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '403':
+          description: Registration needs a setup code or an invitation, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: That address is already registered
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/recover:
+    post:
+      summary: Set a new password with an operator recovery code
+      description: Accounts mode only. The code is spent once, every session of that person ends, and no session starts.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, password]
+              properties:
+                code: {type: string}
+                password: {type: string, minLength: 12, maxLength: 256}
+      responses:
+        '200':
+          description: The password was set
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {const: true}}}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          description: The code is not valid
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/logout:
+    post:
+      summary: Sign out
+      description: Ends this browser's session and clears the cookie. Needs the exact origin; carries no body.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '303':
+          description: Signed out; redirects to `/` with the cookie cleared
+          headers:
+            Location: {schema: {type: string}}
+            Set-Cookie: {schema: {type: string}}
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
 components:
   securitySchemes:
     browserSession:
@@ -256,10 +396,18 @@ components:
       type: http
       scheme: bearer
   parameters:
+    Origin: {in: header, name: Origin, required: true, description: The exact origin of this server; a change from anywhere else is refused with 403, schema: {type: string}}
     Project: {in: path, name: project, required: true, schema: {type: string}}
     ResourceId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
     IdempotencyKey: {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
   schemas:
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        title: {type: string}
+        status: {type: integer}
+        code: {type: string, description: A short stable reason such as credentials, limited, origin or recent_signin}
     Report:
       type: object
       required: [version, revision, findings, checks]
@@ -278,6 +426,23 @@ components:
         keys: {type: array, maxItems: 5000, items: {type: string}}
         coveredKeys: {type: array, maxItems: 5000, items: {type: string}}
   responses:
+    SessionStarted:
+      description: A session started. The `__Host-envsync` cookie is set; no token is in the body.
+      headers:
+        Set-Cookie: {schema: {type: string}}
+      content:
+        application/json:
+          schema: {type: object, properties: {ok: {const: true}}}
+    Credentials:
+      description: Email or password is incorrect (the same answer for an unknown address)
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    WrongOrigin:
+      description: The request did not come from this server's origin
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     Unauthorized:
       description: Project authorization required
     TooManyRequests:
