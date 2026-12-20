@@ -76,7 +76,7 @@
 .rail-state .st { white-space: normal; }
 .counts { display: flex; gap: 18px; flex-wrap: wrap; margin: 0 0 16px; }
 .findings { margin: 0; padding: 0; list-style: none; }
-.findings li { padding: 8px 0; border-top: 1px dashed var(--line); }
+.findings li { min-width: 0; overflow-wrap: anywhere; padding: 8px 0; border-top: 1px dashed var(--line); }
 .findings li:first-child { border-top: 0; padding-top: 0; }
 .connect { margin-top: 24px; max-width: 560px; }
 .report-section { margin-top: 20px; }
