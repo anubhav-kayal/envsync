@@ -83,3 +83,30 @@ test('a project that is hidden or missing gives the same answer', async () => {
   const {get} = await open(page({'GET /v1/projects/billing': problem(404, 'Resource not found', 'not_found')}));
   assert.match(get('desk').text(), /does not exist, or you cannot open it/);
 });
+
+test('a project is moved to another workspace of the organization, and the page is read again', async () => {
+  const server = page({'POST /v1/projects/billing/move': {ok: true}});
+  const {get} = await open(server);
+  const form = get('desk').all(node => node.tagName === 'form').find(node => node.find(field => field.name === 'workspace'));
+  assert.deepEqual(form.field('workspace').children.map(node => node.value), ['w2'], 'the workspace it is in is not offered');
+  form.field('workspace').value = 'w2';
+  form.trigger('submit');
+  await flush();
+  assert.deepEqual(server.calls.find(call => call.path.endsWith('/move')).body, {workspaceId: 'w2'});
+});
+
+test('a project is deleted only after its name is typed exactly, and then the directory opens', async () => {
+  const server = page({'DELETE /v1/projects/billing': {ok: true}});
+  const {get, location} = await open(server);
+  const form = get('desk').all(node => node.tagName === 'form').find(node => node.find(field => field.name === 'confirm'));
+  form.field('confirm').value = 'billing';
+  form.trigger('submit');
+  await flush();
+  assert.equal(server.calls.some(call => call.method === 'DELETE'), false, 'a different spelling deletes nothing');
+  assert.match(get('desk').text(), /Type the name exactly as shown/);
+  form.field('confirm').value = ' Billing ';
+  form.trigger('submit');
+  await flush();
+  assert.ok(server.calls.some(call => call.method === 'DELETE' && call.path === '/v1/projects/billing'));
+  assert.equal(location.hash, '#/');
+});

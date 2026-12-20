@@ -68,7 +68,7 @@ export async function start(context) {
   };
   const directory = createDirectory({document, fetch, storage, go});
   const people = createPeople({document, fetch, go});
-  const access = createAccess({document, fetch});
+  const access = createAccess({document, fetch, go});
   const join = createJoin({
     document, fetch,
     joined(organization, now) {

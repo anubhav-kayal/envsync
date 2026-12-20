@@ -1,6 +1,7 @@
-import {api, explain} from './api.js';
+import {ApiError, api, explain} from './api.js';
 import {roleName} from './directory.js';
 import {dom} from './dom.js';
+import {makeField, makeForm} from './forms.js';
 import {withRecentSignIn} from './recent.js';
 
 /**
@@ -30,13 +31,42 @@ export function reach(project, organization, workspace, listed) {
 }
 
 /** The access page of a project: who can see its names, who can read its values and why, and the controls of an administrator. */
-export function createAccess({document, fetch}) {
+export function createAccess({document, fetch, go}) {
   const ui = dom(document);
   const {byId, h, notice} = ui;
   const call = api(fetch);
   const panel = byId('desk');
   const draw = (...nodes) => panel.replaceChildren(...nodes.filter(Boolean));
   const mark = (yes, yesText, noText) => h('span', {className: 'marked badge ' + (yes ? 'present' : 'unknown')}, h('span', {'aria-hidden': 'true'}, yes ? '✓ ' : '○ '), yes ? yesText : noText);
+
+  /** Moving a project to another workspace, and deleting it after typing its name. */
+  async function changes(project, slot, again) {
+    const base = '/v1/projects/' + encodeURIComponent(project.id);
+    let spaces = [];
+    try {
+      spaces = (await call('GET', '/v1/organizations/' + encodeURIComponent(project.organizationId) + '/workspaces')).items.filter(item => item.id !== project.workspaceId);
+    } catch {
+      // Without the list there is nothing to move to; deleting is still offered.
+    }
+    const target = h('select', {name: 'workspace'}, ...spaces.map(item => h('option', {value: item.id}, item.name)));
+    const typed = makeField(ui, 'Type the project name to delete it', 'confirm', {autocomplete: 'off', spellcheck: false}, project.name);
+    return h('section', {className: 'part', 'aria-labelledby': 'access-changes'}, h('h3', {id: 'access-changes'}, 'Move or delete'),
+      spaces.length > 0 && makeForm(ui, {
+        fields: [h('label', {}, 'Move to the workspace', target)], label: 'Move project', busy: 'Moving…', className: 'inline',
+        run: () => withRecentSignIn({document, fetch}, slot, async () => {
+          await call('POST', base + '/move', {workspaceId: target.value});
+          await again();
+        }),
+      }),
+      makeForm(ui, {
+        fields: [typed.node], label: 'Delete project', busy: 'Deleting…',
+        run: async () => {
+          if (typed.input.value.trim() !== project.name) throw new ApiError(400, 'confirm', 'Type the name exactly as shown to delete the project');
+          await call('DELETE', base);
+          go('#/', true);
+        },
+      }));
+  }
 
   return {
     /** Shows the access page of `id`. */
@@ -98,7 +128,7 @@ export function createAccess({document, fetch}) {
         await call('PUT', base + '/restriction', {restricted: !project.restricted});
         await again();
       })}}, project.restricted ? 'Lift the restriction' : 'Restrict to listed people');
-      draw(title, state, toggle, slot, ...table);
+      draw(title, state, toggle, slot, ...table, await changes(project, slot, again));
       title.focus();
     },
   };
