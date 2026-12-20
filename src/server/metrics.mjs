@@ -14,7 +14,7 @@ export function metricRoute(pathname) {
   if (/^\/v1\/workspaces\/[^/]+\/projects$/.test(pathname) || /^\/v1\/projects\/[^/]+(?:\/(?:restriction|people|move)|\/people\/[^/]+)?$/.test(pathname)) return 'directory_projects';
   const resource = /^\/v1\/projects\/[^/]+\/(scans|inventory-snapshots|audit-events|activity|policy|deployments)(?:\/|$)/.exec(pathname);
   if (resource) return resource[1];
-  if (['/', '/app.js', '/styles.css'].includes(pathname)) return 'dashboard';
+  if (pathname === '/' || pathname.startsWith('/app/')) return 'dashboard';
   return 'other';
 }
 

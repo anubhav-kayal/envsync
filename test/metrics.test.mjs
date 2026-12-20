@@ -95,3 +95,15 @@ test('a failed request logs only its id and route, and returns the id', async t 
     assert.equal(result.body.includes(canary), false);
   }
 });
+
+test('the dashboard page and every bundle file under /app/ are one route; nothing else is', () => {
+  for (const path of ['/', '/app/', '/app/app.js', '/app/app.css', '/app/fonts/x.woff2']) assert.equal(metricRoute(path), 'dashboard', path);
+  for (const path of ['/app.js', '/styles.css', '/application']) assert.equal(metricRoute(path), 'other', path);
+});
+
+test('the compose smoke test asks for the bundle where the server serves it', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const source = await readFile(new URL('../scripts/smoke.mjs', import.meta.url), 'utf8');
+  assert.match(source, /expect\('\/app\/app\.js', 200\)/);
+  assert.doesNotMatch(source, /expect\('\/app\.js'/);
+});
