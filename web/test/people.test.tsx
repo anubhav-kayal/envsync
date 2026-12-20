@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitFor, within} from './support';
+import {cleanup, fireEvent, render, screen, waitFor, within} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ToastProvider} from '../src/components/Toast';
@@ -217,4 +217,34 @@ test('when the rule is off a missing factor is shown quietly and nothing is coun
   await screen.findByText('Cy Sample');
   assert.ok(row('Cy Sample').querySelector('.st.unk'));
   assert.equal(/have no second factor yet/.test(document.body.textContent ?? ''), false);
+});
+
+test('the owner resets a member who has a factor: a sheet says what is lost and what is recorded, and only then is anything sent', async () => {
+  const withFactor = [{userId: 'u1', name: 'Ola Owner', email: 'owner@example.test', role: 'owner', hasFactor: true},
+    {userId: 'u3', name: 'Cy Sample', email: 'cy@example.test', role: 'member', hasFactor: true}, {userId: 'u4', name: 'Di Sample', email: 'di@example.test', role: 'member', hasFactor: false}];
+  const server = peopleServer({'GET /v1/organizations/o1/members': {items: withFactor}, 'POST /v1/organizations/o1/members/u3/reset-factors': {ok: true}});
+  show(server);
+  await screen.findByText('Cy Sample');
+  assert.equal(within(row('Di Sample')).queryByRole('button', {name: /Reset second factors/}), null, 'nothing to reset');
+  assert.equal(within(row('Ola Owner')).queryByRole('button', {name: /Reset second factors/}), null, 'not the owner');
+  fireEvent.click(within(row('Cy Sample')).getByRole('button', {name: 'Reset second factors of Cy Sample'}));
+  const sheet = await screen.findByRole('dialog', {name: 'Reset second factors of Cy Sample'});
+  assert.match(sheet.textContent ?? '', /signed out everywhere.*no other organization.*operator/);
+  assert.equal(server.paths().some(path => path.includes('reset-factors')), false);
+  fireEvent.click(screen.getByRole('button', {name: 'Reset second factors'}));
+  await waitFor(() => assert.ok(server.paths().includes('POST /v1/organizations/o1/members/u3/reset-factors')));
+  await waitFor(() => assert.match(document.querySelector('.toasts')?.textContent ?? '', /Cy Sample can now sign in with their password alone/));
+});
+
+test('a reset for a person who belongs elsewhere says so in the sheet, and an administrator is not offered it', async () => {
+  const withFactor = [{userId: 'u3', name: 'Cy Sample', email: 'cy@example.test', role: 'member', hasFactor: true}];
+  show(peopleServer({'GET /v1/organizations/o1/members': {items: withFactor}, 'POST /v1/organizations/o1/members/u3/reset-factors': problem(409, 'This person belongs to other organizations too, so only an operator can reset their second factors', 'elsewhere')}));
+  await screen.findByText('Cy Sample');
+  fireEvent.click(within(row('Cy Sample')).getByRole('button', {name: 'Reset second factors of Cy Sample'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Reset second factors'}));
+  assert.match((await screen.findByRole('alert')).textContent ?? '', /only an operator can reset/);
+  cleanup();
+  show(peopleServer({'GET /v1/organizations/o1/members': {items: withFactor}}, {...acme, role: 'administrator'}));
+  await screen.findByText('Cy Sample');
+  assert.equal(screen.queryByRole('button', {name: /Reset second factors of/}), null);
 });
