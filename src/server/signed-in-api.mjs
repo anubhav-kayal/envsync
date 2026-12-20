@@ -1,7 +1,9 @@
+import {postgresKeys} from './access-keys.mjs';
 import {combineRoutes} from './api-routes.mjs';
 import {createInvitationApi} from './invitation-api.mjs';
 import {createJoinApi} from './invitation-join.mjs';
 import {postgresInvitations} from './invitations.mjs';
+import {createKeyApi} from './key-api.mjs';
 import {createOrganizationApi} from './organization-api.mjs';
 import {postgresProjectAccess} from './project-access.mjs';
 import {createProjectApi} from './project-api.mjs';
@@ -23,6 +25,7 @@ export function createSignedInApi({store, sessions, origin, trustedProxies}) {
     createOrganizationApi({data: postgresOrganizations(store), members: postgresMembers(store), ...shared}),
     createInvitationApi({data: invitations, ...shared}),
     createJoinApi({data: invitations, limits: store.limits, ...shared}),
+    createKeyApi({data: postgresKeys(store), ...shared}),
     createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),
     createProjectApi({data: postgresProjects(store), access: postgresProjectAccess(store), ...shared}),
   );
