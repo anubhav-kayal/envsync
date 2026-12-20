@@ -3,6 +3,7 @@ import pg from 'pg';
 import {projectDirectory} from '../access.mjs';
 import {postgresKeys} from './access-keys.mjs';
 import {createAccounts, liveSubjects, postgresPeople} from './accounts.mjs';
+import {postgresFactors} from './factors.mjs';
 import {postgresDirectory, seedProjects} from './directory.mjs';
 import {createSignedInApi} from './signed-in-api.mjs';
 import {createOIDC} from './oidc.mjs';
@@ -93,7 +94,7 @@ async function start() {
     });
   }
   accounts = settings.accounts ? createAccounts({
-    people, sessions, hasher: createPasswordHasher(), limits: store.limits,
+    people, sessions, factors: postgresFactors(store, keyring), hasher: createPasswordHasher(), limits: store.limits,
     origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup,
     onSignOut: request => oidc?.endSession(request), listed: subject => oidc?.listed(subject) ?? false, oidc,
   }) : undefined;
