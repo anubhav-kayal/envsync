@@ -589,6 +589,146 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/workspaces/{workspace}/projects:
+    get:
+      summary: Projects of a workspace you can open
+      description: A member does not see a restricted project they are not listed for.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Workspace'}]
+      responses:
+        '200': {description: The list, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/DirectoryProject'}}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Create a project
+      description: Maintainers of the workspace, administrators and the owner. The id is made from the name and is never one the projects file used.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Workspace'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, description: {type: string, maxLength: 500}}}
+      responses:
+        '201': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/DirectoryProject'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}:
+    get:
+      summary: One project you can open
+      description: A restricted project you are not listed for is 404, the same as a missing one.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Project'}]
+      responses:
+        '200': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/DirectoryProject'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Rename a project or change its description
+      description: Maintainers and above.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 100}, description: {type: string, maxLength: 500}}}
+      responses:
+        '200': {description: The result, content: {application/json: {schema: {$ref: '#/components/schemas/DirectoryProject'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    delete:
+      summary: Delete a project with its scans, inventories, deployments and policy
+      description: Administrators and the owner. Its file credentials are refused afterwards. The activity record stays.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/restriction:
+    put:
+      summary: Restrict a project to the people listed for it, or lift the restriction
+      description: Administrators and the owner. They always keep access.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [restricted], properties: {restricted: {type: boolean}}}
+      responses:
+        '200': {description: The new state, content: {application/json: {schema: {type: object, properties: {id: {type: string}, restricted: {type: boolean}}}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/people:
+    get:
+      summary: Workspace members listed for the project
+      description: Administrators and the owner.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Project'}]
+      responses:
+        '200': {description: The list, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/WorkspaceMember'}}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/people/{user}:
+    put:
+      summary: List a member of the project workspace for the project
+      description: Listing twice is harmless. Anyone not in the workspace is code target.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    delete:
+      summary: Take a person off the project list
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}, {$ref: '#/components/parameters/User'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/move:
+    post:
+      summary: Move a project to another workspace of the same organization
+      description: Administrators and the owner. Listed people who are also in the new workspace stay listed; the rest lose their place. The restriction stays.
+      tags: [Projects]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Project'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [workspaceId], properties: {workspaceId: {type: string}}}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
   /v1/projects/{project}/scans:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -1119,6 +1259,16 @@ components:
         name: {type: string}
         email: {type: [string, 'null']}
         role: {enum: [maintainer, consumer, viewer]}
+    DirectoryProject:
+      type: object
+      properties:
+        id: {type: string}
+        organizationId: {type: string}
+        workspaceId: {type: string}
+        name: {type: string}
+        description: {type: string}
+        restricted: {type: boolean}
+        role: {enum: [owner, administrator, maintainer, consumer, viewer], description: Your role on it}
     Member:
       type: object
       properties:
