@@ -178,3 +178,46 @@ test('opening an address inside an organization names the organization in the br
   render(<App fetch={fetcher(server({person: ann}))} />);
   await waitFor(() => assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Acme Sample/));
 });
+
+test('an address with characters outside a plain route is not returned to, and no provider link carries it', async () => {
+  start('#/project/a b');
+  const s = server({person: null}, {}, {password: true, oidc: true, signup: 'invite'});
+  render(<App fetch={fetcher(s)} />);
+  const link = await screen.findByRole('link', {name: 'Sign in with your provider'});
+  assert.equal(link.getAttribute('href'), '/auth/login');
+  fireEvent.change(screen.getByLabelText('Email address'), {target: {value: 'ann@example.test'}});
+  fireEvent.change(screen.getByLabelText('Password'), {target: {value: 'correct horse battery'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Sign in'}));
+  await screen.findByText(/you are an owner/);
+  assert.equal(window.location.hash, '#/');
+});
+
+const invited = {'POST /v1/invitations/preview': {organization: 'Acme Sample', role: 'member', expiresAt: '2026-12-25T10:00:00Z'}};
+
+test('signing in with a password on an invitation page returns to the invitation, where it can be accepted', async () => {
+  const code = 'join-abcdefgh1234';
+  start('#/join/' + code);
+  const s = server({person: null}, invited);
+  render(<App fetch={fetcher(s)} />);
+  fireEvent.change(await screen.findByLabelText('Email address'), {target: {value: 'ann@example.test'}});
+  fireEvent.change(screen.getByLabelText('Password'), {target: {value: 'correct horse battery'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Sign in'}));
+  await screen.findByRole('button', {name: 'Join Acme Sample'});
+  assert.equal(window.location.hash, '#/join/' + code);
+});
+
+test('after leaving the invitation page for the sign-in page, the provider sign-in still starts on the server with the code', async () => {
+  const code = 'join-abcdefgh1234';
+  start('#/join/' + code);
+  const s = server({person: null}, {...invited, 'POST /auth/oidc/start': {}}, {password: true, oidc: true, signup: 'invite'});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByText(/You are invited to join/);
+  window.location.hash = '#/sign-in';
+  await waitFor(() => assert.ok(!screen.queryByText(/You are invited to join/), 'offer still shown; hash ' + window.location.hash));
+    const button = await screen.findByRole('button', {name: 'Sign in with your provider'});
+  assert.equal(screen.queryByRole('link', {name: 'Sign in with your provider'}), null);
+  fireEvent.click(button);
+  await waitFor(() => assert.ok(s.seen.some(item => item.path === '/auth/oidc/start')));
+  const body = s.seen.find(item => item.path === '/auth/oidc/start')?.body;
+  assert.deepEqual(body, {invitation: code, returnTo: '#/join/' + code});
+});

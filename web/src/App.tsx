@@ -76,7 +76,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     return () => { current = false; };
   }, [person, organization, call, storage]);
 
-  if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/report' && !/^#\/join\//.test(hash)) wanted.current = hash;
+  if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/report') wanted.current = hash;
   const target = wanted.current && routePattern.test(wanted.current) ? wanted.current : null;
   const signedIn = async (joined?: Joined) => {
     await refresh();
