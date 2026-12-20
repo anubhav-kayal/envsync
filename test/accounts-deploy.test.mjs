@@ -39,3 +39,9 @@ test('the role script creates a login role that cannot own, escalate or bypass r
   assert.ok(overlay.role.command.includes('ON_ERROR_STOP=1'));
   assert.ok(overlay.role.command.some(part => part.startsWith('password=')));
 });
+
+test('the key file is optional in both deployments, so a server without one still starts', () => {
+  assert.equal(overlay.app.environment.ENVSYNC_KEYS_FILE, '${ENVSYNC_KEYS_FILE:-}');
+  const job = parse(read('kubernetes/deployment.yaml')).spec.template.spec.containers[0].env;
+  assert.equal(job.find(/** @type {any} */ entry => entry.name === 'ENVSYNC_KEYS_FILE')?.value, '');
+});

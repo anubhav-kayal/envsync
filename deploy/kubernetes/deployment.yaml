@@ -48,6 +48,10 @@ spec:
               value: ""
             - name: ENVSYNC_SIGNUP
               value: ""
+            # Accounts mode: the key file that seals authenticator secrets, a path inside the container
+            # (mount a Secret there). Empty keeps authenticator setup off.
+            - name: ENVSYNC_KEYS_FILE
+              value: ""
           volumeMounts:
             - mountPath: /config
               name: project-credentials

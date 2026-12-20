@@ -11,6 +11,7 @@ import {postgresSessions} from './sessions.mjs';
 import {application} from './server.mjs';
 import {runRetention} from './retention.mjs';
 import {readProjects} from './report.mjs';
+import {prepareKeys} from './key-checks.mjs';
 import {ConfigError, migrate} from './migrations.mjs';
 import {OperatorError, runOperator} from './operator.mjs';
 import {checkOidcOrigin, readSettings} from './settings.mjs';
@@ -64,6 +65,9 @@ async function start() {
   if (ENVSYNC_REQUIRE_RLS === 'true') await verifyRestrictedRole(pool, {accounts: settings.accounts});
   const {trustedProxies} = settings;
   const store = postgresStore(pool);
+  // The key file seals authenticator secrets. Without one, accounts mode runs with authenticator setup off.
+  const keyring = settings.accounts ? await prepareKeys(store, {path: process.env.ENVSYNC_KEYS_FILE ?? ''}) : null;
+  if (settings.accounts && !keyring) console.log('EnvSync has no key file, so authenticator setup is off. Set ENVSYNC_KEYS_FILE to turn it on.');
   // Projects in the file become projects in the database once, without credentials; see seedProjects.
   if (settings.accounts && projectsText) {
     const seeded = await seedProjects(store, projectDirectory(projectsText));
