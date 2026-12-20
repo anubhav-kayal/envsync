@@ -10,7 +10,10 @@ import {hrefFor, matchRoute, navigate, useRoute} from './router';
 import {Account} from './routes/Account';
 import {Directory} from './routes/Directory';
 import {Join} from './routes/Join';
+import {OrgActivity} from './routes/OrgActivity';
 import {Pending} from './routes/Pending';
+import {People} from './routes/People';
+import {ReauthProvider} from './routes/Reauth';
 import {Report} from './routes/Report';
 import {SignIn} from './routes/SignIn';
 import type {Joined} from './routes/SignInForms';
@@ -89,12 +92,18 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   const crumbsFor = (label: string): Crumb[] => [{label: organization ?? 'Directory', href: '#/'}, {label}];
   const org = matchRoute(segments, 'org', ':address');
   const project = matchRoute(segments, 'project', ':id');
+  const people = matchRoute(segments, 'org', ':address', 'people');
+  const record = matchRoute(segments, 'org', ':address', 'activity');
+  if (people) return frame(crumbsFor('People'), <People address={people.address ?? ''} />);
+  if (record) return frame(crumbsFor('Activity'), <OrgActivity address={record.address ?? ''} />);
   if (matchRoute(segments, 'account')) return frame(crumbsFor('Your account'), <Account result={arrived.link} />);
   if (matchRoute(segments, 'report')) return frame(crumbsFor('Report'), <Report />);
   if (project) return frame(crumbsFor(project.id ?? 'Project'), <Report project={project.id ?? null} />);
   if (org || segments.length === 0 || matchRoute(segments, 'sign-in')) return frame([{label: organization ?? 'Directory'}], <Directory address={org?.address ?? null} onOrganization={setOrganization} />);
-  const title = segments[0] === 'find' ? 'Find a variable' : segments[0] === 'org' ? 'Organization' : 'Project';
-  return frame(crumbsFor(title), <Pending title={title} hash={hash} />);
+  if (segments[0] === 'find') {
+    return frame(crumbsFor('Find a variable'), <Pending title="Find a variable">Searching variable names across every project arrives with the variables release. Until then, open a project and filter its variables by name.</Pending>);
+  }
+  return frame(crumbsFor('Page not found'), <Pending title="Page not found" headline="Nothing lives at this address">Nothing lives at this address. Go back to the directory and choose a project from there.</Pending>);
 }
 
 /** Today's mode: the sample report and the connect form, as before, restyled. */
@@ -154,7 +163,9 @@ export function App({fetch = browserFetch}: {fetch?: Fetch}) {
   return (
     <ServicesProvider fetch={fetch} methods={boot.methods} storage={browserStorage} person={boot.person} refresh={read}>
       <ToastProvider>
-        {boot.methods.password === true ? <Signed boot={boot} refresh={read} arrived={arrived} /> : <Today />}
+        {boot.methods.password === true
+          ? <ReauthProvider hasPassword={boot.person?.hasPassword ?? false}><Signed boot={boot} refresh={read} arrived={arrived} /></ReauthProvider>
+          : <Today />}
       </ToastProvider>
     </ServicesProvider>
   );

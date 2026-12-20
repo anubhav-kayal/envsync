@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitFor} from './support';
+import {cleanup, fireEvent, render, screen, waitFor} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {App} from '../src/App';
@@ -138,11 +138,14 @@ test('a signed-out visitor can still open the sample report from its address', a
   await screen.findByRole('heading', {level: 1, name: 'Configuration review'});
 });
 
-test('a page that is not rebuilt yet says so and points to the same address in the current dashboard', async () => {
-  start('#/org/acme/people');
+test('Find says it arrives with the variables release, and an unknown address says nothing lives there', async () => {
+  start('#/find');
   render(<App fetch={fetcher(server({person: ann}))} />);
-  const link = await screen.findByRole('link', {name: 'Open it in the current dashboard'});
-  assert.equal(link.getAttribute('href'), '/#/org/acme/people');
+  assert.ok(await screen.findByText('Find a variable is not here yet'));
+  cleanup();
+  start('#/nowhere/at/all');
+  render(<App fetch={fetcher(server({person: ann}))} />);
+  assert.ok(await screen.findByText('Nothing lives at this address'));
 });
 
 test('a failing sign-in check is reported, not mistaken for being signed out', async () => {
