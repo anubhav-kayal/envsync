@@ -172,3 +172,9 @@ test('the sign-in is checked once, not again on every render', async () => {
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(s.paths().filter(path => path === 'GET /v1/me').length, 1);
 });
+
+test('opening an address inside an organization names the organization in the breadcrumb, not only the directory', async () => {
+  start('#/org/acme/people');
+  render(<App fetch={fetcher(server({person: ann}))} />);
+  await waitFor(() => assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Acme Sample/));
+});

@@ -19,8 +19,8 @@ import {ReauthProvider} from './routes/Reauth';
 import {Report} from './routes/Report';
 import {SignIn} from './routes/SignIn';
 import type {Joined} from './routes/SignInForms';
-import {ServicesProvider, browserStorage} from './services';
-import type {Me, Methods} from './types';
+import {ServicesProvider, browserStorage, useServices} from './services';
+import type {Me, Methods, Organization} from './types';
 
 /** A route this page can return to after sign-in: a fragment path, nothing that could leave the page. */
 export const routePattern = /^#\/[\w\-./]*$/;
@@ -62,6 +62,19 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     }
     if (person && arrived.link) navigate('#/account');
   }, [arrived, person, toast]);
+
+  // Landing straight on a project or page, the breadcrumb still names the organization the person works in.
+  const {call, storage} = useServices();
+  useEffect(() => {
+    if (!person || organization) return;
+    let current = true;
+    call<{items: Organization[]}>('GET', '/v1/organizations').then(({items}) => {
+      const last = storage.read('envsync-organization');
+      const chosen = items.find(item => item.address === last) ?? items[0];
+      if (current && chosen) setOrganization(chosen.name);
+    }, () => {});
+    return () => { current = false; };
+  }, [person, organization, call, storage]);
 
   if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/report' && !/^#\/join\//.test(hash)) wanted.current = hash;
   const target = wanted.current && routePattern.test(wanted.current) ? wanted.current : null;
