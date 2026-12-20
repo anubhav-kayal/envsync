@@ -11,6 +11,7 @@ import {State} from '../components/State';
 import {useToast} from '../components/Toast';
 import {useServices} from '../services';
 import type {FactorStatus} from '../types';
+import {Passkeys} from './AccountPasskeys';
 import {proofFor, useReauth} from './Reauth';
 
 interface Begun {
@@ -94,7 +95,7 @@ export function Factors() {
   const remove = async () => {
     await call('DELETE', '/v1/me/factors/authenticator');
     reload();
-    toast({message: 'Your authenticator is removed. You sign in with your password alone.'});
+    toast({message: status?.passkeys?.length ? 'Your authenticator is removed. Your passkeys stay on.' : 'Your authenticator is removed. You sign in with your password alone.'});
   };
   if (!status && !error) return null;
   return (
@@ -104,7 +105,7 @@ export function Factors() {
         {error ? <Notice kind="error">{error}</Notice> : null}
         {status && !status.available ? <Notice kind="info">Authenticator setup is off on this server. Ask your administrator to set a key file, then come back.</Notice> : null}
         {status?.available ? (
-          <ul className="arows">
+          <ul className="arows" aria-label="Authenticator app">
             <li>
               <span className="who2"><b>Authenticator app</b><small>A six-digit code from your phone, asked for after your password.</small></span>
               <span className="row-actions">
@@ -114,7 +115,7 @@ export function Factors() {
                   : <Button small onClick={() => void start()}>Set up</Button>}
               </span>
             </li>
-            {status.authenticator.enabled ? (
+            {status.authenticator.enabled || status.passkeys?.length ? (
               <li>
                 <span className="who2"><b>Recovery codes</b><small>{status.recovery.left + (status.recovery.left === 1 ? ' code' : ' codes') + ' left. Each works once.'}</small></span>
                 <span className="row-actions">
@@ -125,10 +126,11 @@ export function Factors() {
             ) : null}
           </ul>
         ) : null}
+        {status?.passkeys ? <Passkeys items={status.passkeys} limit={status.passkeyLimit ?? 10} onChange={reload} /> : null}
         {fresh ? <RecoveryCodes codes={fresh} onDone={() => setFresh(null)} /> : null}
       </div>
       <Setup begun={begun} onClose={() => setBegun(null)} onDone={reload} />
-      <SheetForm open={removing} danger title="Remove your authenticator" purpose="You will sign in with your password alone, and your recovery codes stop working."
+      <SheetForm open={removing} danger title="Remove your authenticator" purpose={status?.passkeys?.length ? 'Your passkeys stay on, and you use them at the second step.' : 'You will sign in with your password alone, and your recovery codes stop working.'}
         submit="Remove authenticator" busy="Removing…" onClose={() => setRemoving(false)} onDone={() => setRemoving(false)}
         run={async () => {
           try {
