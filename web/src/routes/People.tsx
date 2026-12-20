@@ -5,7 +5,7 @@ import {Field, Select} from '../components/Field';
 import {Notice} from '../components/Form';
 import {PersonRow} from '../components/PersonRow';
 import {SheetForm} from '../components/SheetForm';
-import {Glyph} from '../components/State';
+import {Glyph, State} from '../components/State';
 import {useToast} from '../components/Toast';
 import {Empty} from '../components/Empty';
 import {hrefFor, navigate} from '../router';
@@ -83,6 +83,7 @@ export function People({address}: {address: string}) {
   const admin = ['owner', 'administrator'].includes(org.role);
   const base = '/v1/organizations/' + encodeURIComponent(org.id);
   const word = search.trim().toLowerCase();
+  const lacking = members.filter(member => member.hasFactor === false).length;
   const shown = members.filter(member => (name(member) + ' ' + (member.email ?? '')).toLowerCase().includes(word));
   const change = (path: string, method: string, body: unknown, message: string) => async () => {
     setProblem(null);
@@ -114,6 +115,7 @@ export function People({address}: {address: string}) {
           {admin ? (memberError ? <Notice kind="error">{memberError}</Notice> : (
             <>
               <Field label="Search people" name="search" type="search" autoComplete="off" placeholder="Name or email" value={search} onChange={event => setSearch(event.target.value)} />
+              {org.requireSecondFactor && lacking ? <Notice kind="info">{lacking === 1 ? '1 person has' : lacking + ' people have'} no second factor yet. Their personal access keys do not work here until they set one up.</Notice> : null}
               <ul className="plist-body">
                 {shown.map(member => {
                   const manage = canManage(org.role, member.role);
@@ -121,6 +123,7 @@ export function People({address}: {address: string}) {
                     <PersonRow key={member.userId} name={member.name} email={member.email}>
                       <span className="role">
                         <span className="tag"><Glyph kind="stored" />{roleName(member.role)}</span>
+                        {member.hasFactor === undefined ? null : member.hasFactor ? <State kind="ok">Second factor on</State> : <State kind={org.requireSecondFactor ? 'miss' : 'unk'}>No second factor</State>}
                         {manage ? (
                           <Select label="" aria-label={'Role of ' + name(member)} name="role" value={member.role === 'administrator' ? 'administrator' : 'member'}
                             options={[{value: 'member', label: 'Member'}, {value: 'administrator', label: 'Administrator'}]}
