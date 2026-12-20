@@ -119,8 +119,10 @@ export async function launch(request, {hash = '', search = '', stored = {}} = {}
   const history = {replaceState(_state, _title, url) { location.search = url.includes('?') ? url.slice(url.indexOf('?')) : ''; }};
   const saved = new Map(Object.entries(stored));
   const storage = {read: key => saved.get(key) ?? null, write: (key, value) => { saved.set(key, value); }};
-  const started = start({document, fetch: request, location, history, storage, onHashChange: listener => listeners.push(listener)});
-  return {get: id => elements.get(id), document, location, storage: saved, started};
+  const downloads = [];
+  const download = (name, text) => downloads.push({name, text});
+  const started = start({document, fetch: request, location, history, storage, download, onHashChange: listener => listeners.push(listener)});
+  return {get: id => elements.get(id), document, location, storage: saved, started, downloads};
 }
 
 export const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -135,7 +137,8 @@ export function fakeServer(routes) {
     const method = options.method ?? 'GET';
     const body = options.body ? JSON.parse(options.body) : undefined;
     calls.push({method, path, body, options});
-    const route = routes[method + ' ' + path];
+    // A route may be named with or without its query string.
+    const route = routes[method + ' ' + path] ?? routes[method + ' ' + path.split('?')[0]];
     if (!route) return Response.json({title: 'Resource not found', status: 404}, {status: 404});
     const answer = typeof route === 'function' ? await route(body, options) : route;
     return answer instanceof Response ? answer : Response.json(answer);

@@ -1,6 +1,7 @@
 import {api} from './api.js';
 import {createAccount} from './account.js';
 import {createAccess} from './access.js';
+import {createActivity} from './activity.js';
 import {createDirectory} from './directory.js';
 import {createJoin} from './join.js';
 import {createPeople} from './people.js';
@@ -21,7 +22,7 @@ const routePattern = /^#\/[\w\-./]*$/;
  * account, and a signed-out visitor sees the sign-in panel beside the sample report.
  */
 export async function start(context) {
-  const {document, fetch, location, history, storage} = context;
+  const {document, fetch, location, history, storage, download} = context;
   const {byId, h, notice} = dom(document);
   const report = createReport({document, fetch});
   const methods = await fetch('/v1/auth/methods').then(response => response.ok ? response.json() : {}, () => ({}));
@@ -69,6 +70,7 @@ export async function start(context) {
   const directory = createDirectory({document, fetch, storage, go});
   const people = createPeople({document, fetch, go});
   const access = createAccess({document, fetch, go});
+  const activity = createActivity({document, fetch, download});
   const join = createJoin({
     document, fetch,
     joined(organization, now) {
@@ -154,6 +156,8 @@ export async function start(context) {
     if (project) return {name: 'evidence', project: project[1]};
     const seen = /^#\/project\/([\w.-]+)\/access$/.exec(here);
     if (seen) return {name: 'desk', access: seen[1]};
+    const ledger = /^#\/project\/([\w.-]+)\/activity$/.exec(here);
+    if (ledger) return {name: 'desk', activity: ledger[1]};
     const crowd = /^#\/org\/([a-z0-9._-]+)\/people$/.exec(here);
     if (crowd) return {name: 'desk', people: crowd[1]};
     return {name: 'desk', organization: /^#\/org\/([a-z0-9._-]+)$/.exec(here)?.[1] ?? null};
@@ -170,7 +174,7 @@ export async function start(context) {
   /** Shows the page the address asks for and hides the others. */
   function route() {
     const here = location.hash;
-    const {name, project, organization, people: crowd, access: seen, code} = view();
+    const {name, project, organization, people: crowd, access: seen, activity: ledger, code} = view();
     const showReport = name === 'entry' || name === 'report' || name === 'evidence';
     byId('entry').hidden = !(showReport || (name === 'join' && !person));
     byId('intro').hidden = name === 'join';
@@ -179,13 +183,13 @@ export async function start(context) {
     byId('connection').hidden = !(name === 'entry' || name === 'report');
     byId('account').hidden = name !== 'account';
     byId('desk').hidden = name !== 'desk';
-    paintProject(name === 'evidence' ? project : seen, seen ? '/access' : '');
+    paintProject(name === 'evidence' ? project : seen ?? ledger, seen ? '/access' : ledger ? '/activity' : '');
     if (name === 'account' && !open) {
       account.show(linkResult);
       linkResult = null;
     } else remember();
     open = name === 'account';
-    if (name === 'desk' && desked !== here) (seen ? access.show(seen) : crowd ? people.show(crowd) : directory.show(organization ?? arrived.address, arrived.notes.splice(0)));
+    if (name === 'desk' && desked !== here) (ledger ? activity.show(ledger) : seen ? access.show(seen) : crowd ? people.show(crowd) : directory.show(organization ?? arrived.address, arrived.notes.splice(0)));
     desked = name === 'desk' ? here : null;
     if (name === 'join' && joining !== here + Boolean(person)) {
       join.show(code, Boolean(person));
