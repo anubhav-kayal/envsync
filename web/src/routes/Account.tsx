@@ -4,6 +4,7 @@ import {Field} from '../components/Field';
 import {Form, Notice} from '../components/Form';
 import {State} from '../components/State';
 import {useToast} from '../components/Toast';
+import {navigate} from '../router';
 import {useServices} from '../services';
 import type {Me, SessionItem} from '../types';
 import {Methods} from './AccountMethods';
@@ -77,7 +78,7 @@ export function Account({result}: {result?: string | null}) {
             {kind && text ? <Notice kind={kind}>{text}</Notice> : null}
             <Profile key={data.account.name ?? ''} account={data.account} reload={reload} />
             <Methods account={data.account} reload={reload} />
-            <Sessions items={data.sessions} reload={reload} left={() => void refresh()} />
+            <Sessions items={data.sessions} reload={reload} left={() => { void refresh().then(() => navigate('#/')); }} />
           </div>
         </ReauthProvider>
       ) : null}

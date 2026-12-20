@@ -18,7 +18,7 @@ const search = <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true
  * The sticky top bar: logo and wordmark, breadcrumbs, the "find a variable" field with its "/" hint, the theme
  * button and the signed-in person. There is no sidebar. Pressing "/" anywhere outside a field focuses Find.
  */
-export function TopBar({crumbs, user, onFind, findHref}: {crumbs: readonly Crumb[]; user?: string; onFind: (query: string) => void; findHref: string}) {
+export function TopBar({crumbs, user, accountHref, signOut, onFind, findHref}: {crumbs: readonly Crumb[]; user?: string; accountHref?: string; signOut?: boolean; onFind: (query: string) => void; findHref: string}) {
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -63,17 +63,20 @@ export function TopBar({crumbs, user, onFind, findHref}: {crumbs: readonly Crumb
       </form>
       <a className="iconbtn find-icon" href={findHref} aria-label="Find a variable in any project">{search}</a>
       <ThemeControl />
-      {user ? <div className="who"><Avatar name={user} /><span className="name">{user}</span></div> : null}
+      {user ? (accountHref
+        ? <a className="who" href={accountHref} aria-label={'Your account: ' + user}><Avatar name={user} /><span className="name">{user}</span></a>
+        : <div className="who"><Avatar name={user} /><span className="name">{user}</span></div>) : null}
+      {signOut ? <form className="signout" method="post" action="/auth/logout"><button type="submit" className="btn sm ghost">Sign out</button></form> : null}
     </header>
   );
 }
 
 /** The frame every screen sits in: a skip link, the top bar and the page itself. */
-export function Shell({crumbs, user, onFind, findHref, children}: {crumbs: readonly Crumb[]; user?: string; onFind: (query: string) => void; findHref: string; children: ReactNode}) {
+export function Shell({crumbs, user, accountHref, signOut, onFind, findHref, children}: {crumbs: readonly Crumb[]; user?: string; accountHref?: string; signOut?: boolean; onFind: (query: string) => void; findHref: string; children: ReactNode}) {
   return (
     <>
       <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-      <TopBar crumbs={crumbs} user={user} onFind={onFind} findHref={findHref} />
+      <TopBar crumbs={crumbs} user={user} accountHref={accountHref} signOut={signOut} onFind={onFind} findHref={findHref} />
       <main className="page" id="main" tabIndex={-1}>{children}</main>
     </>
   );

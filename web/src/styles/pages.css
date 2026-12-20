@@ -79,3 +79,8 @@
 .connect { margin-top: 24px; max-width: 560px; }
 .report-section { margin-top: 20px; }
 @media (max-width: 900px) { .report-grid { grid-template-columns: 1fr; } }
+
+/* ---------- top bar additions ---------- */
+a.who:hover .name { text-decoration: underline; text-underline-offset: 3px; }
+.signout { margin: 0; }
+@media (max-width: 900px) { .signout { display: none; } }
