@@ -49,6 +49,7 @@ export function projectServer(extra: Record<string, unknown> = {}) {
     'GET /v1/projects/billing/scans': {items: scans},
     'GET /v1/projects/billing/scans/s2': report,
     'GET /v1/projects/billing/scans/s1': {checks: [{key: 'PORT', target: 'billing/production', status: 'present', evidence: []}], findings: []},
+    'GET /v1/projects/billing/policy': {version: 2, policy: {mode: 'blocking', blockingRules: ['missing-required', 'possible-secret-exposure']}},
     'GET /v1/projects/billing/variables': variables,
     'GET /v1/projects/billing/audit-events': {items: [{occurredAt: scans[0]!.receivedAt, scanId: 's2'}]},
     ...extra,

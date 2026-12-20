@@ -115,6 +115,7 @@ test('the evidence tab lists the checks, the rail and the findings', async () =>
   assert.match(document.body.textContent ?? '', /missing required · DATABASE_URL · billing\/production/);
   fireEvent.click(screen.getAllByRole('button', {name: 'REDIS_URL'})[0]!);
   assert.ok(screen.getByRole('complementary', {name: 'Variable evidence'}));
+  assert.ok(await screen.findByRole('button', {name: 'Edit policy'}), 'an owner can edit the guard policy under the findings');
 });
 
 test('the releases tab lists the scans with the one on screen marked, and showing another loads its report', async () => {

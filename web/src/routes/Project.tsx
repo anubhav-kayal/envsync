@@ -14,6 +14,7 @@ import {useServices} from '../services';
 import type {ProjectRecord, Report as ReportData, Scan} from '../types';
 import {Access} from './Access';
 import {Activity} from './Activity';
+import {GuardPolicy} from './GuardPolicy';
 import {Report} from './Report';
 import {Checks, Evidence} from './ReportParts';
 import {ProjectReleases} from './ProjectReleases';
@@ -131,7 +132,7 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
         {id: 'activity', label: 'Activity', href: hrefFor('project', record.id, 'activity')},
         {id: 'access', label: 'Access', href: hrefFor('project', record.id, 'access')},
       ]} />
-      {tab === 'evidence' ? (report ? (
+      {tab === 'evidence' ? <>{report ? (
         <>
           <div className="report-grid">
             <section className="card" aria-labelledby="required-title">
@@ -149,7 +150,8 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
             </ul></div>
           </section>
         </>
-      ) : <p className="muted">There is no scan to show evidence from yet.</p>) : null}
+      ) : <p className="muted">There is no scan to show evidence from yet.</p>}
+      <GuardPolicy project={record.id} canEdit={['owner', 'administrator', 'maintainer'].includes(record.role)} /></> : null}
       {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} /> : null}
       {tab === 'releases' ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} report={report} onPick={setScanId} /> : null}
       {tab === 'activity' ? <Activity base={base + '/activity'} file={'activity-' + record.id + '.csv'} label="Activity in this project, newest first" /> : null}
