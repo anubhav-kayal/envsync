@@ -51,6 +51,53 @@ test('removing a member opens a sheet naming them, sends nothing until confirmed
   assert.equal(server.seen.filter(item => item.path === '/v1/organizations/o1/members').length, 2);
 });
 
+const made = {id: 'k9', hint: 'esk1_AbCd', name: 'Deploy', kind: 'service', project: 'billing', permissions: ['reports:write'], state: 'active', expiresAt: null, lastUsedAt: null, createdAt: '2026-12-01T09:00:00Z'};
+
+test('removing a person lists the service keys they made, and revokes them with the removal unless told not to', async () => {
+  const server = peopleServer({
+    'GET /v1/organizations/o1/members/u3/service-keys': {items: [made, {...made, id: 'k10', name: 'Nightly'}]},
+    'DELETE /v1/organizations/o1/members/u3?revokeKeys=true': {ok: true, revokedKeys: 2},
+    'DELETE /v1/organizations/o1/members/u3': {ok: true},
+  });
+  show(server);
+  await screen.findByText('Bea Admin');
+  fireEvent.click(screen.getByRole('button', {name: 'Remove Cy Sample'}));
+  const sheet = screen.getByRole('dialog', {name: 'Remove Cy Sample'});
+  await within(sheet).findByText('Deploy');
+  assert.match(sheet.textContent ?? '', /made 2 service keys that will keep working after they go.*Nightly.*billing/s);
+  const box = within(sheet).getByRole('checkbox', {name: 'Revoke these 2 keys as well'}) as HTMLInputElement;
+  assert.equal(box.checked, true);
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Remove Cy Sample'}));
+  await screen.findByText('Cy Sample is removed and 2 keys are revoked.');
+  assert.ok(server.paths().includes('DELETE /v1/organizations/o1/members/u3?revokeKeys=true'));
+});
+
+test('unticking the offer removes the person and leaves their keys alone', async () => {
+  const server = peopleServer({
+    'GET /v1/organizations/o1/members/u3/service-keys': {items: [made]},
+    'DELETE /v1/organizations/o1/members/u3': {ok: true},
+  });
+  show(server);
+  await screen.findByText('Bea Admin');
+  fireEvent.click(screen.getByRole('button', {name: 'Remove Cy Sample'}));
+  const sheet = screen.getByRole('dialog');
+  fireEvent.click(await within(sheet).findByRole('checkbox', {name: 'Revoke this key as well'}));
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Remove Cy Sample'}));
+  await screen.findByText('Cy Sample is removed.');
+  assert.equal(server.paths().some(path => path.includes('revokeKeys')), false);
+});
+
+test('a person who made no keys is removed with no offer, and a list that cannot be read does not stop the removal', async () => {
+  const server = peopleServer({'DELETE /v1/organizations/o1/members/u4': {ok: true}, 'GET /v1/organizations/o1/members/u4/service-keys': problem(500, 'Request failed')});
+  show(server);
+  await screen.findByText('Bea Admin');
+  fireEvent.click(screen.getByRole('button', {name: 'Remove Di Sample'}));
+  const sheet = screen.getByRole('dialog');
+  assert.equal(within(sheet).queryByRole('checkbox'), null);
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Remove Di Sample'}));
+  await screen.findByText('Di Sample is removed.');
+});
+
 test('an administrator may change only ordinary members, and cannot hand over ownership', async () => {
   show(peopleServer({}, {...acme, role: 'administrator'}));
   await screen.findByText('Bea Admin');

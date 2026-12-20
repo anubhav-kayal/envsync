@@ -18,6 +18,8 @@ export function peopleServer(extra: Record<string, unknown> = {}, org: unknown =
     'GET /v1/organizations/o1/members': {items: everyone},
     'GET /v1/organizations/o1/workspaces': spaces,
     'GET /v1/organizations/o1/invitations': {items: [open, spent]},
+    'GET /v1/organizations/o1/members/u3/service-keys': {items: []},
+    'GET /v1/organizations/o1/members/u4/service-keys': {items: []},
     'GET /v1/workspaces/w1/members': {items: [{userId: 'u3', name: 'Cy Sample', email: 'cy@example.test', role: 'consumer'}]},
     'GET /v1/workspaces/w2/members': {items: []},
     ...extra,

@@ -12,6 +12,7 @@ import {hrefFor, navigate} from '../router';
 import {useServices} from '../services';
 import type {Member, Organization} from '../types';
 import {Invitations} from './PeopleInvitations';
+import {RemoveMember} from './PeopleRemove';
 import {WorkspacePeople} from './PeopleWorkspaces';
 import {useAct} from './useAct';
 
@@ -149,11 +150,8 @@ export function People({address}: {address: string}) {
         </div>
       </section>
       {decision?.kind === 'remove' ? (
-        <SheetForm open danger title={'Remove ' + name(decision.member)} purpose="They lose access to this organization and every workspace in it." submit={'Remove ' + name(decision.member)} busy="Removing…"
-          onClose={() => setDecision(null)} onDone={() => setDecision(null)}
-          run={() => act(async () => { await call('DELETE', memberBase(decision.member)); reload(); toast({message: name(decision.member) + ' is removed.'}); })}>
-          <p className="plain">Remove {name(decision.member)}?</p>
-        </SheetForm>
+        <RemoveMember member={decision.member} label={name(decision.member)} base={memberBase(decision.member)} onClose={() => setDecision(null)}
+          onRemoved={revoked => { reload(); toast({message: name(decision.member) + ' is removed' + (revoked ? ' and ' + (revoked === 1 ? 'a key is' : revoked + ' keys are') + ' revoked.' : '.')}); }} />
       ) : null}
       {decision?.kind === 'transfer' ? (
         <SheetForm open danger title={'Hand ownership to ' + name(decision.member)} purpose="You become an administrator. Only the owner can hand ownership over again." submit="Hand over ownership" busy="Handing over…"
