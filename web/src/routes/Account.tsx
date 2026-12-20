@@ -9,6 +9,7 @@ import {useServices} from '../services';
 import type {Me, SessionItem} from '../types';
 import {Factors} from './AccountFactors';
 import {Methods} from './AccountMethods';
+import {SecurityRecord} from './AccountSecurity';
 import {Sessions} from './AccountSessions';
 import {Keys} from './Keys';
 import {ReauthProvider} from './Reauth';
@@ -82,6 +83,7 @@ export function Account({result}: {result?: string | null}) {
             <Methods account={data.account} reload={reload} />
             <Factors />
             <Keys title="Personal access keys" purpose="A key lets a script or a pipeline act as you, with only the permissions you choose. It never reaches more than you do, and it stops when you lose access." />
+            <SecurityRecord />
             <Sessions items={data.sessions} reload={reload} left={() => { void refresh().then(() => navigate('#/')); }} />
           </div>
         </ReauthProvider>
