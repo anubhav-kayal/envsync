@@ -24,7 +24,7 @@ import {postgresStore, verifyRestrictedRole} from './store.mjs';
 async function start() {
   const {DATABASE_URL, ADMIN_DATABASE_URL, ENVSYNC_REQUIRE_RLS, ENVSYNC_RUNTIME_ROLE, ENVSYNC_PROJECTS_FILE, HOST = '127.0.0.1', PORT = '8080'} = process.env;
   const migrating = process.argv[2] === 'migrate';
-  const operating = ['setup', 'recover'].includes(process.argv[2]);
+  const operating = ['setup', 'recover', 'reset-factors'].includes(process.argv[2]);
   const databaseUrl = migrating || operating ? (ADMIN_DATABASE_URL || DATABASE_URL) : DATABASE_URL;
   if (!databaseUrl) throw new ConfigError(migrating || operating ? 'Set ADMIN_DATABASE_URL (or DATABASE_URL) to run ' + process.argv[2] + '.' : 'Set DATABASE_URL.');
   const pool = new pg.Pool({connectionString: databaseUrl, max: 10, statement_timeout: 5000});
