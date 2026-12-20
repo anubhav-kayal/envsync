@@ -43,7 +43,8 @@ export async function start(context) {
   const signIn = createSignIn({
     document, fetch, methods, go: url => location.assign(url),
     returnTo: () => wanted && routePattern.test(wanted) ? wanted : null,
-    invitation: () => invitationIn(location.hash),
+    // Also the invitation of the page the visitor came from, so a provider sign-in always starts on the server and never puts the code in a link.
+    invitation: () => invitationIn(location.hash) ?? invitationIn(wanted ?? ''),
     async signedIn(organization) {
       await refresh();
       if (person) signIn.clear();

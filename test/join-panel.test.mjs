@@ -101,3 +101,21 @@ test('someone already in the organization is told their role stays, and a refuse
   assert.match(second.get('join').text(), /cannot be used/);
   assert.equal(button.disabled, false);
 });
+
+test('after leaving the invitation page for the sign-in page, the provider sign-in still starts on the server and no link carries the code', async () => {
+  const server = signedOut({...preview(offer), 'POST /auth/oidc/start': {url: 'https://login.example.test/auth?state=x'}});
+  const {get, location} = await launch(server.request, {hash: '#/join/' + code});
+  await wait();
+  location.hash = '#/sign-in';
+  await wait();
+  get('sign-in').action(/I forgot my password/).trigger('click');
+  await wait();
+  get('sign-in').action(/Back to sign in/).trigger('click');
+  await wait();
+  const provider = get('sign-in').action(/Sign in with your provider/);
+  assert.equal(provider.tagName, 'button', 'not a link whose address would hold the code');
+  assert.ok(!get('sign-in').all(node => node.tagName === 'a').some(node => String(node.href ?? '').includes(code)));
+  provider.trigger('click');
+  await wait();
+  assert.deepEqual(server.calls.find(call => call.path === '/auth/oidc/start').body, {invitation: code, returnTo: '#/join/' + code});
+});
