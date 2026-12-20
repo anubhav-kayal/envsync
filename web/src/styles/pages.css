@@ -30,3 +30,17 @@
 .start-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 880px; }
 .start-grid .plain, .plain { margin: 0; color: var(--ink-2); }
 @media (max-width: 900px) { .start-grid { grid-template-columns: 1fr; } }
+
+/* ---------- directory ---------- */
+.prow { grid-template-columns: minmax(200px, 1.3fr) minmax(220px, 1.1fr) minmax(190px, 1fr) 90px 20px; }
+.envs { display: flex; flex-direction: column; gap: 3px; }
+.env-line { display: grid; grid-template-columns: 34px 1fr; gap: 8px; align-items: center; }
+.env-line > span:first-child { font: 500 10.5px/1 var(--mono); color: var(--muted); }
+.empty-env { width: 100%; }
+.summary { margin: 0 0 20px; }
+.summary .g { flex: none; }
+.group-head .right { margin-left: auto; }
+.group-head .tag { align-self: center; }
+.plist .none { padding: 18px; color: var(--muted); }
+.orgs { margin-bottom: 8px; }
+@media (max-width: 900px) { .prow { grid-template-columns: 1fr auto; } .prow .when { display: none; } .prow .envs { grid-column: 1 / -1; grid-row: 2; } }
