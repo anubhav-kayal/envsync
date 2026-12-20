@@ -127,3 +127,51 @@ export interface AccessKey {
   createdAt: string;
   key?: string;
 }
+
+/** One reading of a target in one source: the scan's own check, or the newest inventory of its scope. */
+export interface CellSource {
+  source: 'scan' | 'inventory';
+  status: 'present' | 'missing' | 'unknown';
+  reason?: string;
+  observedAt?: string;
+}
+
+/** One target in one environment, with what each source said when they are both known. */
+export interface CellTarget {
+  target: string;
+  status: 'present' | 'missing' | 'unknown';
+  reason?: string;
+  observedAt?: string;
+  /** The name the target really reads, when it is not the variable's own. */
+  checkedAs?: string;
+  sources: CellSource[];
+  disagree: boolean;
+}
+
+export interface VariableCell {
+  status: 'present' | 'missing' | 'unknown';
+  summary: string;
+  targets: CellTarget[];
+  disagree: boolean;
+}
+
+/** A name against the environments, as GET /v1/projects/{id}/variables answers. A null cell is an environment nothing tracks the name in. */
+export interface VariableRow {
+  key: string;
+  declared: boolean;
+  state: 'present' | 'missing' | 'unknown' | 'untracked';
+  differs: boolean;
+  attention: boolean;
+  cells: Record<string, VariableCell | null>;
+  findings: {rule: string; target?: string}[];
+  referenceCount: number;
+  references: {file: string; line: number; column?: number}[];
+}
+
+export interface VariablesView {
+  scan: {id: string; receivedAt: string; revision: string} | null;
+  environments: string[];
+  olderCli: boolean;
+  total: number;
+  items: VariableRow[];
+}
