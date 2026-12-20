@@ -2,6 +2,7 @@ import {directorySchema, directoryTables, invitationSchema, organizationAccessSc
 import {peopleSchema, accountTables, recoveryWithdrawalSchema} from './people-schema.mjs';
 import {tokenSchema, tokenTables} from './tokens-schema.mjs';
 import {factorTables, authenticatorSchema, recoveryCodeSchema, secondStepSchema, passkeySchema} from './factors-schema.mjs';
+import {resetSchema} from './reset-schema.mjs';
 import {keyChecksSchema, keyTables} from './keys-schema.mjs';
 import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
@@ -27,6 +28,7 @@ export const migrations = [
   {version: 16, name: 'recovery codes', sql: recoveryCodeSchema, accounts: true},
   {version: 17, name: 'second step at sign-in', sql: secondStepSchema, accounts: true},
   {version: 18, name: 'passkeys', sql: passkeySchema, accounts: true},
+  {version: 19, name: 'second-factor reset and the account security record', sql: resetSchema, accounts: true},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
