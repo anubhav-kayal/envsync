@@ -64,3 +64,18 @@ test('the access key, file-credential and removal routes are described, with the
     assert.ok(documented.get(path)?.[method.toLowerCase()], route + ' is missing from docs/openapi.yaml');
   }
 });
+
+test('the older project routes say they can answer 403 and 404, and creation routes say they can answer 429', () => {
+  const text = readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8');
+  for (const path of ['scans', 'scans/{id}', 'scans/{id}/graph', 'inventory-snapshots', 'inventory-snapshots/{id}', 'audit-events', 'activity', 'policy']) {
+    const start = text.indexOf('\n  /v1/projects/{project}/' + path + ':\n');
+    assert.ok(start > 0, path);
+    const block = text.slice(start + 1, text.indexOf('\n  /', start + 5));
+    assert.match(block, /'403':\s+\$ref: '#\/components\/responses\/ProjectForbidden'/, path + ' 403');
+    assert.match(block, /'404':\s+\$ref: '#\/components\/responses\/NotFound'/, path + ' 404');
+  }
+  for (const path of ['/v1/organizations', '/v1/organizations/{organization}/workspaces', '/v1/workspaces/{workspace}/projects', '/v1/organizations/{organization}/invitations', '/v1/me/keys', '/v1/projects/{project}/keys']) {
+    const start = text.indexOf('\n  ' + path + ':\n');
+    assert.match(text.slice(start, text.indexOf('\n  /', start + 5)), /'429': \{\$ref: '#\/components\/responses\/CreationLimited'\}/, path);
+  }
+});

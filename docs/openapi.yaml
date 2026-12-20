@@ -362,6 +362,7 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/WrongOrigin'}
         '409': {description: 'The address is taken (code address_taken) or you own the most allowed (organization_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
   /v1/organizations/{organization}:
     get:
       summary: One organization you belong to
@@ -577,6 +578,7 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
+        '429': {$ref: '#/components/responses/CreationLimited'}
   /v1/organizations/{organization}/invitations/{invitation}:
     delete:
       summary: Revoke an invitation
@@ -671,6 +673,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
         '409': {description: The name is taken (name_taken), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
   /v1/workspaces/{workspace}:
     get:
       summary: One workspace you can open
@@ -781,6 +784,7 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
+        '429': {$ref: '#/components/responses/CreationLimited'}
   /v1/projects/{project}:
     get:
       summary: One project you can open
@@ -1019,6 +1023,10 @@ paths:
           description: Latest 50 scans, newest first
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     post:
@@ -1038,6 +1046,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '409':
@@ -1057,10 +1069,12 @@ paths:
                 $ref: '#/components/schemas/Report'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/scans/{id}/graph:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -1076,10 +1090,12 @@ paths:
           description: Key, files, and targets
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/inventory-snapshots:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -1090,6 +1106,10 @@ paths:
           description: Latest 50 snapshots, newest first
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     post:
@@ -1109,6 +1129,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '409':
@@ -1128,10 +1152,12 @@ paths:
                 $ref: '#/components/schemas/Inventory'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/audit-events:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -1142,6 +1168,10 @@ paths:
           description: Latest 50 publication events
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/activity:
@@ -1186,6 +1216,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/policy:
@@ -1198,6 +1232,10 @@ paths:
           $ref: '#/components/responses/Policy'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     patch:
@@ -1219,6 +1257,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '412':
@@ -1725,7 +1767,16 @@ components:
     Invalid:
       description: Invalid envelope or unsupported fields
     NotFound:
-      description: Resource not found within the authorized project
+      description: >
+        No such resource in the project, or a project the signed-in person or access key cannot see (the same answer for
+        both). File credentials never get 404 for a project: every failure of theirs is 401.
+    ProjectForbidden:
+      description: >
+        A signed-in person or an access key that can see the project lacks the role or the permission for this. File
+        credentials never get 403: every failure of theirs is 401.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
     Conflict:
       description: Idempotency key reused with different metadata
     Created:
