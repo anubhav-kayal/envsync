@@ -2,6 +2,7 @@ import {api, explain} from './api.js';
 import {roleName} from './directory.js';
 import {dom} from './dom.js';
 import {createInvitations} from './invitations.js';
+import {createWorkspacePeople} from './workspace-people.js';
 import {withRecentSignIn} from './recent.js';
 
 /** Whether someone in `mine` may change or remove a member in `theirs`: the owner anyone else, an administrator only ordinary members. */
@@ -18,6 +19,7 @@ export function createPeople({document, fetch, go}) {
   const {byId, h, notice} = ui;
   const call = api(fetch);
   const invitations = createInvitations({document, fetch});
+  const workspaces = createWorkspacePeople({document, fetch});
   const panel = byId('desk');
   const draw = (...nodes) => panel.replaceChildren(...nodes.filter(Boolean));
   const part = (title, id, ...children) => h('section', {className: 'part', 'aria-labelledby': id}, h('h3', {id}, title), ...children);
@@ -90,9 +92,11 @@ export function createPeople({document, fetch, go}) {
       const admin = ['owner', 'administrator'].includes(org.role);
       const again = () => this.show(address);
       let body;
+      let everyone = [];
       if (admin) {
         try {
-          body = list(org, (await call('GET', '/v1/organizations/' + encodeURIComponent(org.id) + '/members')).items, again, slot);
+          everyone = (await call('GET', '/v1/organizations/' + encodeURIComponent(org.id) + '/members')).items;
+          body = list(org, everyone, again, slot);
         } catch (error) {
           body = [notice('error', explain(error))];
         }
@@ -105,7 +109,7 @@ export function createPeople({document, fetch, go}) {
         }));
       const title = h('h2', {id: 'desk-title', tabIndex: -1}, 'People · ' + org.name);
       draw(title, h('p', {}, h('a', {href: '#/org/' + org.address}, 'Back to the directory')),
-        part('Members', 'people-members', ...body), slot, admin && await invitations.section(org), part('Your place', 'people-you', leave));
+        part('Members', 'people-members', ...body), slot, admin && everyone.length > 0 && await workspaces.section(org, everyone), admin && await invitations.section(org), part('Your place', 'people-you', leave));
       title.focus();
     },
   };
