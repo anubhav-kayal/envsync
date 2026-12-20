@@ -12,16 +12,18 @@ export class ApiError extends Error {
 }
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
-export type Call = <T = unknown>(method: string, path: string, body?: unknown) => Promise<T>;
+/** `headers` replace or add to the JSON defaults, for a route that wants a precondition or another media type. */
+export type Call = <T = unknown>(method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<T>;
 
 /** Calls the server's JSON routes with the session cookie. Failures throw an ApiError. */
 export function createCall(fetch: Fetch): Call {
-  return async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return async function call<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
     let response: Response;
     try {
       response = await fetch(path, {
         method, cache: 'no-store', credentials: 'same-origin',
-        ...(body === undefined ? {} : {headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}),
+        ...(body === undefined ? {} : {headers: {'content-type': 'application/json', ...headers}, body: JSON.stringify(body)}),
+        ...(body === undefined && headers ? {headers} : {}),
       });
     } catch {
       throw new ApiError(0, 'network', 'The server could not be reached. Check your connection and try again.');
