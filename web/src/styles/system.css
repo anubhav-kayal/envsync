@@ -72,3 +72,6 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 
 @media (max-width: 900px) { .sys { grid-template-columns: 1fr; } .person { grid-template-columns: auto minmax(0, 1fr); } .person .input, .person .btn { grid-column: 2; } }
 .qr { display: block; width: 200px; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); }
+.codes { list-style: none; margin: 10px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
+.codes li { padding: 6px 10px; border-radius: 7px; background: var(--surface); font: 13px var(--mono); }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
