@@ -19,16 +19,14 @@ export function cleanDescription(value) {
 const nameTaken = error => error?.code === '23505' && String(error.constraint).includes('name');
 
 /**
- * Workspaces and the people in them. A person reaches a workspace as owner or administrator of its
- * organization, or as a member listed in it; anyone else is told it does not exist. The caller's role is read
- * in the same transaction as the change. Results are `{decision}` (allow, hide, forbid) plus what was asked for,
- * or `{problem: 'target'}` when the person to add is not an ordinary member of the organization.
+ * The helper workspace and project work is built from: runs `work` for a workspace named by id alone. It finds the
+ * workspace's organization, then the person's role in both, and answers `{decision: 'hide'}` for anyone who may not
+ * see it. When `action` is given the person's role must also allow it. `work` gets the workspace row, the role and
+ * the principal to record.
  * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
  */
-export function postgresWorkspaces(store) {
-  const {inOrganization, decide} = organizationWork(store);
-  const event = (id, name, action, detail) => ({action, subject: {kind: 'workspace', id, label: name}, detail});
-  const shape = (row, role) => ({id: row.id, organizationId: row.organizationId, name: row.name, description: row.description, role});
+export function workspaceWork(store) {
+  const {decide} = organizationWork(store);
   /** The role the person has in a workspace: their organization role when it is a high one, else their place in it. */
   const roleIn = async (client, workspace, userId, organizationRole) => {
     if (organizationRole !== 'member') return organizationRole;
@@ -51,7 +49,21 @@ export function postgresWorkspaces(store) {
     const {rows: [person]} = await client.query('SELECT name FROM envsync_users WHERE id = $1', [userId]);
     return work(client, {space, role, actor: personPrincipal(userId, person?.name)});
   });
+  return {inWorkspace};
+}
 
+/**
+ * Workspaces and the people in them. A person reaches a workspace as owner or administrator of its
+ * organization, or as a member listed in it; anyone else is told it does not exist. The caller's role is read
+ * in the same transaction as the change. Results are `{decision}` (allow, hide, forbid) plus what was asked for,
+ * or `{problem: 'target'}` when the person to add is not an ordinary member of the organization.
+ * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
+ */
+export function postgresWorkspaces(store) {
+  const {inOrganization, decide} = organizationWork(store);
+  const {inWorkspace} = workspaceWork(store);
+  const event = (id, name, action, detail) => ({action, subject: {kind: 'workspace', id, label: name}, detail});
+  const shape = (row, role) => ({id: row.id, organizationId: row.organizationId, name: row.name, description: row.description, role});
   return {
     /** The workspaces the person can open in an organization: all of them for owners and administrators. */
     list: (userId, organization) => inOrganization(userId, organization, async (client, {role}) => {
