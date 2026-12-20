@@ -25,6 +25,7 @@ test('account routes are grouped by what they do, with every method they use, an
     sessions: ['/v1/me/sessions', '/v1/me/sessions/' + 'f'.repeat(64)],
     organizations: ['/v1/organizations', '/v1/organizations/secret-id', '/v1/organizations/secret-id/transfer', '/v1/organizations/secret-id/leave'],
     members: ['/v1/organizations/secret-id/members', '/v1/organizations/secret-id/members/user-id'],
+    invitations: ['/v1/organizations/secret-id/invitations', '/v1/organizations/secret-id/invitations/secret-invitation'],
     workspaces: ['/v1/organizations/secret-id/workspaces', '/v1/workspaces/secret-id', '/v1/workspaces/secret-id/members', '/v1/workspaces/secret-id/members/user-id'],
     directory_projects: ['/v1/workspaces/secret-id/projects', '/v1/projects/secret-id', '/v1/projects/secret-id/restriction', '/v1/projects/secret-id/people', '/v1/projects/secret-id/people/user-id', '/v1/projects/secret-id/move'],
   };

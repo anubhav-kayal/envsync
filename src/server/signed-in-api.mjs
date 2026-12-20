@@ -1,4 +1,6 @@
 import {combineRoutes} from './api-routes.mjs';
+import {createInvitationApi} from './invitation-api.mjs';
+import {postgresInvitations} from './invitations.mjs';
 import {createOrganizationApi} from './organization-api.mjs';
 import {postgresProjectAccess} from './project-access.mjs';
 import {createProjectApi} from './project-api.mjs';
@@ -17,6 +19,7 @@ export function createSignedInApi({store, sessions, origin, trustedProxies}) {
   const shared = {sessions, origin, trustedProxies};
   return combineRoutes(
     createOrganizationApi({data: postgresOrganizations(store), members: postgresMembers(store), ...shared}),
+    createInvitationApi({data: postgresInvitations(store), ...shared}),
     createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),
     createProjectApi({data: postgresProjects(store), access: postgresProjectAccess(store), ...shared}),
   );
