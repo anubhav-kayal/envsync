@@ -110,3 +110,18 @@ export interface Scan {
   revision: string;
   receivedAt: string;
 }
+
+/** An access key as the key routes list it. The key itself exists only in the answer to making it. */
+export interface AccessKey {
+  id: string;
+  hint: string;
+  name: string;
+  kind: 'personal' | 'service';
+  project: string | null;
+  permissions: string[];
+  state: 'active' | 'expired' | 'revoked';
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+  key?: string;
+}

@@ -55,3 +55,26 @@ export function Select({label, hint, error, aside, options, className, ...rest}:
     </Wrapper>
   );
 }
+
+/** A group of checkboxes under one legend: each is a native checkbox with its own label, so the keyboard and screen readers work as usual. */
+export function Choices({legend, hint, options, chosen, onChange}: {
+  legend: string;
+  hint?: ReactNode;
+  options: readonly {value: string; label: string; note?: string}[];
+  chosen: readonly string[];
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <fieldset className="field choices">
+      <legend>{legend}</legend>
+      {options.map(option => (
+        <label key={option.value} className="choice">
+          <input type="checkbox" checked={chosen.includes(option.value)}
+            onChange={event => onChange(event.target.checked ? [...chosen, option.value] : chosen.filter(item => item !== option.value))} />
+          <span>{option.label}{option.note ? <small>{option.note}</small> : null}</span>
+        </label>
+      ))}
+      {hint ? <div className="hint">{hint}</div> : null}
+    </fieldset>
+  );
+}

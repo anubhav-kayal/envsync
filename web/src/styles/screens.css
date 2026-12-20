@@ -126,3 +126,9 @@
   @keyframes rise { from { transform: scaleY(.1); opacity: 0; } }
 }
 
+
+.choices { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
+.choices legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 550; }
+.choice { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; font-size: 13.5px; cursor: pointer; }
+.choice input { margin-top: 3px; accent-color: var(--accent); }
+.choice small { display: block; color: var(--muted); font-size: 12.5px; }
