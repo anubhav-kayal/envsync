@@ -1,0 +1,7 @@
+/* ---------- forms and parts shared by the entry, account and directory screens ---------- */
+.stack-form { display: flex; flex-direction: column; gap: 14px; }
+.stack-form .field { margin-bottom: 0; }
+.stack-form .btn.primary { align-self: flex-start; }
+.form .stack-form .btn.primary { align-self: stretch; justify-content: center; height: 40px; }
+.link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 550; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.verdict { margin: 0; }
