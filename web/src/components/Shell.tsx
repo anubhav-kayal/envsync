@@ -1,6 +1,8 @@
-import {useEffect, useRef, useState} from 'react';
-import type {FormEvent, ReactNode} from 'react';
+import {useEffect, useRef} from 'react';
+import type {ReactNode} from 'react';
+import type {FindAnswer} from '../types';
 import {Avatar} from './Avatar';
+import {FindBox} from './FindBox';
 import {ThemeControl} from './ThemeControl';
 
 export interface Crumb {
@@ -18,8 +20,7 @@ const search = <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true
  * The sticky top bar: logo and wordmark, breadcrumbs, the "find a variable" field with its "/" hint, the theme
  * button and the signed-in person. There is no sidebar. Pressing "/" anywhere outside a field focuses Find.
  */
-export function TopBar({crumbs, user, accountHref, signOut, onFind, findHref}: {crumbs: readonly Crumb[]; user?: string; accountHref?: string; signOut?: boolean; onFind?: (query: string) => void; findHref?: string}) {
-  const [query, setQuery] = useState('');
+export function TopBar({crumbs, user, accountHref, signOut, onFind, findHref, lookup}: {crumbs: readonly Crumb[]; user?: string; accountHref?: string; signOut?: boolean; onFind?: (query: string) => void; findHref?: string; lookup?: (query: string) => Promise<FindAnswer>}) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     function slash(event: KeyboardEvent) {
@@ -33,11 +34,6 @@ export function TopBar({crumbs, user, accountHref, signOut, onFind, findHref}: {
     document.addEventListener('keydown', slash);
     return () => document.removeEventListener('keydown', slash);
   }, []);
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    const text = query.trim();
-    if (text) onFind?.(text);
-  }
   return (
     <header className="bar">
       <a className="brand" href="#/" aria-label="EnvSync home">
@@ -56,11 +52,7 @@ export function TopBar({crumbs, user, accountHref, signOut, onFind, findHref}: {
           );
         })}
       </nav>
-      {onFind ? <form className="find" role="search" onSubmit={submit}>
-        {search}
-        <input ref={input} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Find a variable in any project" aria-label="Find a variable in any project" aria-keyshortcuts="/" />
-        <kbd aria-hidden="true">/</kbd>
-      </form> : null}
+      {onFind ? <FindBox inputRef={input} onFind={onFind} lookup={lookup} /> : null}
       {onFind ? <a className="iconbtn find-icon" href={findHref} aria-label="Find a variable in any project">{search}</a> : null}
       <ThemeControl />
       {user ? (accountHref
@@ -72,11 +64,11 @@ export function TopBar({crumbs, user, accountHref, signOut, onFind, findHref}: {
 }
 
 /** The frame every screen sits in: a skip link, the top bar and the page itself. */
-export function Shell({crumbs, user, accountHref, signOut, onFind, findHref, children}: {crumbs: readonly Crumb[]; user?: string; accountHref?: string; signOut?: boolean; onFind?: (query: string) => void; findHref?: string; children: ReactNode}) {
+export function Shell({crumbs, user, accountHref, signOut, onFind, findHref, lookup, children}: {crumbs: readonly Crumb[]; user?: string; accountHref?: string; signOut?: boolean; onFind?: (query: string) => void; findHref?: string; lookup?: (query: string) => Promise<FindAnswer>; children: ReactNode}) {
   return (
     <>
       <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-      <TopBar crumbs={crumbs} user={user} accountHref={accountHref} signOut={signOut} onFind={onFind} findHref={findHref} />
+      <TopBar crumbs={crumbs} user={user} accountHref={accountHref} signOut={signOut} onFind={onFind} findHref={findHref} lookup={lookup} />
       <main className="page" id="main" tabIndex={-1}>{children}</main>
     </>
   );

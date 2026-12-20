@@ -21,7 +21,7 @@ import {Report} from './routes/Report';
 import {SignIn} from './routes/SignIn';
 import type {Joined} from './routes/SignInForms';
 import {ServicesProvider, browserStorage, useServices} from './services';
-import type {Me, Methods, Organization} from './types';
+import type {FindAnswer, Me, Methods, Organization} from './types';
 
 /** A route this page can return to after sign-in: a fragment path, nothing that could leave the page. */
 export const routePattern = /^#\/[\w\-./]*$/;
@@ -88,9 +88,11 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   };
   const join = matchRoute(segments, 'join', ':code');
 
+  const lookup = useCallback((text: string) => call<FindAnswer>('GET', '/v1/find?q=' + encodeURIComponent(text)), [call]);
+
   const frame = (crumbs: Crumb[], body: ReactNode) => (
     <Shell crumbs={crumbs} user={person ? person.name || person.email || 'Signed in' : undefined} accountHref={person ? '#/account' : undefined} signOut={Boolean(person)}
-      onFind={query => navigate(hrefFor('find') + '?q=' + encodeURIComponent(query))} findHref={hrefFor('find')}>{body}</Shell>
+      onFind={query => navigate(hrefFor('find') + '?q=' + encodeURIComponent(query))} findHref={hrefFor('find')} lookup={lookup}>{body}</Shell>
   );
 
   if (join || /^#\/join\//.test(hash)) {
