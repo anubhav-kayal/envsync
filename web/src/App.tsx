@@ -1,18 +1,159 @@
+import type {ReactNode} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Shell} from './components/Shell';
-import {ToastProvider} from './components/Toast';
-import {hrefFor, navigate, useRoute} from './router';
+import type {Crumb} from './components/Shell';
+import {ToastProvider, useToast} from './components/Toast';
+import {applyTheme, savedTheme} from './components/ThemeControl';
+import {createCall} from './api';
+import type {Fetch} from './api';
+import {hrefFor, matchRoute, navigate, useRoute} from './router';
+import {Account} from './routes/Account';
+import {Directory} from './routes/Directory';
+import {Join} from './routes/Join';
+import {Pending} from './routes/Pending';
+import {Report} from './routes/Report';
+import {SignIn} from './routes/SignIn';
+import type {Joined} from './routes/SignInForms';
+import {ServicesProvider, browserStorage} from './services';
+import type {Me, Methods} from './types';
 
-/**
- * The new dashboard, built beside the current one and served under /app/ until the switch-over. The routes arrive
- * screen by screen; until then it shows the frame, so the building blocks can be seen in a real browser.
- */
-export function App() {
+/** A route this page can return to after sign-in: a fragment path, nothing that could leave the page. */
+export const routePattern = /^#\/[\w\-./]*$/;
+/** The code of the invitation an address names, if it is one. */
+const invitationIn = (hash: string): string | null => /^#\/join\/(join-[A-Za-z0-9-]{8,40})$/.exec(hash)?.[1] ?? null;
+
+interface Boot {
+  methods: Methods;
+  person: Me | null;
+  /** The sign-in could not be checked, for a reason other than being signed out. */
+  unreachable: boolean;
+}
+
+/** What the address said when the page opened: a provider redirect leaves its result in the query. */
+function arrival(search: string) {
+  const params = new URLSearchParams(search);
+  return {reason: params.get('sign-in'), link: params.get('link'), joined: params.get('joined'), invitation: params.get('invitation')};
+}
+
+function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me | null>; arrived: ReturnType<typeof arrival>}) {
+  const {person, methods} = boot;
   const {segments} = useRoute();
+  const toast = useToast();
+  const [organization, setOrganization] = useState<string | null>(null);
+  /** The page a signed-out visitor asked for, so signing in can return to it. */
+  const wanted = useRef<string | null>(null);
+  const hash = '#/' + segments.map(encodeURIComponent).join('/');
+  const told = useRef(false);
+
+  useEffect(() => {
+    if (told.current) return;
+    told.current = true;
+    if (arrived.joined && /^[a-z0-9._-]{1,100}$/.test(arrived.joined)) {
+      toast({message: 'You joined the organization ' + arrived.joined + '.'});
+      navigate(hrefFor('org', arrived.joined));
+    } else if (arrived.invitation === 'invalid') {
+      toast({kind: 'miss', message: 'That invitation could not be used. It may have expired, been used up or been withdrawn. Ask for a new one.'});
+    }
+    if (person && arrived.link) navigate('#/account');
+  }, [arrived, person, toast]);
+
+  if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/report' && !/^#\/join\//.test(hash)) wanted.current = hash;
+  const target = wanted.current && routePattern.test(wanted.current) ? wanted.current : null;
+  const signedIn = async (joined?: Joined) => {
+    await refresh();
+    const next = joined?.address ? hrefFor('org', joined.address) : target ?? '#/';
+    if (joined?.address) toast({message: 'You joined the organization ' + (joined.name ?? joined.address) + '.'});
+    wanted.current = null;
+    navigate(next);
+  };
+  const join = matchRoute(segments, 'join', ':code');
+
+  const frame = (crumbs: Crumb[], body: ReactNode) => (
+    <Shell crumbs={crumbs} user={person ? person.name || person.email || 'Signed in' : undefined} accountHref={person ? '#/account' : undefined} signOut={Boolean(person)}
+      onFind={query => navigate(hrefFor('find') + '?q=' + encodeURIComponent(query))} findHref={hrefFor('find')}>{body}</Shell>
+  );
+
+  if (join || /^#\/join\//.test(hash)) {
+    const code = join?.code ?? '';
+    if (person) return frame([{label: 'Invitation'}], (
+      <Join code={code} signedIn returnTo={null} onSignedIn={signedIn} joined={(org, now) => {
+        toast(now ? {message: 'You joined the organization ' + org.name + '.'} : {kind: 'stored', message: 'You are in ' + org.name + ' already, so your role stays as it was.'});
+        navigate(hrefFor('org', org.address));
+      }} />));
+    return <Join code={code} signedIn={false} returnTo={hash} onSignedIn={signedIn} joined={() => {}} />;
+  }
+  if (!person) {
+    if (hash === '#/report') return frame([{label: 'Sample report'}], <Report />);
+    return <SignIn reason={boot.unreachable ? 'unavailable' : arrived.reason} returnTo={target} invitation={invitationIn(target ?? '')} onSignedIn={signedIn} />;
+  }
+  const crumbsFor = (label: string): Crumb[] => [{label: organization ?? 'Directory', href: '#/'}, {label}];
+  const org = matchRoute(segments, 'org', ':address');
+  const project = matchRoute(segments, 'project', ':id');
+  if (matchRoute(segments, 'account')) return frame(crumbsFor('Your account'), <Account result={arrived.link} />);
+  if (matchRoute(segments, 'report')) return frame(crumbsFor('Report'), <Report />);
+  if (project) return frame(crumbsFor(project.id ?? 'Project'), <Report project={project.id ?? null} />);
+  if (org || segments.length === 0 || matchRoute(segments, 'sign-in')) return frame([{label: organization ?? 'Directory'}], <Directory address={org?.address ?? null} onOrganization={setOrganization} />);
+  const title = segments[0] === 'find' ? 'Find a variable' : segments[0] === 'org' ? 'Organization' : 'Project';
+  return frame(crumbsFor(title), <Pending title={title} hash={hash} />);
+}
+
+/** Today's mode: the sample report and the connect form, as before, restyled. */
+function Today() {
   return (
-    <ToastProvider>
-      <Shell crumbs={[{label: 'Dashboard'}]} onFind={query => navigate(hrefFor('find') + '?q=' + encodeURIComponent(query))} findHref={hrefFor('find')}>
-        <div className="head"><div><h1>EnvSync</h1><p>The new dashboard is being built. Current address: {'/' + segments.join('/')}</p></div></div>
-      </Shell>
-    </ToastProvider>
+    <Shell crumbs={[{label: 'Sample report'}]} onFind={() => {}} findHref="#/report">
+      <Report />
+    </Shell>
   );
 }
+
+/**
+ * The new dashboard. It asks the server which sign-in methods exist. Without accounts it is the report page alone;
+ * with accounts a signed-out visitor sees the sign-in, an invitation page or the sample, and a signed-in person
+ * the directory, the account and project reports. Pages not rebuilt yet point to the current dashboard.
+ */
+export function App({fetch = (input, init) => window.fetch(input, init)}: {fetch?: Fetch}) {
+  const [boot, setBoot] = useState<Boot | null>(null);
+  const arrived = useMemo(() => arrival(window.location.search), []);
+  const call = useMemo(() => createCall(fetch), [fetch]);
+  useEffect(() => applyTheme(savedTheme()), []);
+
+  const read = useCallback(async (): Promise<Me | null> => {
+    let unreachable = false;
+    const person = await call<Me>('GET', '/v1/me').catch(error => {
+      unreachable = (error as {status?: number})?.status !== 401;
+      return null;
+    });
+    setBoot(current => current && {...current, person, unreachable});
+    return person;
+  }, [call]);
+
+  useEffect(() => {
+    let current = true;
+    (async () => {
+      const methods: Methods = await fetch('/v1/auth/methods').then(response => response.ok ? response.json() as Promise<Methods> : {}, () => ({}));
+      if (methods.password !== true) {
+        if (current) setBoot({methods, person: null, unreachable: false});
+        return;
+      }
+      let unreachable = false;
+      const person = await call<Me>('GET', '/v1/me').catch(error => {
+        unreachable = (error as {status?: number})?.status !== 401;
+        return null;
+      });
+      if (!current) return;
+      if (Object.values(arrived).some(Boolean)) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      setBoot({methods, person, unreachable});
+    })();
+    return () => { current = false; };
+  }, [fetch, call, arrived]);
+
+  if (!boot) return <p className="boot muted" role="status">Loading…</p>;
+  return (
+    <ServicesProvider fetch={fetch} methods={boot.methods} storage={browserStorage} person={boot.person} refresh={read}>
+      <ToastProvider>
+        {boot.methods.password === true ? <Signed boot={boot} refresh={read} arrived={arrived} /> : <Today />}
+      </ToastProvider>
+    </ServicesProvider>
+  );
+}
+

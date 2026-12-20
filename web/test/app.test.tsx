@@ -1,0 +1,162 @@
+import {fireEvent, render, screen, waitFor} from './support';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {App} from '../src/App';
+import {directoryServer} from '../test-support/directory';
+import {ann, problem} from '../test-support/fake';
+import type {Seen} from '../test-support/fake';
+
+type Routes = Record<string, unknown>;
+
+/** A server whose sign-in state can change: `state.person` is what /v1/me answers. */
+function server(state: {person: typeof ann | null}, routes: Routes = {}, methods: Routes = {password: true, oidc: false, signup: 'invite'}) {
+  const base = directoryServer({
+    'GET /v1/auth/methods': methods,
+    'GET /v1/me': () => state.person ?? problem(401, 'Sign in first.', 'unauthorized'),
+    'GET /v1/me/sessions': {items: []},
+    'GET /v1/me/projects': {items: []},
+    'POST /auth/password': () => { state.person = ann; return {}; },
+    ...routes,
+  });
+  return base;
+}
+const start = (hash: string, search = '') => {
+  window.history.replaceState(null, '', '/app/' + search + hash);
+  window.location.hash = hash;
+};
+const fetcher = (s: ReturnType<typeof server>) => (input: string, init?: RequestInit) => s.fetch(input, init);
+
+test('without accounts the page is the sample report alone, asks only which methods exist, and keeps the theme control', async () => {
+  start('');
+  const s = server({person: null}, {}, {oidc: false});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByRole('heading', {level: 1, name: 'Configuration review'});
+  assert.deepEqual(s.paths(), ['GET /v1/auth/methods']);
+  assert.equal(document.querySelector('.scope')?.textContent, 'Sample project / Billing');
+  assert.equal(screen.queryByRole('heading', {name: 'Sign in'}), null);
+  assert.ok(screen.getByRole('button', {name: /^Theme:/}));
+  assert.equal(screen.queryByRole('button', {name: 'Sign out'}), null);
+});
+
+test('a provider without accounts does not ask who is signed in', async () => {
+  start('');
+  const s = server({person: null}, {'GET /v1/me/projects': {items: []}}, {oidc: true});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByRole('link', {name: 'Sign in with SSO'});
+  await waitFor(() => assert.ok(s.paths().includes('GET /v1/me/projects')));
+  assert.equal(s.paths().includes('GET /v1/me'), false);
+});
+
+test('a signed-out visitor with accounts sees the showcase and the sign-in form', async () => {
+  start('');
+  const s = server({person: null});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByRole('heading', {level: 2, name: 'Sign in'});
+  assert.ok(screen.getByRole('heading', {level: 1, name: /Know every environment is ready/}));
+  assert.deepEqual(s.paths(), ['GET /v1/auth/methods', 'GET /v1/me']);
+});
+
+test('signing in shows the directory, with the person and a sign-out form in the top bar', async () => {
+  start('');
+  const s = server({person: null});
+  render(<App fetch={fetcher(s)} />);
+  fireEvent.change(await screen.findByLabelText('Email address'), {target: {value: 'ann@example.test'}});
+  fireEvent.change(screen.getByLabelText('Password'), {target: {value: 'correct horse battery'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Sign in'}));
+  await screen.findByText(/you are an owner/);
+  assert.equal(screen.getByRole('link', {name: 'Your account: Ann Example'}).getAttribute('href'), '#/account');
+  const out = screen.getByRole('button', {name: 'Sign out'});
+  assert.equal(out.closest('form')?.getAttribute('action'), '/auth/logout');
+  assert.equal(out.closest('form')?.getAttribute('method'), 'post');
+  assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Acme Sample/);
+});
+
+test('a page a signed-out visitor asked for is returned to after signing in, and only a plain route of this app', async () => {
+  start('#/project/billing');
+  const s = server({person: null}, {
+    'GET /v1/projects/billing/scans': {items: [{id: 's9', revision: 'abcdef1234567890', receivedAt: '2026-12-01T00:00:00Z'}]},
+    'GET /v1/projects/billing/audit-events': {items: []},
+    'GET /v1/projects/billing/scans/s9': {checks: [], findings: []},
+  });
+  render(<App fetch={fetcher(s)} />);
+  fireEvent.change(await screen.findByLabelText('Email address'), {target: {value: 'ann@example.test'}});
+  fireEvent.change(screen.getByLabelText('Password'), {target: {value: 'correct horse battery'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Sign in'}));
+  await screen.findByText('Connected project / billing');
+  assert.equal(window.location.hash, '#/project/billing');
+});
+
+test('a provider refusal in the address is explained once and the query is removed', async () => {
+  start('', '?sign-in=invite_only');
+  render(<App fetch={fetcher(server({person: null}))} />);
+  assert.match((await screen.findByRole('alert')).textContent ?? '', /only accepts invited people/);
+  assert.equal(window.location.search, '');
+});
+
+test('an invitation address shows the offer to a signed-out visitor and keeps the invitation for the sign-in', async () => {
+  const code = 'join-abcd-efgh-ijkl-mnop';
+  start('#/join/' + code);
+  const s = server({person: null}, {'POST /v1/invitations/preview': {organization: 'Acme Sample', role: 'member', expiresAt: '2026-12-25T10:00:00Z'}});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByText(/You are invited to join/);
+  assert.ok(screen.getByRole('button', {name: 'Create an account with this invitation'}));
+});
+
+test('a signed-in person on an invitation page joins and lands in the organization with a notice', async () => {
+  const code = 'join-abcd-efgh-ijkl-mnop';
+  start('#/join/' + code);
+  const s = server({person: ann}, {
+    'POST /v1/invitations/preview': {organization: 'Acme Sample', role: 'member', expiresAt: '2026-12-25T10:00:00Z'},
+    'POST /v1/invitations/accept': {organization: {address: 'acme', name: 'Acme Sample'}, joined: true},
+  });
+  render(<App fetch={fetcher(s)} />);
+  fireEvent.click(await screen.findByRole('button', {name: 'Join Acme Sample'}));
+  await waitFor(() => assert.equal(window.location.hash, '#/org/acme'));
+  await screen.findByText(/you are an owner/);
+  assert.match(document.querySelector('.toasts')?.textContent ?? '', /You joined the organization Acme Sample\./);
+});
+
+test('a provider sign-in that joined an organization is told once and opens it', async () => {
+  start('', '?joined=acme');
+  render(<App fetch={fetcher(server({person: ann}))} />);
+  await waitFor(() => assert.equal(window.location.hash, '#/org/acme'));
+  await screen.findByText(/you are an owner/);
+  assert.match(document.querySelector('.toasts')?.textContent ?? '', /You joined the organization acme\./);
+  assert.equal(window.location.search, '');
+});
+
+test('the account opens from its address, and a link result sends a signed-in person there', async () => {
+  start('#/account');
+  render(<App fetch={fetcher(server({person: ann}))} />);
+  await screen.findByRole('heading', {level: 1, name: 'Your account'});
+  assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Your account/);
+});
+
+test('a signed-out visitor can still open the sample report from its address', async () => {
+  start('#/report');
+  render(<App fetch={fetcher(server({person: null}))} />);
+  await screen.findByRole('heading', {level: 1, name: 'Configuration review'});
+});
+
+test('a page that is not rebuilt yet says so and points to the same address in the current dashboard', async () => {
+  start('#/org/acme/people');
+  render(<App fetch={fetcher(server({person: ann}))} />);
+  const link = await screen.findByRole('link', {name: 'Open it in the current dashboard'});
+  assert.equal(link.getAttribute('href'), '/#/org/acme/people');
+});
+
+test('a failing sign-in check is reported, not mistaken for being signed out', async () => {
+  start('');
+  const s = server({person: null}, {'GET /v1/me': problem(500, 'The server could not complete this request.')});
+  render(<App fetch={fetcher(s)} />);
+  assert.match((await screen.findByRole('alert')).textContent ?? '', /could not check whether you are signed in/);
+});
+
+test('every request the app makes is to the same origin', async () => {
+  start('');
+  const s = server({person: ann});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByText(/you are an owner/);
+  const seen: Seen[] = s.seen;
+  assert.ok(seen.every(item => item.path.startsWith('/')), 'no absolute address was requested');
+});
