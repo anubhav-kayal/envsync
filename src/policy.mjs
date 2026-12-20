@@ -89,7 +89,7 @@ export function doctor(scan, targets, snapshots, {maxAgeMs = undefined} = {}) {
         ? readiness(snapshot, target.scope, binding.key, Date.now(), maxAgeMs)
         : {status: 'unknown', reason: 'binding-not-checkable'};
       const evidence = references.filter(ref => ref.key === key);
-      checks.push({target: target.id, scope: target.scope, key, status, ...(reason && {reason}), observedAt: snapshot?.observedAt, evidence, binding});
+      checks.push({target: target.id, scope: target.scope, key, status, ...(reason && {reason}), ...(snapshot && {observedAt: new Date(snapshot.observedAt).toISOString()}), evidence, binding});
       if (status === 'absent') findings.push({rule: 'missing-required', target: target.id, key, evidence, binding});
     }
     for (const ref of references) {

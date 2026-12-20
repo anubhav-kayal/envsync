@@ -105,3 +105,11 @@ test('each check names the scope of its target, so a report can be joined to inv
   assert.equal(checks[0].scope, 'prod');
   assert.equal(checks[0].status, 'present');
 });
+
+test('a doctor check carries the observation time as a UTC timestamp even when the inventory used an offset', () => {
+  const snapshot = {observedAt: '2026-12-20T21:31:34.269+00:00', scope: 'prod', complete: true, keys: ['TOKEN']};
+  const {checks} = doctor({references: [], skipped: []}, [target], new Map([['prod', snapshot]]));
+  assert.equal(checks[0].observedAt, '2026-12-20T21:31:34.269Z');
+  const none = doctor({references: [], skipped: []}, [target], new Map()).checks[0];
+  assert.equal('observedAt' in none, false);
+});

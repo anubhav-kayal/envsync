@@ -35,16 +35,21 @@ function evidence(value) {
   return list(value ?? [], location);
 }
 
+const workloadName = /^[\w.-]{1,253}$/;
 const bindingKinds = new Set(['inventory', 'literal', 'unknown']);
-const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+function softField(name, value, pattern) {
+  return typeof value === 'string' && pattern.test(value) ? {[name]: value} : {};
+}
 
 /** How a check found its name: only the kind and the names the dashboard shows, never a value. */
 function binding(value) {
-  if (!value || typeof value !== 'object' || !bindingKinds.has(value.kind)) throw new TypeError();
-  const optional = (name, pattern) => value[name] === undefined ? {} : {[name]: field(value[name], pattern)};
+  if (!value || typeof value !== 'object' || !bindingKinds.has(value.kind)) return undefined;
+  // A malformed optional name is left out; it never rejects a report the CLI could publish.
+  const optional = (name, pattern) => typeof value[name] === 'string' && pattern.test(value[name]) ? {[name]: value[name]} : {};
   return {
     kind: value.kind, ...optional('key', keyPattern), ...optional('file', /^[^\\\x00-\x1f]{1,512}$/),
-    ...optional('service', identifier), ...optional('workload', identifier), ...optional('container', identifier),
+    ...optional('service', identifier), ...optional('workload', workloadName), ...optional('container', identifier),
     ...optional('resourceKind', /^(?:Secret|ConfigMap)$/),
   };
 }
@@ -76,10 +81,11 @@ export function safeReport(input) {
     return {
       target: field(check.target, targetPattern), key: field(check.key, keyPattern),
       status: check.status, evidence: evidence(check.evidence),
-      ...(check.scope === undefined ? {} : {scope: field(check.scope, identifier)}),
-      ...(check.reason === undefined ? {} : {reason: field(check.reason, /^[a-z-]{1,64}$/)}),
-      ...(check.observedAt === undefined ? {} : {observedAt: new Date(field(check.observedAt, timestamp)).toISOString()}),
-      ...(check.binding === undefined ? {} : {binding: binding(check.binding)}),
+      ...softField('scope', check.scope, /^[\w.-]{1,253}$/),
+      ...softField('reason', check.reason, /^[a-z-]{1,64}$/),
+      ...(typeof check.observedAt === 'string' && Number.isFinite(Date.parse(check.observedAt))
+        ? {observedAt: new Date(check.observedAt).toISOString()} : {}),
+      ...(binding(check.binding) ? {binding: binding(check.binding)} : {}),
     };
   });
   return {version: 1, revision, findings, checks};
