@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {ApiError} from '../api';
 import {Button} from '../components/Button';
 import {ConfirmSheet} from '../components/ConfirmSheet';
-import {Field} from '../components/Field';
+import {Choices, Field} from '../components/Field';
 import {SheetForm} from '../components/SheetForm';
 import {useServices} from '../services';
 import type {Organization} from '../types';
@@ -25,15 +25,17 @@ export function OrganizationSettings({open, organization, onClose, onSaved, onDe
   const owner = organization.role === 'owner';
   const [name, setName] = useState(organization.name);
   const [address, setAddress] = useState(organization.address);
+  const [rule, setRule] = useState(organization.requireSecondFactor === true);
   return (
-    <SheetForm open={open} title="Organization settings" purpose={'Name and address of ' + organization.name + '.'} submit="Save changes" busy="Saving…" onClose={onClose}
+    <SheetForm open={open} title="Organization settings" purpose={(owner ? 'Name, address and second factor of ' : 'Name and address of ') + organization.name + '.'} submit="Save changes" busy="Saving…" onClose={onClose}
       run={async () => {
-        const changes: {name?: string; address?: string} = {};
+        const changes: {name?: string; address?: string; requireSecondFactor?: boolean} = {};
         if (name.trim() !== organization.name) changes.name = name.trim();
         if (address.trim() !== organization.address) {
           if (!addressPattern.test(address.trim())) throw new ApiError(400, 'address', 'Use lower-case letters, digits, dots, hyphens and underscores, starting with a letter or digit. Nothing was changed.');
           changes.address = address.trim();
         }
+        if (owner && rule !== (organization.requireSecondFactor === true)) changes.requireSecondFactor = rule;
         if (!Object.keys(changes).length) throw new ApiError(400, 'unchanged', 'Change the name or the address first. Nothing was changed.');
         const saved = await call<Organization>('PATCH', '/v1/organizations/' + encodeURIComponent(organization.id), changes);
         onSaved(saved, changes.address !== undefined);
@@ -41,6 +43,11 @@ export function OrganizationSettings({open, organization, onClose, onSaved, onDe
       <Field label="Name" name="organization-name" required maxLength={100} autoComplete="off" value={name} onChange={event => setName(event.target.value)} />
       <Field label="Address" name="organization-address" maxLength={100} autoComplete="off" spellCheck={false} disabled={!owner} value={address} onChange={event => setAddress(event.target.value)}
         hint={owner ? 'It appears in links, such as #/org/' + organization.address + '. Old links stop working when it changes.' : 'Only the owner changes the address.'} />
+      {owner ? (
+        <Choices legend="Second factor" chosen={rule ? ['require'] : []} onChange={next => setRule(next.includes('require'))}
+          options={[{value: 'require', label: 'Require a second factor of everyone', note: 'People without one are listed on the People page, and their personal access keys stop working here until they set one up. Anyone may still leave.'}]}
+          hint="You need a second factor on your own account first." />
+      ) : null}
       {owner ? (
         <div className="danger-zone">
           <p className="plain">Deleting an organization removes its people, workspaces, projects and their data.</p>

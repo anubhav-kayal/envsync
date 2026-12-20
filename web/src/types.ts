@@ -36,6 +36,8 @@ export interface Organization {
   address: string;
   name: string;
   role: string;
+  /** Whether everyone in it must have a second factor; absent on a server that does not say. */
+  requireSecondFactor?: boolean;
 }
 
 export interface Workspace {
@@ -72,6 +74,8 @@ export interface Member {
   name: string | null;
   email: string | null;
   role: string;
+  /** Whether the person has a second factor. Only administrators are told. */
+  hasFactor?: boolean;
 }
 
 /** One invitation of an organization. The code and link exist only in the answer to making it. */

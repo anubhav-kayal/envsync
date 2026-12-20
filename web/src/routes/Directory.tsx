@@ -172,7 +172,8 @@ export function Directory({address, onOrganization}: {address: string | null; on
       {sheet?.kind === 'settings' ? <OrganizationSettings open organization={current} onClose={() => setSheet(null)} onDelete={() => setSheet({kind: 'delete'})}
         onSaved={(saved, moved) => {
           setSheet(null);
-          toast({message: moved ? 'The address is now ' + saved.address + '.' : 'Saved the name ' + saved.name + '.'});
+          const ruleChanged = saved.requireSecondFactor !== undefined && saved.requireSecondFactor !== (current.requireSecondFactor === true);
+          toast({message: moved ? 'The address is now ' + saved.address + '.' : ruleChanged ? (saved.requireSecondFactor ? 'Everyone in ' + saved.name + ' now needs a second factor.' : 'A second factor is no longer required in ' + saved.name + '.') : 'Saved the name ' + saved.name + '.'});
           if (moved) { storage.write(remembered, saved.address); navigate(hrefFor('org', saved.address)); } else reload();
         }} /> : null}
       {sheet?.kind === 'delete' ? <DeleteOrganization organization={current} onClose={() => setSheet(null)}
