@@ -151,7 +151,7 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
         </>
       ) : <p className="muted">There is no scan to show evidence from yet.</p>) : null}
       {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} /> : null}
-      {tab === 'releases' ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} onPick={setScanId} /> : null}
+      {tab === 'releases' ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} report={report} onPick={setScanId} /> : null}
       {tab === 'activity' ? <Activity base={base + '/activity'} file={'activity-' + record.id + '.csv'} label="Activity in this project, newest first" /> : null}
       {tab === 'access' ? <Access project={record} onChanged={reload} /> : null}
     </>

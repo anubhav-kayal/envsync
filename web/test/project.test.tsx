@@ -128,6 +128,18 @@ test('the releases tab lists the scans with the one on screen marked, and showin
   await waitFor(() => assert.match(document.body.textContent ?? '', /1111111111.*On screen/));
 });
 
+test('releases mark the newest, show each commit with its exact time and age, and summarise the one on screen', async () => {
+  show(projectServer(), 'releases');
+  await screen.findByText('Published scans');
+  const rows = screen.getAllByRole('listitem').filter(item => item.textContent?.includes('On screen') || item.textContent?.includes('1111111111'));
+  assert.match(rows[0]?.textContent ?? '', /8f3a2c1d9e0b.*Newest.*On screen.*UTC · 4 min ago/);
+  await waitFor(() => assert.match(rows[0]?.textContent ?? '', /8 checks: 6 present, 1 missing, 1 unknown/));
+  assert.match(rows[1]?.textContent ?? '', /111111111111.*1 day|111111111111.*yesterday/);
+  assert.doesNotMatch(rows[1]?.textContent ?? '', /Newest/);
+  assert.equal(screen.getByRole('link', {name: 'Open its evidence'}).getAttribute('href'), '#/project/billing/evidence');
+  assert.match(document.body.textContent ?? '', /Scan s2 published · commit 8f3a2c1/);
+});
+
 test('a project with no scan says what is missing and the command that fixes it, in every tab that needs a report', async () => {
   show(projectServer({'GET /v1/projects/billing/scans': {items: []}}), 'releases');
   await screen.findByText('No report has been published yet');
