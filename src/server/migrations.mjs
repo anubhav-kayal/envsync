@@ -1,6 +1,7 @@
 import {directorySchema, directoryTables, invitationSchema, organizationAccessSchema, seededOrganizationSchema, workspaceLookupSchema} from './directory-schema.mjs';
 import {peopleSchema, accountTables, recoveryWithdrawalSchema} from './people-schema.mjs';
 import {tokenSchema, tokenTables} from './tokens-schema.mjs';
+import {keyChecksSchema, keyTables} from './keys-schema.mjs';
 import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
 // Numbered, additive steps. Version 1 is the schema that existed before numbering,
@@ -20,6 +21,7 @@ export const migrations = [
   {version: 11, name: 'invitations', sql: invitationSchema, accounts: true},
   {version: 12, name: 'organizations made from the projects file', sql: seededOrganizationSchema, accounts: true},
   {version: 13, name: 'access keys', sql: tokenSchema, accounts: true},
+  {version: 14, name: 'key file checks', sql: keyChecksSchema, accounts: true},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
@@ -46,7 +48,7 @@ export function runtimeGrants({accounts = false} = {}) {
   const grants = isolatedTables.map(entry => [entry.table, entry.privileges]);
   for (const entry of unscopedTables) grants.push([entry.table, entry.privileges]);
   if (accounts) {
-    for (const entry of [...accountTables, ...directoryTables, ...tokenTables]) grants.push([entry.table, entry.privileges]);
+    for (const entry of [...accountTables, ...directoryTables, ...tokenTables, ...keyTables]) grants.push([entry.table, entry.privileges]);
     // Deleting a project removes its policy; today's mode never deletes one, so only accounts mode needs this.
     grants.push(['envsync_policies', ['DELETE']]);
   }
