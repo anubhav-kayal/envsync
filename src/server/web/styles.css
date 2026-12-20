@@ -196,3 +196,10 @@ button, .action, .primary { min-height: 2.5rem; }
 td button { white-space: nowrap; }
 .device { display: grid; gap: .25rem; justify-items: start; min-width: 0; flex: 1 1 14rem; }
 .rows button { white-space: nowrap; }
+@media (max-width: 700px) {
+  .panel { padding: .75rem; }
+  th, td { padding: .5rem .25rem; }
+  table { font-size: .82rem; }
+  .key { white-space: normal; text-align: left; overflow-wrap: anywhere; padding: .25rem; }
+  td .badge { white-space: nowrap; }
+}

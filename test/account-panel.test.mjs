@@ -247,7 +247,7 @@ test('signing out one other device, and all the others, refreshes the list', asy
 
 test('signing out this device returns to the signed-out page', async () => {
   const state = {account: ann()};
-  const {get, location} = await open(signedIn(state, {
+  const {get, location, document} = await open(signedIn(state, {
     'GET /v1/me': () => state.account,
     ['DELETE /v1/me/sessions/' + 'a'.repeat(64)]: () => { state.account = problem(401, 'Sign in to continue', 'signin'); return {ok: true}; },
   }));
@@ -260,6 +260,7 @@ test('signing out this device returns to the signed-out page', async () => {
   assert.ok(again, 'the sign-in form is shown again');
   assert.equal(again.field('email').value, '');
   assert.equal(again.field('password').value, '');
+  assert.equal(document.focused.getAttribute('id') ?? document.focused.id, 'sign-in-title', 'the sign-in panel is brought into view, not left below the scroll');
 });
 
 test('after signing in and out again, no typed secret is left and the sign-in form is back', async () => {

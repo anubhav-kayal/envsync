@@ -69,7 +69,8 @@ export async function start(context) {
     });
     paint();
     // A person who just became signed out needs a fresh sign-in panel: it was emptied when they signed in.
-    if (was && !person) signIn.show(unreachable ? 'unavailable' : null);
+    // Focusing it also brings it into view, so the page is not left scrolled below it.
+    if (was && !person) signIn.show(unreachable ? 'unavailable' : null, true);
     if (repaint) route();
   }
 
