@@ -3,6 +3,7 @@ import {recordOrganizationEvent} from './activity.mjs';
 import {authorize} from './authorize.mjs';
 import {codeDigest, newCode, normalizeCode} from './operator.mjs';
 import {organizationRole, organizationWork} from './organizations.mjs';
+import {personPrincipal} from './principal.mjs';
 
 /** The most invitations an organization may have open at once, so a stolen session cannot fill the table. */
 export const openLimit = 100;
@@ -24,6 +25,51 @@ const decide = (role, action) => authorize({kind: 'person', role: role ? organiz
 const open = 'revoked_at IS NULL AND expires_at > now() AND uses < max_uses';
 
 /**
+ * Whether the person who made an invitation may still make it: they must still be a member whose role manages
+ * invitations (and the owner, for an administrator invitation). Locks their membership, so removing them
+ * cannot slip between this check and the use that follows.
+ */
+async function creatorStillMayInvite(client, row) {
+  const {rows: [maker]} = await client.query('SELECT role FROM envsync_members WHERE organization_id = $1 AND user_id = $2 FOR SHARE', [row.organizationId, row.createdBy]);
+  if (decide(maker?.role ?? null, 'invitation.manage') !== 'allow') return false;
+  return row.role !== 'administrator' || decide(maker.role, 'administrator.manage') === 'allow';
+}
+
+/**
+ * Uses one invitation for a person in the transaction the caller already holds, which must have `envsync.user`
+ * and `envsync.credential` (the digest) set. Answers `{problem: 'invalid'}` for every way an invitation can fail
+ * (unknown, revoked, expired, spent, or its maker lost their authority), so a caller learns nothing more.
+ * A person who is already a member keeps their role and uses nothing up: `joined` is false.
+ * @param {import('pg').PoolClient} client
+ * @param {string} userId
+ * @param {string} digest
+ * @param {string | null} [from]
+ */
+export async function acceptInvitation(client, userId, digest, from = null) {
+  // The row is locked, so accepts of one invitation run one after another and each sees the last one's use.
+  const {rows: [row]} = await client.query(`SELECT id, organization_id AS "organizationId", role, workspace_id AS "workspaceId",
+    workspace_role AS "workspaceRole", created_by AS "createdBy" FROM envsync_invitations WHERE digest = $1 AND ${open} FOR UPDATE`, [digest]);
+  if (!row) return {problem: 'invalid'};
+  await client.query("SELECT set_config('envsync.organization', $1, true)", [row.organizationId]);
+  if (!await creatorStillMayInvite(client, row)) return {problem: 'invalid'};
+  const {rows: [org]} = await client.query('SELECT id, address, name FROM envsync_organizations WHERE id = $1', [row.organizationId]);
+  const {rows: [held]} = await client.query('SELECT role FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [row.organizationId, userId]);
+  if (held) return {decision: 'allow', joined: false, organization: {...org, role: held.role}};
+  await client.query('UPDATE envsync_invitations SET uses = uses + 1 WHERE id = $1', [row.id]);
+  await client.query('INSERT INTO envsync_members(organization_id, user_id, role) VALUES ($1, $2, $3)', [row.organizationId, userId, row.role]);
+  if (row.workspaceId) {
+    await client.query('INSERT INTO envsync_workspace_members(workspace_id, organization_id, user_id, role) VALUES ($1, $2, $3, $4)',
+      [row.workspaceId, row.organizationId, userId, row.workspaceRole]);
+  }
+  const {rows: [person]} = await client.query('SELECT name FROM envsync_users WHERE id = $1', [userId]);
+  await recordOrganizationEvent(client, row.organizationId, {
+    actor: personPrincipal(userId, person?.name), action: 'invitation.accepted', subject: {kind: 'organization', id: org.id, label: org.name},
+    detail: {invitation: row.id, role: row.role, ...(row.workspaceId ? {workspace: row.workspaceId} : {})}, address: from,
+  });
+  return {decision: 'allow', joined: true, organization: {...org, role: row.role}};
+}
+
+/**
  * Invitations in PostgreSQL. Managing them is for owners and administrators, and only the owner may invite
  * administrators. Results are `{decision}` (allow, hide, forbid) plus what was asked for, or a `{problem}`.
  * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
@@ -34,6 +80,25 @@ export function postgresInvitations(store) {
   const named = async (client, id) => (await client.query('SELECT id, name FROM envsync_organizations WHERE id = $1', [id])).rows[0];
 
   return {
+    /**
+     * What a code offers, for the person about to use it: the organization's name, the role and the workspace.
+     * Null for anything that cannot be used, whatever the reason. Reads only; nothing is counted.
+     * @param {string} digest
+     */
+    preview: digest => store.within({'envsync.credential': digest}, async client => {
+      const {rows: [row]} = await client.query(`SELECT organization_id AS "organizationId", role, workspace_id AS "workspaceId",
+        workspace_role AS "workspaceRole", created_by AS "createdBy", expires_at AS "expiresAt" FROM envsync_invitations WHERE digest = $1 AND ${open}`, [digest]);
+      if (!row) return null;
+      await client.query("SELECT set_config('envsync.organization', $1, true)", [row.organizationId]);
+      if (!await creatorStillMayInvite(client, row)) return null;
+      const {rows: [org]} = await client.query('SELECT name FROM envsync_organizations WHERE id = $1', [row.organizationId]);
+      const {rows: [space]} = row.workspaceId ? await client.query('SELECT name FROM envsync_workspaces WHERE id = $1', [row.workspaceId]) : {rows: []};
+      return {organization: org.name, role: row.role, workspace: space?.name ?? null, workspaceRole: row.workspaceRole, expiresAt: row.expiresAt};
+    }),
+
+    /** Uses an invitation for a signed-in person; see acceptInvitation. */
+    accept: (userId, digest, from = null) => store.within({'envsync.user': userId, 'envsync.credential': digest}, client => acceptInvitation(client, userId, digest, from)),
+
     /** Makes an invitation. The plain code is in the answer once and is not stored. */
     create: (userId, organization, {role, workspaceId = null, workspaceRole = null, maxUses, hours}, from = null) => inOrganization(userId, organization, async (client, {role: mine, actor}) => {
       if (!mine) return {decision: 'hide'};

@@ -90,3 +90,94 @@ test('an organization has a limit on open invitations, made together or one by o
   assert.equal(results.filter(result => result.decision === 'allow').length, 2);
   assert.equal(results.filter(result => result.problem === 'limit').length, 2);
 });
+
+/** Writes an invitation as the operator would find it, and returns its code. */
+async function invitation(id, user, extra = {}) {
+  const made = await invites.create(user, id, {...plain, ...extra});
+  return {code: made.item.code, digest: invitationDigest(made.item.code), id: made.item.id};
+}
+const members = id => sql('SELECT user_id, role FROM envsync_members WHERE organization_id = $1 ORDER BY user_id', [id]);
+
+test('accepting makes the person a member with the invited role, adds the workspace place and records it', async () => {
+  const id = await company();
+  const single = await invitation(id, 'admin');
+  const seen = await invites.preview(single.digest);
+  assert.deepEqual({...seen, expiresAt: undefined}, {organization: id, role: 'member', workspace: null, workspaceRole: null, expiresAt: undefined});
+  const joined = await invites.accept('stranger', single.digest, '203.0.113.9');
+  assert.deepEqual(joined, {decision: 'allow', joined: true, organization: {id, address: id, name: id, role: 'member'}});
+  assert.deepEqual((await members(id)).find(row => row.user_id === 'stranger'), {user_id: 'stranger', role: 'member'});
+  const [event] = await sql("SELECT actor_label, detail, address FROM envsync_activity WHERE organization_id = $1 AND action = 'invitation.accepted'", [id]);
+  assert.deepEqual([event.actor_label, event.detail.invitation, event.address], ['STRANGER', single.id, '203.0.113.9']);
+  assert.deepEqual(await invites.accept('stranger', single.digest), {problem: 'invalid'}, 'a single-use invitation is spent');
+
+  const spaced = await invitation(id, 'owner', {workspaceId: 'w' + id, workspaceRole: 'consumer', maxUses: 2});
+  assert.equal((await invites.preview(spaced.digest)).workspace, 'payments');
+  await sql("INSERT INTO envsync_users(id, name) VALUES ('newbie', 'NEWBIE') ON CONFLICT DO NOTHING");
+  assert.equal((await invites.accept('newbie', spaced.digest)).joined, true);
+  assert.deepEqual(await sql("SELECT role FROM envsync_workspace_members WHERE workspace_id = $1 AND user_id = 'newbie'", ['w' + id]), [{role: 'consumer'}]);
+});
+
+test('an administrator invitation makes an administrator, and an existing member keeps their role and uses nothing up', async () => {
+  const id = await company();
+  const boss = await invitation(id, 'owner', {role: 'administrator', maxUses: 1});
+  assert.equal((await invites.accept('ann', boss.digest)).organization.role, 'member', 'ann was a member already and is not promoted');
+  assert.equal((await sql('SELECT uses FROM envsync_invitations WHERE id = $1', [boss.id]))[0].uses, 0);
+  await sql("INSERT INTO envsync_users(id, name) VALUES ('second', 'SECOND') ON CONFLICT DO NOTHING");
+  assert.equal((await invites.accept('second', boss.digest)).organization.role, 'administrator');
+});
+
+test('unknown, revoked, expired and spent invitations all answer the same, and preview says nothing about them', async () => {
+  const id = await company();
+  const revoked = await invitation(id, 'owner');
+  await invites.revoke('owner', id, revoked.id);
+  const expired = await invitation(id, 'owner');
+  await sql("UPDATE envsync_invitations SET expires_at = now() - interval '1 second' WHERE id = $1", [expired.id]);
+  const spent = await invitation(id, 'owner');
+  await sql('UPDATE envsync_invitations SET uses = 1 WHERE id = $1', [spent.id]);
+  for (const digest of [revoked.digest, expired.digest, spent.digest, invitationDigest('join-AAAA-BBBB-CCCC-DDDD')]) {
+    assert.deepEqual(await invites.accept('stranger', digest), {problem: 'invalid'});
+    assert.equal(await invites.preview(digest), null);
+  }
+  assert.equal((await members(id)).some(row => row.user_id === 'stranger'), false);
+});
+
+test('parallel accepts never exceed the use limit', async () => {
+  const id = await company();
+  const many = await invitation(id, 'owner', {maxUses: 3});
+  const names = Array.from({length: 8}, (_, index) => 'racer' + index);
+  for (const name of names) await sql('INSERT INTO envsync_users(id, name) VALUES ($1, $1) ON CONFLICT DO NOTHING', [name]);
+  const results = await Promise.all(names.map(name => invites.accept(name, many.digest)));
+  assert.equal(results.filter(result => result.joined).length, 3);
+  assert.equal(results.filter(result => result.problem === 'invalid').length, 5);
+  assert.equal((await sql('SELECT uses FROM envsync_invitations WHERE id = $1', [many.id]))[0].uses, 3);
+  assert.equal((await members(id)).filter(row => row.user_id.startsWith('racer')).length, 3);
+});
+
+test('the same person accepting twice at once joins once and uses one', async () => {
+  const id = await company();
+  const code = await invitation(id, 'owner', {maxUses: 5});
+  await sql("INSERT INTO envsync_users(id, name) VALUES ('twice', 'TWICE') ON CONFLICT DO NOTHING");
+  const results = await Promise.all([1, 2, 3].map(() => invites.accept('twice', code.digest)));
+  assert.deepEqual(results.map(result => result.joined).sort(), [false, false, true]);
+  assert.equal((await sql('SELECT uses FROM envsync_invitations WHERE id = $1', [code.id]))[0].uses, 1);
+});
+
+test('an invitation stops when its creator loses authority, leaves or is replaced as owner', async () => {
+  const id = await company();
+  const byAdmin = await invitation(id, 'admin');
+  await sql("UPDATE envsync_members SET role = 'member' WHERE organization_id = $1 AND user_id = 'admin'", [id]);
+  assert.deepEqual(await invites.accept('stranger', byAdmin.digest), {problem: 'invalid'});
+  assert.equal(await invites.preview(byAdmin.digest), null);
+  await sql("UPDATE envsync_members SET role = 'administrator' WHERE organization_id = $1 AND user_id = 'admin'", [id]);
+  assert.equal((await invites.accept('stranger', byAdmin.digest)).joined, true, 'it works again while the authority is back');
+
+  const second = await company();
+  const byOwner = await invitation(second, 'owner', {role: 'administrator'});
+  await sql("UPDATE envsync_members SET role = 'administrator' WHERE organization_id = $1 AND user_id = 'owner'", [second]);
+  assert.deepEqual(await invites.accept('newbie', byOwner.digest), {problem: 'invalid'}, 'an administrator invitation needs its maker to still own');
+
+  const third = await company();
+  const byLeaver = await invitation(third, 'admin');
+  await sql("DELETE FROM envsync_members WHERE organization_id = $1 AND user_id = 'admin'", [third]);
+  assert.deepEqual(await invites.accept('newbie', byLeaver.digest), {problem: 'invalid'});
+});
