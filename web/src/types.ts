@@ -195,4 +195,17 @@ export interface FactorStatus {
   available: boolean;
   authenticator: {enabled: boolean; waiting: boolean};
   recovery: {left: number; low: boolean};
+  /** Passkeys the person keeps, oldest first; absent on a server that has none to offer. */
+  passkeys?: Passkey[];
+  passkeyLimit?: number;
+}
+
+/** One passkey as the dashboard may show it: a name and dates, never a key. */
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  deviceType: string;
+  backedUp: boolean;
 }
