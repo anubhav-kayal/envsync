@@ -10,6 +10,7 @@ const own = "current_setting('envsync.user', true)";
 const organization = "current_setting('envsync.organization', true)";
 const project = "current_setting('envsync.project', true)";
 const seed = "current_setting('envsync.seed', true) = 'on'";
+const credential = "current_setting('envsync.credential', true)";
 
 const policies = (table, list) => `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;\n` + list.map(([name, command, using, check]) => `
 DROP POLICY IF EXISTS ${table}_${name} ON ${table};
@@ -112,6 +113,7 @@ export const directoryTables = [
   {table: 'envsync_projects', policy: 'envsync_projects_read', since: 8, privileges: all, custom: true},
   {table: 'envsync_project_people', policy: 'envsync_project_people_read', since: 8, privileges: all, custom: true},
   {table: 'envsync_seeded_projects', policy: 'envsync_seeded_projects_read', since: 8, privileges: ['SELECT', 'INSERT', 'UPDATE'], custom: true},
+  {table: 'envsync_invitations', policy: 'envsync_invitations_read', since: 11, privileges: ['SELECT', 'INSERT', 'UPDATE'], custom: true},
 ];
 
 // Migration 9: what organization work needs beyond the tables themselves.
@@ -153,3 +155,33 @@ CREATE POLICY envsync_workspaces_read ON envsync_workspaces FOR SELECT USING (
   OR id = current_setting('envsync.workspace', true)
 );
 `;
+
+// Migration 11: invitations. Only the SHA-256 of a code is stored, so the database never holds a usable one.
+// The organization's people (organization scope) manage them; whoever presents a code (envsync.credential, the
+// digest) can read and count the one invitation it names, which is how preview and accept find it. They are
+// never deleted: a revoked, spent or expired invitation stays as the record of what was offered.
+// `uses <= max_uses` is checked by the database, so however many accepts race, none exceeds the limit.
+export const invitationSchema = `
+CREATE TABLE IF NOT EXISTS envsync_invitations (
+  id text PRIMARY KEY,
+  digest text NOT NULL UNIQUE,
+  organization_id text NOT NULL REFERENCES envsync_organizations(id) ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('administrator', 'member')),
+  workspace_id text,
+  workspace_role text CHECK (workspace_role IN ('maintainer', 'consumer', 'viewer')),
+  uses integer NOT NULL DEFAULT 0 CHECK (uses >= 0),
+  max_uses integer NOT NULL CHECK (max_uses BETWEEN 1 AND 100),
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (uses <= max_uses),
+  CHECK ((workspace_id IS NULL) = (workspace_role IS NULL) AND (workspace_id IS NULL OR role = 'member')),
+  FOREIGN KEY (workspace_id, organization_id) REFERENCES envsync_workspaces(id, organization_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS envsync_invitations_organization ON envsync_invitations(organization_id, created_at);
+` + policies('envsync_invitations', [
+  ['read', 'SELECT', `organization_id = ${organization} OR digest = ${credential}`],
+  ['add', 'INSERT', null, `organization_id = ${organization}`],
+  ['change', 'UPDATE', `organization_id = ${organization} OR digest = ${credential}`, `organization_id = ${organization} OR digest = ${credential}`],
+]);
