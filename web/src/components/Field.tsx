@@ -14,7 +14,7 @@ interface Frame {
 function Wrapper({id, label, hint, error, aside, children}: Frame & {id: string; children: ReactNode}) {
   return (
     <div className="field">
-      <label htmlFor={id}>{label}{aside ? <span>{aside}</span> : null}</label>
+      {label ? <label htmlFor={id}>{label}{aside ? <span>{aside}</span> : null}</label> : null}
       {children}
       {error ? <div className="hint err" id={id + '-error'}><Glyph kind="miss" />{error}</div> : null}
       {hint ? <div className="hint" id={id + '-hint'}>{hint}</div> : null}

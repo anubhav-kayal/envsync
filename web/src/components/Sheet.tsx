@@ -4,6 +4,9 @@ import {createPortal} from 'react-dom';
 
 const focusable = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** How many open sheets hold each page element inert, so closing one sheet never frees what another still covers. */
+const holds = new WeakMap<Element, number>();
+
 function tabbable(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(focusable)].filter(element => !element.hidden && element.getAttribute('aria-hidden') !== 'true');
 }
@@ -33,14 +36,21 @@ export function Sheet({open, title, purpose, onClose, children, footer}: {
     document.body.classList.add('sheet-open');
     // The page behind stops being reachable by keyboard and screen reader; overlays such as the toasts stay live.
     const hidden = [...document.body.children].filter((element): element is HTMLElement =>
-      element instanceof HTMLElement && !element.hasAttribute('data-overlay') && !element.hasAttribute('inert'));
-    for (const element of hidden) element.setAttribute('inert', '');
+      element instanceof HTMLElement && !element.hasAttribute('data-overlay'));
+    for (const element of hidden) {
+      holds.set(element, (holds.get(element) ?? 0) + 1);
+      element.setAttribute('inert', '');
+    }
     const body = panel.current?.querySelector<HTMLElement>('.sheet-body');
     const start = (body ? tabbable(body)[0] : undefined) ?? (panel.current ? tabbable(panel.current)[0] : undefined) ?? panel.current;
     start?.focus();
     return () => {
       document.body.classList.remove('sheet-open');
-      for (const element of hidden) element.removeAttribute('inert');
+      for (const element of hidden) {
+        const left = (holds.get(element) ?? 1) - 1;
+        holds.set(element, left);
+        if (left <= 0) element.removeAttribute('inert');
+      }
       if (opener?.isConnected) opener.focus();
     };
   }, [open]);
