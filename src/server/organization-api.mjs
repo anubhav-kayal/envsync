@@ -1,10 +1,8 @@
-import {clientAddress} from './client-address.mjs';
+import {answer, createRouteRunner, forbidden} from './api-routes.mjs';
 import {memberRoles} from './org-members.mjs';
 import {AddressInUse, OwnedLimit, addressFromName, cleanAddress, cleanName} from './organizations.mjs';
-import {changeProblem, readCookie, recentProblem, sessionCookieName} from './sessions.mjs';
 
 const identifier = '([\\w-]{1,64})';
-const forbidden = 'You do not have permission to do this';
 const problems = {
   target: [404, 'That person is not a member of this organization', 'target'],
   owner: [400, 'The owner changes only by a transfer', 'owner'],
@@ -82,52 +80,15 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
     }},
     {method: 'PATCH', pattern: new RegExp('^/v1/organizations/' + identifier + '/members/' + identifier + '$'), body: true, async run({userId, id, target, input, from, done, fail}) {
       if (!memberRoles.includes(input.role)) return fail(400, 'Use administrator or member', 'role');
-      answer(await members.setRole(userId, id, target, input.role, from), done, fail);
+      answer(await members.setRole(userId, id, target, input.role, from), done, fail, problems);
     }},
     {method: 'DELETE', pattern: new RegExp('^/v1/organizations/' + identifier + '/members/' + identifier + '$'), body: false, async run({userId, id, target, from, done, fail}) {
-      answer(await members.remove(userId, id, target, from), done, fail);
+      answer(await members.remove(userId, id, target, from), done, fail, problems);
     }},
     {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/leave$'), body: false, async run({userId, id, from, done, fail}) {
-      answer(await members.leave(userId, id, from), done, fail);
+      answer(await members.leave(userId, id, from), done, fail, problems);
     }},
   ];
 
-  /** The answer for a change that returns only whether it happened. */
-  const answer = (outcome, done, fail) => {
-    if (outcome.problem) return fail(...problems[outcome.problem]);
-    if (outcome.decision === 'hide') return fail(404, 'Resource not found', 'not_found');
-    if (outcome.decision === 'forbid') return fail(403, forbidden, 'forbidden');
-    done(200, {ok: true});
-  };
-
-  return {
-    /** Answers an organization route and returns true; returns false for any other request. */
-    async route({request, response, url, parseBody, reply, problem}) {
-      if (!url.pathname.startsWith('/v1/organizations')) return false;
-      const matching = routes.filter(route => route.pattern.test(url.pathname));
-      if (!matching.length) return false;
-      const fail = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
-      const route = matching.find(candidate => candidate.method === request.method);
-      if (!route) return fail(405, 'Method not allowed', 'method'), true;
-      const refusal = request.method === 'GET' ? null : changeProblem(request, origin, {json: route.body});
-      if (refusal) return fail(refusal.status, refusal.title, refusal.code), true;
-      const session = await sessions.find(readCookie(request, sessionCookieName));
-      if (!session) return fail(401, 'Sign in to continue', 'signin'), true;
-      const stale = route.recent ? recentProblem(session) : null;
-      if (stale) return fail(stale.status, stale.title, stale.code), true;
-      let input = null;
-      if (route.body) {
-        try {
-          input = await parseBody(request);
-        } catch {
-          input = null;
-        }
-        if (!input || typeof input !== 'object' || Array.isArray(input)) return fail(400, 'Send a JSON object', 'body'), true;
-      }
-      const [, id = '', target = ''] = /** @type {RegExpExecArray} */ (route.pattern.exec(url.pathname));
-      const from = trustedProxies ? clientAddress(request, trustedProxies) : null;
-      await route.run({userId: session.userId, id, target, input, from, done: (status, body) => reply(response, status, body), fail});
-      return true;
-    },
-  };
+  return createRouteRunner({routes, sessions, origin, trustedProxies});
 }
