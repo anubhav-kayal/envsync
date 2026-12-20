@@ -19,7 +19,9 @@ export function postgresVisibility(store) {
   return {
     /** @param {string} userId */
     projects: userId => store.within({'envsync.user': userId}, async client => {
-      const {rows: memberships} = await client.query('SELECT organization_id AS id, role FROM envsync_members WHERE user_id = $1 ORDER BY organization_id LIMIT $2', [userId, maxOrganizations]);
+      // One more than the limit is asked for, so "some were left out" is said only when some really were.
+      const {rows: found} = await client.query('SELECT organization_id AS id, role FROM envsync_members WHERE user_id = $1 ORDER BY organization_id LIMIT $2', [userId, maxOrganizations + 1]);
+      const memberships = found.slice(0, maxOrganizations);
       const projects = [];
       for (const {id, role} of memberships) {
         if (projects.length > maxProjects) break;
@@ -33,7 +35,7 @@ export function postgresVisibility(store) {
           ORDER BY p.name, p.id LIMIT $4`, [userId, id, role !== 'member', maxProjects + 1]);
         projects.push(...rows);
       }
-      return {projects: projects.slice(0, maxProjects), truncated: projects.length > maxProjects || memberships.length === maxOrganizations};
+      return {projects: projects.slice(0, maxProjects), truncated: projects.length > maxProjects || found.length > maxOrganizations};
     }),
   };
 }
@@ -45,7 +47,7 @@ const mentions = (report, needle) => [...report.checks, ...report.findings].some
  * so nothing about any other project can appear. `name` is part of a name; the answer lists each project with the
  * names that match and their state per environment, newest report first of all, and never a value.
  * @param {{visible: {projects(userId: string): Promise<{projects: {id: string, name: string, organizationId: string, workspaceId: string}[], truncated: boolean}>},
- *   store: {latestScan(project: string): Promise<any>, latestInventories(project: string): Promise<any[]>}}} options
+ *   store: {latestScan(project: string): Promise<any>, latestScanMentioning?(project: string, needle: string): Promise<any>, latestInventories(project: string): Promise<any[]>}}} options
  */
 export function createFind({visible, store}) {
   return {
@@ -57,7 +59,8 @@ export function createFind({visible, store}) {
       const items = [];
       for (let start = 0; start < projects.length; start += together) {
         await Promise.all(projects.slice(start, start + together).map(async project => {
-          const scan = await store.latestScan(project.id);
+          // The database looks for the name, so only a report that has it is read here at all.
+          const scan = store.latestScanMentioning ? await store.latestScanMentioning(project.id, needle) : await store.latestScan(project.id);
           if (!scan || !mentions(scan.payload, needle)) return;
           const matrix = buildMatrix({report: scan.payload, inventories: await store.latestInventories(project.id)});
           const rows = filterRows(matrix.rows, filter);

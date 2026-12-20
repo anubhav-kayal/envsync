@@ -392,6 +392,24 @@ export function postgresStore(pool) {
       `, [project]);
       return rows[0] ?? null;
     },
+    /**
+     * The newest report of the project when one of its checks or findings has a name containing `needle` (already lower case),
+     * otherwise null. The name is looked for in the database, so a report that does not mention it is never sent here to be read.
+     */
+    async latestScanMentioning(project, needle) {
+      const {rows} = await scoped(project, `
+        SELECT id, received_at AS "receivedAt", payload FROM (
+          SELECT id, received_at, payload FROM envsync_scans WHERE project = $1 ORDER BY received_at DESC, id DESC LIMIT 1
+        ) latest
+        WHERE EXISTS (
+          SELECT 1 FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(latest.payload->'checks') = 'array' THEN latest.payload->'checks' ELSE '[]'::jsonb END
+            || CASE WHEN jsonb_typeof(latest.payload->'findings') = 'array' THEN latest.payload->'findings' ELSE '[]'::jsonb END
+          ) item WHERE jsonb_typeof(item) = 'object' AND strpos(lower(item->>'key'), $2) > 0
+        )
+      `, [project, needle]);
+      return rows[0] ?? null;
+    },
     /** The newest snapshot of each scope (by the time it was observed), at most 100 scopes, the first by name. */
     async latestInventories(project) {
       const {rows} = await scoped(project, `
