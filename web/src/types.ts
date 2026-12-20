@@ -63,3 +63,50 @@ export interface Report {
   checks: Check[];
   findings: {rule: string; target?: string; key?: string}[];
 }
+
+/** A person in an organization or a workspace, as the members routes list them. */
+export interface Member {
+  userId: string;
+  name: string | null;
+  email: string | null;
+  role: string;
+}
+
+/** One invitation of an organization. The code and link exist only in the answer to making it. */
+export interface Invitation {
+  id: string;
+  role: string;
+  maxUses: number;
+  uses: number;
+  status: 'open' | 'used' | 'expired' | 'revoked';
+  expiresAt: string;
+  createdAt: string;
+  createdByName?: string | null;
+  workspaceId?: string | null;
+  workspaceRole?: string | null;
+  link?: string;
+}
+
+/** One line of the ledger: who did what to what, when and from where. */
+export interface ActivityItem {
+  id: string;
+  occurredAt: string;
+  actor: {kind: string; label: string};
+  action: string;
+  subject: {kind: string; id?: string; label?: string | null};
+  address?: string | null;
+  detail?: unknown;
+}
+
+/** A project as GET /v1/projects/{id} describes it for the person asking. */
+export interface ProjectRecord extends Project {
+  role: string;
+  organizationId: string;
+  workspaceId: string;
+}
+
+export interface Scan {
+  id: string;
+  revision: string;
+  receivedAt: string;
+}
