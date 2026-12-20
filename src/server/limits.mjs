@@ -13,6 +13,8 @@ export const rules = {
   // have landed. Only a failed attempt waits and nothing here is ever checked before a password, so this rule can
   // never refuse the right one: a stranger cannot use it to lock the owner out.
   account: {max: 5, window: 900, block: 2},
+  // A first password costs a hash each time, so a session may try it only a few times an hour, success or not.
+  firstPassword: {max: 5, window: 3600, block: 3600},
   // Creating accounts and spending codes, counted per address whether or not they succeed.
   register: {max: 10, window: 3600, block: 3600},
 };

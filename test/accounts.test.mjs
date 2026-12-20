@@ -48,6 +48,13 @@ function fakePeople(hasher) {
       return {id, organizations};
     },
     async account(id) { const user = users.get(id); return user && {id, email: user.email, name: user.name, hasPassword: Boolean(user.hash), identities: []}; },
+    async addPassword(id, hash) {
+      const user = users.get(id);
+      if (user.hash) return 'has_password';
+      if (user.email.startsWith('taken')) return 'unavailable';
+      user.hash = hash;
+      return 'added';
+    },
     async rename(id, name) { users.get(id).name = name; },
     async passwordHash(id) { return users.get(id).hash ?? null; },
     async setPassword(id, hash, keep) {
@@ -78,7 +85,7 @@ function fakePeople(hasher) {
   };
   return {people, sessions: store, async addUser(email, password) {
     const id = 'seed-' + ++counter;
-    users.set(id, {id, email, name: '', hash: await hasher.hash(password)});
+    users.set(id, {id, email, name: '', hash: password === null ? undefined : await hasher.hash(password)});
     return id;
   }};
 }
@@ -413,6 +420,32 @@ test('a password change checks the current password and ends the other sessions 
     assert.equal(app.sessions.sessions.has(mine), true);
     assert.equal(app.sessions.sessions.has(theirs), false);
     assert.equal((await app.answer(await app.post('/auth/password', {email: 'ann@example.test', password: 'a brand new passphrase'}))).status, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a first password is refused before any hashing when one exists, and is limited by session', async () => {
+  const app = await running();
+  try {
+    const has = await app.addUser('ann@example.test', strong);
+    const withPassword = await app.sessions.create(has, {});
+    const send = (token, password) => fetch(app.base + '/v1/me/password', {method: 'POST', headers: {origin, 'content-type': 'application/json', cookie: '__Host-envsync=' + token}, body: JSON.stringify({password})});
+    app.calls.length = 0;
+    for (let index = 0; index < 8; index++) {
+      const refused = await send(withPassword, 'a brand new passphrase');
+      assert.equal(refused.status, 409);
+      assert.equal((await refused.json()).code, 'has_password');
+    }
+    assert.deepEqual(app.calls, [], 'an account with a password never pays for a hash');
+    const bare = await app.sessions.create(await app.addUser('taken@example.test', null), {});
+    for (let index = 0; index < 4; index++) assert.equal((await send(bare, 'a brand new passphrase')).status, 409, 'counted even though it failed');
+    const limited = await send(bare, 'a brand new passphrase');
+    assert.equal(limited.status, 429);
+    assert.ok(Number(limited.headers.get('retry-after')) > 0);
+    assert.equal(app.calls.length, 4, 'the fifth try is refused before it hashes');
+    const fresh = await app.sessions.create(await app.addUser('new@example.test', null), {});
+    assert.equal((await send(fresh, 'a brand new passphrase')).status, 200, 'another session has its own count');
   } finally {
     await app.close();
   }
