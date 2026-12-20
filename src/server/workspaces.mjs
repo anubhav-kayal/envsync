@@ -11,7 +11,8 @@ export class NameInUse extends Error {}
 
 /** A description: up to 500 characters, line breaks allowed, no other control characters. An empty one is valid. Null when it is not. */
 export function cleanDescription(value) {
-  const text = typeof value === 'string' ? value.trim() : '';
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
   return [...text].length <= 500 && !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text) ? text : null;
 }
 

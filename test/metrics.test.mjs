@@ -25,6 +25,7 @@ test('account routes are grouped by what they do, with every method they use, an
     sessions: ['/v1/me/sessions', '/v1/me/sessions/' + 'f'.repeat(64)],
     organizations: ['/v1/organizations', '/v1/organizations/secret-id', '/v1/organizations/secret-id/transfer', '/v1/organizations/secret-id/leave'],
     members: ['/v1/organizations/secret-id/members', '/v1/organizations/secret-id/members/user-id'],
+    workspaces: ['/v1/organizations/secret-id/workspaces', '/v1/workspaces/secret-id', '/v1/workspaces/secret-id/members', '/v1/workspaces/secret-id/members/user-id'],
   };
   for (const [route, paths] of Object.entries(groups)) for (const path of paths) assert.equal(metricRoute(path), route, path);
   assert.equal(metricRoute('/v1/me-other'), 'other');

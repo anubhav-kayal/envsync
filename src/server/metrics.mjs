@@ -8,6 +8,7 @@ export function metricRoute(pathname) {
   if (pathname.startsWith('/auth/') || pathname === '/v1/me/projects' || pathname === '/v1/auth/methods') return 'auth';
   if (pathname === '/v1/organizations' || /^\/v1\/organizations\/[^/]+(?:\/(?:transfer|leave))?$/.test(pathname)) return 'organizations';
   if (/^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+)?$/.test(pathname)) return 'members';
+  if (/^\/v1\/organizations\/[^/]+\/workspaces$/.test(pathname) || /^\/v1\/workspaces\/[^/]+(?:\/members(?:\/[^/]+)?)?$/.test(pathname)) return 'workspaces';
   const resource = /^\/v1\/projects\/[^/]+\/(scans|inventory-snapshots|audit-events|activity|policy|deployments)(?:\/|$)/.exec(pathname);
   if (resource) return resource[1];
   if (['/', '/app.js', '/styles.css'].includes(pathname)) return 'dashboard';
