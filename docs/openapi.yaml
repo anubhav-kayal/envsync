@@ -355,7 +355,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, address: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'}}}
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, address: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'}, requireSecondFactor: {type: boolean}}}
       responses:
         '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
         '400': {$ref: '#/components/responses/BadOrganizationRequest'}
@@ -374,8 +374,12 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '404': {$ref: '#/components/responses/Hidden'}
     patch:
-      summary: Rename an organization or change its address
-      description: Administrators and the owner rename; only the owner changes the address. If any field is not allowed, nothing changes.
+      summary: Rename an organization, change its address, or require a second factor
+      description: >
+        Administrators and the owner rename; only the owner changes the address or `requireSecondFactor`, and only once the
+        owner has a second factor of their own (409 `owner_needs_factor`). Where it is required, the last factor of a member
+        cannot be removed (409 `factor_required`), a personal access key fails (403 `factor_required`) while its owner has
+        none, and making a service key needs a maker with one. Anyone may still leave. If any field is not allowed, nothing changes.
       tags: [Organizations]
       security: [{browserSession: []}]
       parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
@@ -507,6 +511,29 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/members/{user}/reset-factors:
+    post:
+      summary: Reset a member's second factors
+      description: >
+        Owner only, and a protected action: it needs a sign-in within ten minutes, or a second-factor check on this session
+        for an owner who has one. For a member who belongs to no other organization, because the reset would reach into
+        the others too; for anyone else an operator runs `reset-factors`. It removes the member's authenticator, passkeys and
+        recovery codes, any second step waiting for them and every session, so they sign in with their password alone and set
+        up again. It is recorded in the organization's activity and in the member's own security record. Three an hour (429).
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - {name: organization, in: path, required: true, schema: {type: string}}
+        - {name: user, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Reset}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The person belongs elsewhere (code elsewhere) or has no factor (no_factor), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
   /v1/organizations/{organization}/leave:
     post:
       summary: Leave an organization
@@ -2026,6 +2053,7 @@ components:
         email: {type: [string, 'null']}
         role: {enum: [owner, administrator, member]}
         joinedAt: {type: string, format: date-time}
+        hasFactor: {type: boolean, description: Whether the person has a second factor. Shown to those who manage people.}
     AccessKey:
       type: object
       properties:

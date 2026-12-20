@@ -101,7 +101,10 @@ There is no emailed reset. An operator issues one-time codes with the owner data
 ```sh
 node src/server/main.mjs setup "Acme"      # a code for the first owner, valid 24 hours; names are optional
 node src/server/main.mjs recover ann@example.org   # a code to set a new password, valid one hour
+node src/server/main.mjs reset-factors ann@example.org   # removes every second factor, recovery code and session of that account
 ```
+
+`reset-factors` is for a person who has lost their second factors and belongs to more than one organization, whom no single owner may reset. The owner of an organization can reset a member who belongs only to that organization from the People page. Either way the person signs in with their password alone and sets up again, and the reset is written to their own security record.
 
 A setup code lets one person register at `POST /auth/register` when `ENVSYNC_SIGNUP` is `invite`; with `open`, anyone may register without a code. A recovery code is spent at `POST /auth/recover` with a new password and ends all of that person's sessions. Codes are four groups of four characters, are stored only as digests, and work once. Organizations named in a setup code are claimed by whoever spends it, in the same step: each one that has no owner gets this person as owner (one that does is left alone, and one that does not exist is created), and the claim is recorded in the organization's activity.
 
