@@ -12,6 +12,7 @@ export const addressOf = name => cleanAddress(name) ?? addressFromName(name) ?? 
  * Copies the projects file into the database, once per project. Each project goes into its organization
  * and workspace (made when missing) without any credential, and is recorded in envsync_seeded_projects.
  * A recorded project is never touched again, so one that was deleted or moved stays deleted or moved.
+ * An organization is the file's only if seeding made it: one a person made with the same address is never filled, and stops startup.
  * A file id that already belongs to a project made in the dashboard is a mistake in the file, and stops startup.
  * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
  * @param {{id: string, organization: string, workspace: string}[]} directory
@@ -29,9 +30,17 @@ export function seedProjects(store, directory) {
         throw new ConfigError('Project ' + id + ' in the projects file has the same id as a project made in the dashboard. Rename it in the file.');
       }
       const address = addressOf(organization);
-      await client.query('INSERT INTO envsync_organizations(id, address, name) VALUES ($1, $2, $3) ON CONFLICT (address) DO NOTHING',
-        [randomUUID(), address, organization]);
-      const {rows: [org]} = await client.query('SELECT id FROM envsync_organizations WHERE address = $1', [address]);
+      // Only an organization this file made may take its projects. One a person made with the same address is not it.
+      let {rows: [org]} = await client.query('SELECT organization_id AS id FROM envsync_seeded_organizations WHERE address = $1', [address]);
+      if (!org) {
+        const fresh = randomUUID();
+        const made = await client.query('INSERT INTO envsync_organizations(id, address, name) VALUES ($1, $2, $3) ON CONFLICT (address) DO NOTHING', [fresh, address, organization]);
+        if (!made.rowCount) {
+          throw new ConfigError('Organization ' + organization + ' in the projects file has the address ' + address + ', which another organization already has. Rename it in the file, or ask that organization to change its address.');
+        }
+        await client.query('INSERT INTO envsync_seeded_organizations(address, organization_id) VALUES ($1, $2)', [address, fresh]);
+        org = {id: fresh};
+      }
       await client.query('INSERT INTO envsync_workspaces(id, organization_id, name) VALUES ($1, $2, $3) ON CONFLICT (organization_id, name) DO NOTHING',
         [randomUUID(), org.id, workspace]);
       const {rows: [space]} = await client.query('SELECT id FROM envsync_workspaces WHERE organization_id = $1 AND name = $2', [org.id, workspace]);

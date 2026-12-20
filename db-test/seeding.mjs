@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {seedProjects} from '../src/server/directory.mjs';
+import {seededOrganizationSchema} from '../src/server/directory-schema.mjs';
 import {migrate} from '../src/server/migrations.mjs';
 import {ConfigError} from '../src/server/migrations.mjs';
 import {postgresStore} from '../src/server/store.mjs';
@@ -62,6 +63,41 @@ test('servers seeding at once create each organization, workspace and project on
     const results = await Promise.all([1, 2, 3, 4].map(() => seedProjects(postgresStore(fresh.runtime()), file)));
     assert.deepEqual(results.flat().sort(), ['billing', 'ledger', 'site', 'tools']);
     assert.equal((await fresh.admin.query('SELECT count(*)::int AS n FROM envsync_organizations')).rows[0].n, 2);
+  } finally {
+    await fresh.drop();
+  }
+});
+
+test('an organization a person made with the file\'s address never receives the file\'s projects', async () => {
+  const fresh = await freshDatabase({role: true});
+  try {
+    await migrate(fresh.admin, undefined, {runtimeRole: fresh.roleName, accounts: true});
+    const seedStore = postgresStore(fresh.runtime());
+    await fresh.admin.query("INSERT INTO envsync_organizations(id, address, name) VALUES ('squatted', 'globex', 'Not Globex')");
+    await assert.rejects(seedProjects(seedStore, [{id: 'globex-secret', organization: 'Globex', workspace: 'default'}]),
+      error => error instanceof ConfigError && /Globex/.test(error.message) && /address globex/.test(error.message));
+    assert.equal((await fresh.admin.query('SELECT count(*)::int AS n FROM envsync_projects')).rows[0].n, 0, 'nothing was placed in that organization');
+    assert.equal((await fresh.admin.query('SELECT count(*)::int AS n FROM envsync_seeded_projects')).rows[0].n, 0, 'and the project is not recorded as seeded');
+    assert.equal((await fresh.admin.query("SELECT count(*)::int AS n FROM envsync_workspaces WHERE organization_id = 'squatted'")).rows[0].n, 0);
+  } finally {
+    await fresh.drop();
+  }
+});
+
+test('the file keeps filling the organization it made after its owner changes the address, and it is not another with the old one', async () => {
+  const fresh = await freshDatabase({role: true});
+  try {
+    await migrate(fresh.admin, undefined, {runtimeRole: fresh.roleName, accounts: true});
+    const seedStore = postgresStore(fresh.runtime());
+    await seedProjects(seedStore, [{id: 'one', organization: 'Acme', workspace: 'a'}]);
+    await fresh.admin.query("UPDATE envsync_organizations SET address = 'acme-renamed' WHERE address = 'acme'");
+    assert.deepEqual(await seedProjects(seedStore, [{id: 'one', organization: 'Acme', workspace: 'a'}, {id: 'two', organization: 'Acme', workspace: 'a'}]), ['two']);
+    assert.equal((await fresh.admin.query('SELECT count(*)::int AS n FROM envsync_organizations')).rows[0].n, 1);
+    assert.equal((await fresh.admin.query("SELECT count(DISTINCT organization_id)::int AS n FROM envsync_projects")).rows[0].n, 1);
+    // An organization seeded before the record existed is recorded again from its projects.
+    await fresh.admin.query('DELETE FROM envsync_seeded_organizations');
+    await fresh.admin.query(seededOrganizationSchema);
+    assert.equal((await fresh.admin.query('SELECT count(*)::int AS n FROM envsync_seeded_organizations')).rows[0].n, 1);
   } finally {
     await fresh.drop();
   }

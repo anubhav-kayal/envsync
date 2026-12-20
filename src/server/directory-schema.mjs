@@ -114,6 +114,7 @@ export const directoryTables = [
   {table: 'envsync_project_people', policy: 'envsync_project_people_read', since: 8, privileges: all, custom: true},
   {table: 'envsync_seeded_projects', policy: 'envsync_seeded_projects_read', since: 8, privileges: ['SELECT', 'INSERT', 'UPDATE'], custom: true},
   {table: 'envsync_invitations', policy: 'envsync_invitations_read', since: 11, privileges: ['SELECT', 'INSERT', 'UPDATE'], custom: true},
+  {table: 'envsync_seeded_organizations', policy: 'envsync_seeded_organizations_read', since: 12, privileges: ['SELECT', 'INSERT'], custom: true},
 ];
 
 // Migration 9: what organization work needs beyond the tables themselves.
@@ -184,4 +185,23 @@ CREATE INDEX IF NOT EXISTS envsync_invitations_organization ON envsync_invitatio
   ['read', 'SELECT', `organization_id = ${organization} OR digest = ${credential}`],
   ['add', 'INSERT', null, `organization_id = ${organization}`],
   ['change', 'UPDATE', `organization_id = ${organization} OR digest = ${credential}`, `organization_id = ${organization} OR digest = ${credential}`],
+]);
+
+// Migration 12: which organization the projects file made. Seeding looks an organization up here, by the address its
+// name in the file gives, and never by address alone: an organization a person made themselves, with the same address,
+// is not the file's and gets none of its projects. Rows of organizations seeded before this step are filled in from
+// their projects (by the address they have now). The row goes when the organization does.
+export const seededOrganizationSchema = `
+CREATE TABLE IF NOT EXISTS envsync_seeded_organizations (
+  address text PRIMARY KEY,
+  organization_id text NOT NULL UNIQUE REFERENCES envsync_organizations(id) ON DELETE CASCADE,
+  seeded_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO envsync_seeded_organizations(address, organization_id)
+  SELECT DISTINCT ON (o.id) o.address, o.id FROM envsync_organizations o
+  JOIN envsync_projects p ON p.organization_id = o.id JOIN envsync_seeded_projects s ON s.file_project_id = p.id
+  ON CONFLICT DO NOTHING;
+` + policies('envsync_seeded_organizations', [
+  ['read', 'SELECT', seed],
+  ['add', 'INSERT', null, seed],
 ]);

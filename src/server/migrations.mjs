@@ -1,4 +1,4 @@
-import {directorySchema, directoryTables, invitationSchema, organizationAccessSchema, workspaceLookupSchema} from './directory-schema.mjs';
+import {directorySchema, directoryTables, invitationSchema, organizationAccessSchema, seededOrganizationSchema, workspaceLookupSchema} from './directory-schema.mjs';
 import {peopleSchema, accountTables, recoveryWithdrawalSchema} from './people-schema.mjs';
 import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
@@ -17,6 +17,7 @@ export const migrations = [
   {version: 9, name: 'organization access', sql: organizationAccessSchema, accounts: true},
   {version: 10, name: 'workspace lookup', sql: workspaceLookupSchema, accounts: true},
   {version: 11, name: 'invitations', sql: invitationSchema, accounts: true},
+  {version: 12, name: 'organizations made from the projects file', sql: seededOrganizationSchema, accounts: true},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
