@@ -862,6 +862,11 @@ paths:
                   available: {type: boolean}
                   authenticator: {type: object, properties: {enabled: {type: boolean}, waiting: {type: boolean}}}
                   recovery: {type: object, properties: {left: {type: integer}, low: {type: boolean}}}
+                  passkeys:
+                    type: array
+                    description: Your passkeys, oldest first. Never the keys themselves.
+                    items: {type: object, properties: {id: {type: string}, name: {type: string}, createdAt: {type: string}, lastUsedAt: {type: [string, 'null']}, deviceType: {type: string}, backedUp: {type: boolean}}}
+                  passkeyLimit: {type: integer}
         '401': {$ref: '#/components/responses/SignInRequired'}
   /v1/me/factors/authenticator:
     post:
@@ -921,6 +926,62 @@ paths:
         '403': {$ref: '#/components/responses/WrongOrigin'}
         '409': {description: No setup is waiting, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/factors/passkeys/options:
+    post:
+      summary: Start adding a passkey
+      description: >
+        A protected action: a person with a second factor needs a check on this session (403 `verify_required`), anyone
+        else a sign-in within ten minutes. The answer is the `PublicKeyCredentialCreationOptionsJSON` the browser passes to
+        `navigator.credentials.create`, with a one-time challenge that runs out in five minutes. Ten attempts an hour (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {description: The options for the browser, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: Ten passkeys are already kept (code passkey_limit), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/factors/passkeys:
+    post:
+      summary: Keep the passkey the browser made
+      description: >
+        The same protection as the options. Send the browser's answer as `credential` (its `toJSON()` form) and an optional
+        `name` of up to 60 characters. Only the public key is kept. The first second factor a person adds also returns eight
+        recovery codes, once. Codes `passkey` (it did not check, or the challenge ran out), `passkey_exists` and `passkey_limit`.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [credential], properties: {credential: {type: object}, name: {type: string}}}
+      responses:
+        '200':
+          description: Kept
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, recovery: {type: array, items: {type: string}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: Already kept, or too many, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/factors/passkeys/{passkey}:
+    delete:
+      summary: Remove a passkey
+      description: The same protection as adding one. Removing the last factor removes the recovery codes with it.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {name: passkey, in: path, required: true, schema: {type: string}, description: The passkey's id from the factors answer.}
+      responses:
+        '200': {description: Removed}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '404': {description: There is no such passkey, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
   /v1/me/verify:
     post:
       summary: Check your second factor on this session

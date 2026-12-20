@@ -161,3 +161,64 @@ test('a missing key file is an answer, not a crash, for Verify', async () => {
   const {post} = serveVerify({good: () => { throw new FactorsUnavailable(); }});
   assert.equal((await post({code: '123456'})).body.code, 'unavailable');
 });
+
+/** A fake passkeys store that records what reached it. */
+function fakePasskeys(overrides = {}) {
+  return {
+    limit: 10,
+    list: async () => [{id: 'abc_-1', name: 'Office key', createdAt: '2026-01-01T00:00:00Z', lastUsedAt: null, deviceType: 'multiDevice', backedUp: true}],
+    beginRegistration: async () => ({challenge: 'ch', rp: {name: 'EnvSync'}}),
+    finishRegistration: async () => ({result: 'added', first: true}),
+    remove: async () => true,
+    ...overrides,
+  };
+}
+
+test('the status lists passkeys with their names and never their keys', async () => {
+  const {read} = serve({passkeys: fakePasskeys()});
+  const {body} = await read('/v1/me/factors');
+  assert.equal(body.passkeyLimit, 10);
+  assert.deepEqual(body.passkeys.map(item => item.name), ['Office key']);
+  assert.equal(JSON.stringify(body).includes('public'), false);
+  assert.equal((await serve().read('/v1/me/factors')).body.passkeys, undefined, 'a server without passkeys says nothing about them');
+});
+
+test('registering a passkey asks for options, then keeps what the browser made and returns recovery codes for the first factor', async () => {
+  const {change, calls} = serve({passkeys: fakePasskeys()});
+  const options = await change('POST', '/v1/me/factors/passkeys/options');
+  assert.equal(options.body.challenge, 'ch');
+  const added = await change('POST', '/v1/me/factors/passkeys', {credential: {id: 'abc'}, name: 'Laptop'});
+  assert.deepEqual(added.body, {ok: true, recovery: ['aaaa-1111', 'bbbb-2222']});
+  assert.deepEqual(calls.map(call => call[0]), ['regenerate']);
+  const later = serve({passkeys: fakePasskeys({finishRegistration: async () => ({result: 'added', first: false})})});
+  assert.deepEqual((await later.change('POST', '/v1/me/factors/passkeys', {credential: {id: 'abc'}})).body, {ok: true});
+  assert.equal(later.calls.length, 0, 'a second factor leaves the recovery codes as they are');
+});
+
+test('a passkey that does not check, is already kept or is one too many is refused with its own code', async () => {
+  const refused = async result => (await serve({passkeys: fakePasskeys({finishRegistration: async () => ({result})})}).change('POST', '/v1/me/factors/passkeys', {credential: {id: 'x'}})).body.code;
+  assert.equal(await refused('wrong'), 'passkey');
+  assert.equal(await refused('exists'), 'passkey_exists');
+  assert.equal(await refused('limit'), 'passkey_limit');
+  assert.equal((await serve({passkeys: fakePasskeys()}).change('POST', '/v1/me/factors/passkeys', {name: 'x'})).body.code, 'credential');
+  assert.equal((await serve({passkeys: fakePasskeys({beginRegistration: async () => null})}).change('POST', '/v1/me/factors/passkeys/options')).body.code, 'passkey_limit');
+  assert.equal((await serve().change('POST', '/v1/me/factors/passkeys/options')).status, 503);
+});
+
+test('removing a passkey is for its owner, and the answer for one that is not theirs is not found', async () => {
+  const {change} = serve({passkeys: fakePasskeys()});
+  assert.equal((await change('DELETE', '/v1/me/factors/passkeys/abc_-1')).status, 200);
+  assert.equal((await serve({passkeys: fakePasskeys({remove: async () => false})}).change('DELETE', '/v1/me/factors/passkeys/abc_-1')).status, 404);
+});
+
+test('passkey routes are protected actions: a person with a factor needs Verify, and a person without one a recent sign-in', async () => {
+  const stale = serve({passkeys: fakePasskeys()}, 3600000);
+  assert.equal((await stale.change('POST', '/v1/me/factors/passkeys/options')).body.code, 'recent_signin');
+  const protectedPerson = serve({hasFactor: async () => true, passkeys: fakePasskeys()});
+  assert.equal((await protectedPerson.change('POST', '/v1/me/factors/passkeys/options')).body.code, 'verify_required');
+  assert.equal((await protectedPerson.change('DELETE', '/v1/me/factors/passkeys/abc')).body.code, 'verify_required');
+});
+
+test('passkey routes count as factor traffic in the metrics and not by passkey id', () => {
+  for (const path of ['/v1/me/factors/passkeys', '/v1/me/factors/passkeys/options', '/v1/me/factors/passkeys/abc_-1']) assert.equal(metricRoute(path), 'factors');
+});

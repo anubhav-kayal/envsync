@@ -9,7 +9,7 @@ const unavailable = 'Authenticator setup is off because this server has no key f
  * The second-factor routes for the signed-in person: what they have, setting up an authenticator, removing it and
  * renewing recovery codes. Setup and removal need a sign-in within ten minutes. The secret and the recovery codes are
  * in the answers that make them and never again, and neither is logged or counted.
- * @param {{factors: any, people: {account(userId: string): Promise<{email?: string | null, signInEmail?: string | null} | null>}, sessions: any, origin: string, trustedProxies?: any, limits?: any}} options
+ * @param {{factors: any, people: {account(userId: string): Promise<{email?: string | null, signInEmail?: string | null, name?: string | null} | null>}, sessions: any, origin: string, trustedProxies?: any, limits?: any}} options
  */
 export function createFactorApi({factors, people, sessions, origin, trustedProxies, limits}) {
   /** Runs a factors call, turning a missing key file into the answer that says so. */
@@ -25,7 +25,8 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
   const routes = [
     {method: 'GET', pattern: /^\/v1\/me\/factors$/, body: false, async run({userId, done}) {
       const authenticator = await factors.totp.status(userId);
-      done(200, {available: factors.available, authenticator, recovery: await factors.recovery.remaining(userId)});
+      const passkeys = factors.passkeys ? {passkeys: await factors.passkeys.list(userId), passkeyLimit: factors.passkeys.limit} : {};
+      done(200, {available: factors.available, authenticator, recovery: await factors.recovery.remaining(userId), ...passkeys});
     }},
     // Verify: prove the second factor again on this session, which unlocks protected actions on it for ten minutes.
     {method: 'POST', pattern: /^\/v1\/me\/verify$/, body: true, async run({userId, session, input, done, fail}) {
@@ -64,6 +65,29 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
       if (result === 'none') return fail(409, 'No setup is waiting. Start again', 'no_setup');
       if (result === 'wrong') return fail(400, 'That code is not valid. Check the time on your phone and try the next one', 'code');
       done(200, {ok: true, recovery: await factors.recovery.regenerate(userId)});
+    }},
+    // Passkeys: the browser makes one for the options this sends, and the second call keeps it. Both are protected
+    // actions for a person who already has a factor, and need a recent sign-in for everyone else.
+    {method: 'POST', pattern: /^\/v1\/me\/factors\/passkeys\/options$/, body: false, recent: true, verify: true, spend: 'factorSetup', async run({userId, done, fail}) {
+      if (!factors.passkeys) return fail(503, 'Passkeys are not set up on this server', 'unavailable');
+      const account = await people.account(userId);
+      const options = await factors.passkeys.beginRegistration(userId, {account: account?.email ?? account?.signInEmail ?? 'account', displayName: account?.name ?? ''});
+      if (!options) return fail(409, 'You already have ' + factors.passkeys.limit + ' passkeys. Remove one to add another', 'passkey_limit');
+      done(200, options);
+    }},
+    {method: 'POST', pattern: /^\/v1\/me\/factors\/passkeys$/, body: true, recent: true, verify: true, spend: 'factorCode', async run({userId, input, done, fail}) {
+      if (!factors.passkeys) return fail(503, 'Passkeys are not set up on this server', 'unavailable');
+      if (!input.credential || typeof input.credential !== 'object') return fail(400, 'Send the passkey the browser made', 'credential');
+      const {result, first} = await factors.passkeys.finishRegistration(userId, input.credential, input.name);
+      if (result === 'limit') return fail(409, 'You already have ' + factors.passkeys.limit + ' passkeys. Remove one to add another', 'passkey_limit');
+      if (result === 'exists') return fail(409, 'That passkey is already registered', 'passkey_exists');
+      if (result !== 'added') return fail(400, 'That passkey could not be checked. Try adding it again', 'passkey');
+      // The first factor brings recovery codes, shown once; later ones leave the codes as they are.
+      done(200, {ok: true, ...(first ? {recovery: await factors.recovery.regenerate(userId)} : {})});
+    }},
+    {method: 'DELETE', pattern: /^\/v1\/me\/factors\/passkeys\/([\w-]{1,1400})$/, body: false, recent: true, verify: true, async run({userId, id, done, fail}) {
+      if (!factors.passkeys || !await factors.passkeys.remove(userId, id)) return fail(404, 'There is no such passkey', 'not_found');
+      done(200, {ok: true});
     }},
     {method: 'DELETE', pattern: /^\/v1\/me\/factors\/authenticator$/, body: false, recent: true, verify: true, async run({userId, done, fail}) {
       if (!await factors.totp.remove(userId)) return fail(404, 'There is no authenticator to remove', 'not_found');
