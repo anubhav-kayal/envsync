@@ -35,6 +35,20 @@ function evidence(value) {
   return list(value ?? [], location);
 }
 
+const bindingKinds = new Set(['inventory', 'literal', 'unknown']);
+const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+/** How a check found its name: only the kind and the names the dashboard shows, never a value. */
+function binding(value) {
+  if (!value || typeof value !== 'object' || !bindingKinds.has(value.kind)) throw new TypeError();
+  const optional = (name, pattern) => value[name] === undefined ? {} : {[name]: field(value[name], pattern)};
+  return {
+    kind: value.kind, ...optional('key', keyPattern), ...optional('file', /^[^\\\x00-\x1f]{1,512}$/),
+    ...optional('service', identifier), ...optional('workload', identifier), ...optional('container', identifier),
+    ...optional('resourceKind', /^(?:Secret|ConfigMap)$/),
+  };
+}
+
 export function safeReport(input) {
   if (input.version !== 1) throw new TypeError();
   const revision = field(input.revision, revisionPattern);
@@ -58,9 +72,14 @@ export function safeReport(input) {
   });
   const checks = list(input.checks, check => {
     if (!['present', 'absent', 'unknown'].includes(check.status)) throw new TypeError();
+    // Reports from an older CLI carry none of the optional fields; the dashboard says so rather than guessing.
     return {
       target: field(check.target, targetPattern), key: field(check.key, keyPattern),
       status: check.status, evidence: evidence(check.evidence),
+      ...(check.scope === undefined ? {} : {scope: field(check.scope, identifier)}),
+      ...(check.reason === undefined ? {} : {reason: field(check.reason, /^[a-z-]{1,64}$/)}),
+      ...(check.observedAt === undefined ? {} : {observedAt: new Date(field(check.observedAt, timestamp)).toISOString()}),
+      ...(check.binding === undefined ? {} : {binding: binding(check.binding)}),
     };
   });
   return {version: 1, revision, findings, checks};

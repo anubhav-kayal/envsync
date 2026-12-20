@@ -98,3 +98,10 @@ test('init suggestions follow common variable names', () => {
   assert.equal(suggestRule('CACHE_ENABLED').type, 'boolean');
   assert.deepEqual(suggestRule('PASSPORT'), {type: 'string'});
 });
+
+test('each check names the scope of its target, so a report can be joined to inventories', () => {
+  const snapshot = inventory({observedAt: new Date().toISOString(), scope: 'prod', complete: true, keys: ['TOKEN']});
+  const {checks} = doctor({references: [], skipped: []}, [target], new Map([['prod', snapshot]]));
+  assert.equal(checks[0].scope, 'prod');
+  assert.equal(checks[0].status, 'present');
+});
