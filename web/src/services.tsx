@@ -57,7 +57,9 @@ export function browserDownload(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function ServicesProvider({fetch, methods, storage = browserStorage, assign = url => window.location.assign(url), download = browserDownload, person = null, refresh, children}: {
+const browserAssign = (url: string) => window.location.assign(url);
+
+export function ServicesProvider({fetch, methods, storage = browserStorage, assign = browserAssign, download = browserDownload, person = null, refresh, children}: {
   fetch: Fetch;
   methods: Methods;
   storage?: Storage;
