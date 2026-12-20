@@ -1,6 +1,7 @@
 import {api} from './api.js';
 import {createAccount} from './account.js';
 import {createDirectory} from './directory.js';
+import {createPeople} from './people.js';
 import {createReport} from './app.js';
 import {dom} from './dom.js';
 import {createSignIn} from './sign-in.js';
@@ -47,16 +48,15 @@ export async function start(context) {
       report.sessionProjects(methods, false).catch(() => {});
     },
   });
-  const directory = createDirectory({
-    document, fetch, storage,
-    go(target, again = false) {
-      if (location.hash === target) {
-        // Same address, new content: the directory has to be read again.
-        if (again) desked = null;
-        route();
-      } else location.hash = target;
-    },
-  });
+  const go = (target, again = false) => {
+    if (location.hash === target) {
+      // Same address, new content: the page has to be read again.
+      if (again) desked = null;
+      route();
+    } else location.hash = target;
+  };
+  const directory = createDirectory({document, fetch, storage, go});
+  const people = createPeople({document, fetch, go});
   const account = createAccount({
     document, fetch, methods, storage,
     chooseTheme: choice => chooseTheme({document, storage}, choice),
@@ -127,6 +127,8 @@ export async function start(context) {
     if (here === '#/report') return {name: 'report'};
     const project = /^#\/project\/([\w.-]+)$/.exec(here);
     if (project) return {name: 'evidence', project: project[1]};
+    const crowd = /^#\/org\/([a-z0-9._-]+)\/people$/.exec(here);
+    if (crowd) return {name: 'desk', people: crowd[1]};
     return {name: 'desk', organization: /^#\/org\/([a-z0-9._-]+)$/.exec(here)?.[1] ?? null};
   }
 
@@ -141,7 +143,7 @@ export async function start(context) {
   /** Shows the page the address asks for and hides the others. */
   function route() {
     const here = location.hash;
-    const {name, project, organization} = view();
+    const {name, project, organization, people: crowd} = view();
     const showReport = name === 'entry' || name === 'report' || name === 'evidence';
     byId('entry').hidden = !showReport;
     byId('reports').hidden = !showReport;
@@ -154,7 +156,7 @@ export async function start(context) {
       linkResult = null;
     } else remember();
     open = name === 'account';
-    if (name === 'desk' && desked !== here) directory.show(organization ?? arrived.address, arrived.notes.splice(0));
+    if (name === 'desk' && desked !== here) (crowd ? people.show(crowd) : directory.show(organization ?? arrived.address, arrived.notes.splice(0)));
     desked = name === 'desk' ? here : null;
     if (name === 'evidence' && evidence !== project) report.openProject(project);
     evidence = name === 'evidence' ? project : null;
