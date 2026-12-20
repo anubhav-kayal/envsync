@@ -10,6 +10,7 @@ import {createOrganizationApi} from './organization-api.mjs';
 import {postgresProjectAccess} from './project-access.mjs';
 import {createProjectApi} from './project-api.mjs';
 import {postgresMembers} from './org-members.mjs';
+import {createSecurityApi, postgresSecurityRecord} from './security-record.mjs';
 import {postgresOrganizations} from './organizations.mjs';
 import {postgresProjects} from './projects.mjs';
 import {createWorkspaceApi} from './workspace-api.mjs';
@@ -30,6 +31,7 @@ export function createSignedInApi({store, sessions, origin, trustedProxies, fact
     createJoinApi({data: invitations, limits: store.limits, ...shared}),
     ...(factors && people ? [createFactorApi({factors, people, ...shared})] : []),
     createKeyApi({data: postgresKeys(store), ...shared}),
+    createSecurityApi({data: postgresSecurityRecord(store), ...shared}),
     createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),
     createProjectApi({data: postgresProjects(store), access: postgresProjectAccess(store), ...shared}),
     createFindApi({data: createFind({visible: postgresVisibility(store), store}), ...shared}),
