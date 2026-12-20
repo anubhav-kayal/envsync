@@ -1,9 +1,13 @@
-import './support';
+import {render, screen, within} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {ToastProvider} from '../src/components/Toast';
+import {ProjectVariables} from '../src/routes/ProjectVariables';
+import {VariableRail} from '../src/routes/VariableRail';
 import type {VariableRow} from '../src/types';
 import {inOrder, reasonText, verdictOf} from '../src/variables';
-import {variables} from '../test-support/project';
+import {problem, withServices} from '../test-support/fake';
+import {projectServer, variables} from '../test-support/project';
 
 const rows = variables.items as unknown as VariableRow[];
 
@@ -21,4 +25,25 @@ test('environments are listed development, staging, production, then the rest by
   assert.deepEqual(inOrder(['production', 'qa', 'development', 'staging', 'demo']), ['development', 'staging', 'production', 'demo', 'qa']);
   assert.equal(reasonText('older-cli'), 'published by an older EnvSync CLI');
   assert.equal(reasonText('something-new'), 'the evidence does not say');
+});
+
+test('the rail shows both sources when they disagree, the files that read the name and the findings, and no placeholder', () => {
+  const first = rows[0]!;
+  const target = first.cells.production!.targets[0]!;
+  const disagreeing = {...first, cells: {...first.cells, production: {...first.cells.production!, disagree: true, targets: [{...target, disagree: true, sources: [
+    {source: 'scan', status: 'present', observedAt: new Date(Date.now() - 3600000).toISOString()}, {source: 'inventory', status: 'missing', observedAt: new Date().toISOString()}]}]}}} as VariableRow;
+  render(<VariableRail row={disagreeing} environments={['development', 'staging', 'production']} project="billing" />);
+  const rail = screen.getByRole('complementary', {name: 'Evidence for DATABASE_URL'});
+  assert.match(rail.textContent ?? '', /scan · present · 1 hour ago/);
+  assert.match(rail.textContent ?? '', /inventory · missing · just now/);
+  assert.match(rail.textContent ?? '', /the sources disagree/);
+  assert.match(rail.textContent ?? '', /src\/db\/client\.ts:12/);
+  assert.match(rail.textContent ?? '', /missing required/);
+  assert.equal(screen.getByRole('link', {name: 'See the checks'}).getAttribute('href'), '#/project/billing/evidence');
+});
+
+test('an environment nothing checks says so in the rail, and more references than are listed are counted', () => {
+  const row = {...rows[1]!, referenceCount: 14} as VariableRow;
+  render(<VariableRail row={row} environments={['development', 'staging', 'production']} project="billing" />);
+  assert.match(screen.getByRole('complementary').textContent ?? '', /Nothing checks this name in staging\..*and 13 more/);
 });
