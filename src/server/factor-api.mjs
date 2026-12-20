@@ -31,14 +31,16 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
     // Verify: prove the second factor again on this session, which unlocks protected actions on it for ten minutes.
     {method: 'POST', pattern: /^\/v1\/me\/verify$/, body: true, async run({userId, session, input, done, fail}) {
       if (!await factors.hasFactor(userId)) return fail(409, 'You have no second factor to check. Set one up first', 'no_factor');
-      const authenticator = typeof input.code === 'string';
-      if (authenticator === (typeof input.recovery === 'string')) return fail(400, 'Send an authenticator code or a recovery code', 'code');
+      const sent = ['code', 'recovery', 'passkey'].filter(name => input[name] !== undefined);
+      const malformed = sent.length !== 1 || (sent[0] === 'passkey' ? !factors.passkeys || !input.passkey || typeof input.passkey !== 'object' : typeof input[sent[0]] !== 'string');
+      if (malformed) return fail(400, 'Send an authenticator code, a passkey or a recovery code', 'code');
       // Wrong codes are counted for this session and for the person across sessions, so a stolen cookie cannot guess.
       const buckets = limits ? [[bucketKey('verify-session', session.digest), rules.verifySession], [bucketKey('verify-user', userId), rules.verifyUser]] : [];
       let held = 0;
       for (const [key] of buckets) held = Math.max(held, await limits.check(key));
       if (held) return fail(429, 'Too many attempts. Wait a while before trying again', 'rate_limited', {'retry-after': String(held)});
-      const good = await guarded(fail, () => authenticator ? factors.totp.verify(userId, input.code) : factors.recovery.spend(userId, input.recovery));
+      const good = await guarded(fail, () => sent[0] === 'code' ? factors.totp.verify(userId, input.code)
+        : sent[0] === 'passkey' ? factors.passkeys.assert(userId, 'verify:' + session.digest, input.passkey) : factors.recovery.spend(userId, input.recovery));
       if (good === undefined) return;
       if (!good) {
         let after = 0;
@@ -48,7 +50,19 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
       }
       if (limits) await limits.clear(bucketKey('verify-session', session.digest));
       if (!await sessions.verify(session.digest)) return fail(401, 'Sign in to continue', 'signin');
-      done(200, {ok: true, ...(authenticator ? {} : {recovery: await factors.recovery.remaining(userId)})});
+      done(200, {ok: true, ...(sent[0] === 'recovery' ? {recovery: await factors.recovery.remaining(userId)} : {})});
+    }},
+    // The one-time challenge a passkey signs to check it is you. It is tied to this session and counts against the same limits.
+    {method: 'POST', pattern: /^\/v1\/me\/verify\/passkey$/, body: false, async run({userId, session, done, fail}) {
+      if (!factors.passkeys) return fail(503, 'Passkeys are not set up on this server', 'unavailable');
+      if (limits) {
+        let held = 0;
+        for (const key of [bucketKey('verify-session', session.digest), bucketKey('verify-user', userId)]) held = Math.max(held, await limits.check(key));
+        if (held) return fail(429, 'Too many attempts. Wait a while before trying again', 'rate_limited', {'retry-after': String(held)});
+      }
+      const options = await factors.passkeys.beginAssertion(userId, 'verify:' + session.digest);
+      if (!options) return fail(409, 'You have no passkey to check', 'no_passkey');
+      done(200, options);
     }},
     {method: 'POST', pattern: /^\/v1\/me\/factors\/authenticator$/, body: false, recent: true, spend: 'factorSetup', async run({userId, done, fail}) {
       if (!factors.available) return fail(503, unavailable, 'unavailable');
