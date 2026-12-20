@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import test from 'node:test';
-import {metadataMetrics} from '../src/server/metrics.mjs';
+import {metadataMetrics, metricRoute} from '../src/server/metrics.mjs';
 import {application} from '../src/server/server.mjs';
 
 test('metrics group routes and omit tenant names, unsupported methods, and URL detail', () => {
@@ -16,6 +16,24 @@ test('metrics group routes and omit tenant names, unsupported methods, and URL d
   for (const canary of ['private-name', 'key-canary', 'UNTRUSTED-METHOD', 'untrusted-path']) {
     assert.equal(body.includes(canary), false);
   }
+});
+
+test('account routes are grouped by what they do, with every method they use, and never name a session or identity', () => {
+  const groups = {
+    auth: ['/auth/password', '/auth/register', '/auth/recover', '/auth/logout', '/auth/oidc/continue', '/auth/callback', '/v1/auth/methods', '/v1/me/projects'],
+    account: ['/v1/me', '/v1/me/password', '/v1/me/reauth', '/v1/me/identities/link', '/v1/me/identities/aaaabbbbccccdddd'],
+    sessions: ['/v1/me/sessions', '/v1/me/sessions/' + 'f'.repeat(64)],
+  };
+  for (const [route, paths] of Object.entries(groups)) for (const path of paths) assert.equal(metricRoute(path), route, path);
+  assert.equal(metricRoute('/v1/me-other'), 'other');
+  assert.equal(metricRoute('/v1/me/unknown'), 'other');
+  const metrics = metadataMetrics();
+  for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'TRACE']) metrics.observe(method, '/v1/me/sessions/' + 'f'.repeat(64), 200, 0.01);
+  const body = metrics.render();
+  for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OTHER']) {
+    assert.match(body, new RegExp('envsync_http_requests_total\\{method="' + method + '",route="sessions",status_class="2xx"} 1'));
+  }
+  assert.equal(body.includes('ffff'), false);
 });
 
 test('metrics endpoint is disabled by default and rejects other credentials', async () => {
