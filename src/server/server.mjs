@@ -134,6 +134,8 @@ export function application({
       if (asset) {
         response.writeHead(200, {
           'content-type': asset.type,
+          // Files keep fixed names, so a browser must check for a new build before it reuses one.
+          'cache-control': 'no-cache',
           'x-content-type-options': 'nosniff',
           'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'",
         });

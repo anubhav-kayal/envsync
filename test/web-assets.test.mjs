@@ -23,3 +23,9 @@ test('assets are served with a policy that allows only same-origin fonts beyond 
   assert.equal(headers['content-security-policy'],
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'");
 });
+
+test('assets are revalidated on every load, because the bundle keeps fixed names', async () => {
+  const assets = new Map([['/', {type: 'text/html; charset=utf-8', body: Buffer.from('<p>x</p>')}]]);
+  const {headers} = await fetchAsset(assets, '/');
+  assert.equal(headers['cache-control'], 'no-cache');
+});

@@ -71,10 +71,10 @@ async function start() {
   // One job for every project in the database, not only those in the projects file.
   const retention = setInterval(() => { void runRetention(store, undefined, {accounts: settings.accounts}); }, 3600000);
   retention.unref();
-  const assets = await loadAssets();
+  // The dashboard is the built bundle; the old modules are legacy and only used when the bundle is absent.
   const bundle = await loadBundle();
-  if (bundle.size) for (const [path, asset] of bundle) assets.set(path, asset);
-  else console.warn(bundleMissingMessage);
+  const assets = bundle.size ? bundle : await loadAssets();
+  if (!bundle.size) console.warn(bundleMissingMessage);
   let oidc;
   let accounts;
   const people = postgresPeople(store);

@@ -9,13 +9,14 @@ import {bundleMissingMessage, loadBundle} from '../src/server/web-assets.mjs';
 test('the dashboard bundle builds and is served under /app/ with nothing inline and no third-party address', async () => {
   await buildWeb();
   const assets = await loadBundle();
-  for (const path of ['/app/', '/app/app.js', '/app/app.css', '/app/fonts/instrument-sans.woff2', '/app/fonts/jetbrains-mono.woff2',
+  for (const path of ['/', '/app/', '/app/app.js', '/app/app.css', '/app/fonts/instrument-sans.woff2', '/app/fonts/jetbrains-mono.woff2',
     '/app/fonts/OFL-instrument-sans.txt', '/app/fonts/OFL-jetbrains-mono.txt']) {
     assert.ok(assets.has(path), path + ' is not served');
   }
   assert.equal(assets.get('/app/fonts/instrument-sans.woff2')?.type, 'font/woff2');
   assert.match(assets.get('/app/app.js')?.type ?? '', /^text\/javascript/);
-  const page = assets.get('/app/')?.body.toString() ?? '';
+  assert.equal(assets.get('/'), assets.get('/app/'), 'the page is served at the root and at /app/');
+  const page = assets.get('/')?.body.toString() ?? '';
   assert.match(page, /<script src="\/app\/app\.js" type="module"><\/script>/);
   assert.doesNotMatch(page, /<script(?![^>]*\bsrc=)/);
   assert.doesNotMatch(page, /\sstyle=|\son[a-z]+=/);
