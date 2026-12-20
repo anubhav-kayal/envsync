@@ -1,6 +1,7 @@
 import {api} from './api.js';
 import {createAccount} from './account.js';
 import {createDirectory} from './directory.js';
+import {createJoin} from './join.js';
 import {createPeople} from './people.js';
 import {createReport} from './app.js';
 import {dom} from './dom.js';
@@ -35,13 +36,22 @@ export async function start(context) {
   let wanted = null;
 
   const accountLink = new URLSearchParams(location.search).get('link');
+  /** The code of the invitation the address names, if it is one. */
+  const invitationIn = hash => /^#\/join\/(join-[A-Za-z0-9-]{8,40})$/.exec(hash)?.[1] ?? null;
   const signIn = createSignIn({
-    document, fetch, methods,
+    document, fetch, methods, go: url => location.assign(url),
     returnTo: () => wanted && routePattern.test(wanted) ? wanted : null,
-    async signedIn() {
+    invitation: () => invitationIn(location.hash),
+    async signedIn(organization) {
       await refresh();
       if (person) signIn.clear();
-      const target = wanted && routePattern.test(wanted) ? wanted : '#/';
+      let target = wanted && routePattern.test(wanted) ? wanted : '#/';
+      if (organization?.address) {
+        // The sign-up used an invitation, so the person is in already; the page asked for was the invitation itself.
+        arrived.address = organization.address;
+        arrived.notes.push(notice('ok', 'You joined the organization ' + organization.name + '.'));
+        target = '#/org/' + organization.address;
+      }
       wanted = null;
       if (location.hash === target) route();
       else location.hash = target;
@@ -57,6 +67,15 @@ export async function start(context) {
   };
   const directory = createDirectory({document, fetch, storage, go});
   const people = createPeople({document, fetch, go});
+  const join = createJoin({
+    document, fetch,
+    joined(organization, now) {
+      arrived.address = organization.address;
+      arrived.notes.push(now ? notice('ok', 'You joined the organization ' + organization.name + '.')
+        : notice('info', 'You are in ' + organization.name + ' already, so your role stays as it was.'));
+      go('#/org/' + organization.address, true);
+    },
+  });
   const account = createAccount({
     document, fetch, methods, storage,
     chooseTheme: choice => chooseTheme({document, storage}, choice),
@@ -112,6 +131,8 @@ export async function start(context) {
   let open = false;
   /** The address the directory shows now, so a repeated route does not reload it. */
   let desked = null;
+  /** The invitation page shown now, so a repeated route does not ask the server again. */
+  let joining = null;
   /** What a provider sign-in with an invitation said, told once on the first directory page. */
   const arrived = {address: null, notes: []};
   /** The project whose report is open, so a repeated route does not reload it. */
@@ -122,6 +143,8 @@ export async function start(context) {
   /** What the address asks a signed-in person to see: the account, the old report page, a project's evidence, or the directory. */
   function view() {
     const here = location.hash;
+    const invitation = invitationIn(here);
+    if (invitation || /^#\/join\//.test(here)) return {name: 'join', code: invitation ?? ''};
     if (!person) return {name: 'entry'};
     if (here === '#/account') return {name: 'account'};
     if (here === '#/report') return {name: 'report'};
@@ -143,9 +166,11 @@ export async function start(context) {
   /** Shows the page the address asks for and hides the others. */
   function route() {
     const here = location.hash;
-    const {name, project, organization, people: crowd} = view();
+    const {name, project, organization, people: crowd, code} = view();
     const showReport = name === 'entry' || name === 'report' || name === 'evidence';
-    byId('entry').hidden = !showReport;
+    byId('entry').hidden = !(showReport || (name === 'join' && !person));
+    byId('intro').hidden = name === 'join';
+    byId('join').hidden = name !== 'join';
     byId('reports').hidden = !showReport;
     byId('connection').hidden = !(name === 'entry' || name === 'report');
     byId('account').hidden = name !== 'account';
@@ -158,6 +183,12 @@ export async function start(context) {
     open = name === 'account';
     if (name === 'desk' && desked !== here) (crowd ? people.show(crowd) : directory.show(organization ?? arrived.address, arrived.notes.splice(0)));
     desked = name === 'desk' ? here : null;
+    if (name === 'join' && joining !== here + Boolean(person)) {
+      join.show(code, Boolean(person));
+      // A signed-out visitor's sign-in panel must know the invitation, so it is drawn again for it.
+      if (!person && code) signIn.show(null);
+    }
+    joining = name === 'join' ? here + Boolean(person) : null;
     if (name === 'evidence' && evidence !== project) report.openProject(project);
     evidence = name === 'evidence' ? project : null;
   }

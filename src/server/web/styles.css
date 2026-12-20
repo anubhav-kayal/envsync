@@ -213,3 +213,5 @@ form.inline { align-items: end; }
 .twice { display: inline-flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 input[type="search"] { width: 100%; }
 main a:not(.primary):not(.action) { color: var(--action); }
+.join { max-width: 48rem; margin: 0 auto 1.5rem; }
+.join ~ .entry:has(.sign-in:not([hidden])) { grid-template-columns: minmax(0, 48rem); justify-content: center; }
