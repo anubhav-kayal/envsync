@@ -2,6 +2,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {addressBucket, clientAddress} from './client-address.mjs';
 import {bucketKey, rules} from './limits.mjs';
 import {codeDigest, normalizeCode} from './operator.mjs';
+import {claimOrganizations} from './organizations.mjs';
 import {checkPassword, PasswordBusy, PasswordRejected} from './passwords.mjs';
 import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem, sessionCookie, sessionCookieName} from './sessions.mjs';
 
@@ -217,7 +218,7 @@ export function postgresPeople(store) {
     /**
      * Creates a person with a password. With a setup `code` the code is spent in the same transaction, so a
      * clash on the address leaves it usable and two people racing for one code cannot both succeed.
-     * Returns the new id (and the organizations the code names), or null when the code is not live.
+     * Returns the new id, the organizations the code names and those now claimed, or null when the code is not live.
      * @param {{email: string, name: string, hash: string, code?: string | null}} input
      */
     async register({email, name, hash, code = null}) {
@@ -239,7 +240,9 @@ export function postgresPeople(store) {
           throw new AddressTaken();
         }
         await client.query('INSERT INTO envsync_credentials(user_id, password_hash) VALUES ($1, $2)', [id, hash]);
-        return {id, organizations};
+        // The organizations the operator named on the code become this person's, in the same transaction.
+        const claimed = await claimOrganizations(client, id, name, organizations);
+        return {id, organizations, claimed};
       });
     },
 

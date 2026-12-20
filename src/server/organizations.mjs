@@ -36,6 +36,37 @@ const shape = row => ({id: row.id, address: row.address, name: row.name, role: r
 const columns = 'o.id, o.address, o.name, o.require_second_factor AS "requireSecondFactor"';
 
 /**
+ * Makes `userId` the owner of each named organization that has no owner, creating one that does not exist yet.
+ * An organization that already has an owner is left alone: a setup code cannot take one over. Runs inside the
+ * transaction that spends the setup code, so the code and the claims succeed or fail together.
+ * @param {import('pg').PoolClient} client one transaction, with the person's own user scope set
+ * @param {string} userId
+ * @param {string} personName the name to record as the one who claimed
+ * @param {string[]} names the organization names the operator put on the code
+ * @returns {Promise<{id: string, address: string, created: boolean}[]>} the organizations now owned
+ */
+export async function claimOrganizations(client, userId, personName, names) {
+  const claimed = [];
+  const actor = personPrincipal(userId, personName);
+  await client.query("SELECT set_config('envsync.claim', 'on', true)");
+  for (const name of names) {
+    const address = cleanAddress(name) ?? addressFromName(name);
+    if (!address) continue;
+    const fresh = randomUUID();
+    await client.query("SELECT set_config('envsync.organization', $1, true)", [fresh]);
+    const {rowCount: created} = await client.query('INSERT INTO envsync_organizations(id, address, name) VALUES ($1, $2, $3) ON CONFLICT (address) DO NOTHING', [fresh, address, name]);
+    const {rows: [found]} = await client.query('SELECT id FROM envsync_organizations WHERE address = $1', [address]);
+    await client.query("SELECT set_config('envsync.organization', $1, true)", [found.id]);
+    const {rowCount} = await client.query("INSERT INTO envsync_members(organization_id, user_id, role) VALUES ($1, $2, 'owner') ON CONFLICT DO NOTHING", [found.id, userId]);
+    if (!rowCount) continue;
+    await recordOrganizationEvent(client, found.id, {actor, action: 'organization.claimed', subject: {kind: 'organization', id: found.id, label: name}, detail: {created: created === 1}});
+    claimed.push({id: found.id, address, created: created === 1});
+  }
+  await client.query("SELECT set_config('envsync.claim', '', true)");
+  return claimed;
+}
+
+/**
  * Organizations in PostgreSQL. Every call names the person acting: they must be a member to see an
  * organization at all, and what else they may do comes from authorize(), read inside the same transaction
  * as the change so a role that has just changed is never acted on from a stale read.
