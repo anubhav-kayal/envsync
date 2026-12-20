@@ -17,6 +17,9 @@ export const rules = {
   // entered again; across every waiting sign-in one person gets twenty wrong codes in 15 minutes.
   secondStep: {max: 5, window: 900, block: 900},
   secondStepUser: {max: 20, window: 900, block: 900},
+  // Verify on a session: five wrong codes lock that session for 15 minutes, and twenty across a person's sessions lock them.
+  verifySession: {max: 5, window: 900, block: 900},
+  verifyUser: {max: 20, window: 900, block: 900},
   // A first password costs a hash each time, so a session may try it only a few times an hour, success or not.
   firstPassword: {max: 5, window: 3600, block: 3600},
   // Creating accounts and spending codes, counted per address whether or not they succeed.

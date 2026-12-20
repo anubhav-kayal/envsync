@@ -1,4 +1,5 @@
 import {createRouteRunner} from './api-routes.mjs';
+import {bucketKey, rules} from './limits.mjs';
 import {FactorsUnavailable} from './factors.mjs';
 import {base32Encode, otpauthUri} from './totp.mjs';
 
@@ -25,6 +26,28 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
     {method: 'GET', pattern: /^\/v1\/me\/factors$/, body: false, async run({userId, done}) {
       const authenticator = await factors.totp.status(userId);
       done(200, {available: factors.available, authenticator, recovery: await factors.recovery.remaining(userId)});
+    }},
+    // Verify: prove the second factor again on this session, which unlocks protected actions on it for ten minutes.
+    {method: 'POST', pattern: /^\/v1\/me\/verify$/, body: true, async run({userId, session, input, done, fail}) {
+      if (!await factors.hasFactor(userId)) return fail(409, 'You have no second factor to check. Set one up first', 'no_factor');
+      const authenticator = typeof input.code === 'string';
+      if (authenticator === (typeof input.recovery === 'string')) return fail(400, 'Send an authenticator code or a recovery code', 'code');
+      // Wrong codes are counted for this session and for the person across sessions, so a stolen cookie cannot guess.
+      const buckets = limits ? [[bucketKey('verify-session', session.digest), rules.verifySession], [bucketKey('verify-user', userId), rules.verifyUser]] : [];
+      let held = 0;
+      for (const [key] of buckets) held = Math.max(held, await limits.check(key));
+      if (held) return fail(429, 'Too many attempts. Wait a while before trying again', 'rate_limited', {'retry-after': String(held)});
+      const good = await guarded(fail, () => authenticator ? factors.totp.verify(userId, input.code) : factors.recovery.spend(userId, input.recovery));
+      if (good === undefined) return;
+      if (!good) {
+        let after = 0;
+        for (const [key, rule] of buckets) after = Math.max(after, await limits.fail(key, rule));
+        if (after) return fail(429, 'Too many attempts. Wait a while before trying again', 'rate_limited', {'retry-after': String(after)});
+        return fail(401, 'That code is not valid, or it was already used. Wait for the next code from your app', 'code');
+      }
+      if (limits) await limits.clear(bucketKey('verify-session', session.digest));
+      if (!await sessions.verify(session.digest)) return fail(401, 'Sign in to continue', 'signin');
+      done(200, {ok: true, ...(authenticator ? {} : {recovery: await factors.recovery.remaining(userId)})});
     }},
     {method: 'POST', pattern: /^\/v1\/me\/factors\/authenticator$/, body: false, recent: true, spend: 'factorSetup', async run({userId, done, fail}) {
       if (!factors.available) return fail(503, unavailable, 'unavailable');

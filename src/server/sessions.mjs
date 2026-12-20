@@ -98,7 +98,8 @@ export function postgresSessions(store) {
      * the credentials row is locked in the same transaction, so a password change cannot slip in between
      * checking the password and starting the session (a change that follows ends this session too).
      * Returns null, and makes nothing, when the password has changed since.
-     * With `secondFactor` the session records that the person has also passed a second factor, now.
+     * With `secondFactor` the session records that the person has also passed a second factor, now, and counts as
+     * verified for ten minutes: the code that just signed them in is a fresh second factor.
      * @param {{label?: string, address?: string | null, passwordHash?: string, secondFactor?: boolean}} [details]
      */
     async create(userId, {label = '', address = null, passwordHash = undefined, secondFactor = false} = {}) {
@@ -109,9 +110,10 @@ export function postgresSessions(store) {
           if (rowCount !== 1) return false;
         }
         await client.query(`
-          INSERT INTO envsync_sessions(digest, user_id, expires_at, label, address, second_factor_at)
-          VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5, CASE WHEN $6::boolean THEN now() END)`,
-        [tokenDigest(token), userId, idleSeconds, label.slice(0, 200), address, secondFactor]);
+          INSERT INTO envsync_sessions(digest, user_id, expires_at, label, address, second_factor_at, verified_until)
+          VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5, CASE WHEN $6::boolean THEN now() END,
+            CASE WHEN $6::boolean THEN now() + make_interval(secs => $7) END)`,
+        [tokenDigest(token), userId, idleSeconds, label.slice(0, 200), address, secondFactor, verifySeconds]);
         return true;
       });
       return made ? token : null;

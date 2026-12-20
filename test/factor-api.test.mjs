@@ -94,5 +94,70 @@ test('removal and renewal need a recent sign-in, and renewal needs a factor', as
 });
 
 test('the metrics name the factor routes in one group and never a secret', () => {
-  for (const path of ['/v1/me/factors', '/v1/me/factors/authenticator', '/v1/me/factors/authenticator/confirm', '/v1/me/factors/recovery']) assert.equal(metricRoute(path), 'factors');
+  for (const path of ['/v1/me/factors', '/v1/me/factors/authenticator', '/v1/me/factors/authenticator/confirm', '/v1/me/factors/recovery', '/v1/me/verify']) assert.equal(metricRoute(path), 'factors');
+});
+
+/** The Verify route over fakes: `good` says which codes pass, `verified` records the sessions that were verified. */
+function serveVerify({factor = true, good = code => code === '123456', limits = undefined} = {}) {
+  const verified = [];
+  const factors = {
+    available: true, hasFactor: async () => factor,
+    totp: {verify: async (_user, code) => good(code)},
+    recovery: {spend: async (_user, code) => code === 'aaaa-1111', remaining: async () => ({left: 7, low: false})},
+  };
+  const sessions = {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', digest: 'd1', authenticatedAt: new Date()} : null, verify: async digest => { verified.push(digest); return true; }};
+  const server = application({projects: new Map(), store: {}, organizations: createFactorApi({factors, people: {account: async () => ({})}, sessions, origin, limits})});
+  const post = body => new Promise(resolve => {
+    const headers = {cookie, origin, 'content-type': 'application/json'};
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {method: 'POST', url: '/v1/me/verify', headers});
+    server.emit('request', request, {writeHead(status) { this.status = status; }, end(text) { resolve({status: this.status, body: text ? JSON.parse(text) : null}); }});
+  });
+  return {post, verified};
+}
+
+/** An in-memory limit store with the same calls as the real one. */
+function memoryLimits() {
+  const failures = new Map();
+  return {
+    check: async key => (failures.get(key) ?? 0) >= 5 ? 900 : 0,
+    fail: async (key, rule) => { failures.set(key, (failures.get(key) ?? 0) + 1); return failures.get(key) >= rule.max ? rule.block : 0; },
+    clear: async key => { failures.delete(key); },
+  };
+}
+
+test('Verify with a good code marks only the calling session, and answers without secrets', async () => {
+  const {post, verified} = serveVerify();
+  const done = await post({code: '123456'});
+  assert.deepEqual([done.status, done.body], [200, {ok: true}]);
+  assert.deepEqual(verified, ['d1']);
+});
+
+test('Verify with a recovery code spends it and says how many are left', async () => {
+  const {post, verified} = serveVerify();
+  assert.deepEqual((await post({recovery: 'aaaa-1111'})).body, {ok: true, recovery: {left: 7, low: false}});
+  assert.deepEqual(verified, ['d1']);
+});
+
+test('Verify with a wrong code, both kinds of code or none, or a person with no factor, verifies nothing', async () => {
+  const {post, verified} = serveVerify();
+  assert.equal((await post({code: '000000'})).body.code, 'code');
+  assert.equal((await post({recovery: 'wrong'})).status, 401);
+  assert.equal((await post({code: '123456', recovery: 'aaaa-1111'})).body.code, 'code');
+  assert.equal((await post({})).status, 400);
+  assert.equal((await serveVerify({factor: false}).post({code: '123456'})).body.code, 'no_factor');
+  assert.deepEqual(verified, []);
+});
+
+test('five wrong Verify codes lock that session, even against the right one, and say how long', async () => {
+  const {post, verified} = serveVerify({limits: memoryLimits()});
+  for (let tries = 0; tries < 4; tries += 1) assert.equal((await post({code: '000000'})).status, 401);
+  assert.equal((await post({code: '000000'})).status, 429);
+  const locked = await post({code: '123456'});
+  assert.equal(locked.status, 429);
+  assert.deepEqual(verified, []);
+});
+
+test('a missing key file is an answer, not a crash, for Verify', async () => {
+  const {post} = serveVerify({good: () => { throw new FactorsUnavailable(); }});
+  assert.equal((await post({code: '123456'})).body.code, 'unavailable');
 });
