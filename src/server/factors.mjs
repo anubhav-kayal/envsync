@@ -94,6 +94,7 @@ export function postgresFactors(store, keyring, now = Date.now, passkeys = undef
       confirm(userId, code) {
         const ring = need();
         return store.within(mine(userId), async client => {
+          await client.query('SELECT 1 FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
           const {rows: [row]} = await client.query('SELECT pending FROM envsync_totp WHERE user_id = $1 AND pending IS NOT NULL FOR UPDATE', [userId]);
           if (!row) return 'none';
           const step = matchStep(ring.open(row.pending, context(userId, 'pending')), code, now());
@@ -123,6 +124,8 @@ export function postgresFactors(store, keyring, now = Date.now, passkeys = undef
 
       /** Removes the authenticator and any setup waiting. True when there was one. */
       remove: userId => store.within(mine(userId), async client => {
+        // Removals of one person's factors run one after the other, so each sees what the last one left.
+        await client.query('SELECT 1 FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
         const {rowCount} = await client.query('DELETE FROM envsync_totp WHERE user_id = $1', [userId]);
         await refreshHasFactor(client, userId);
         await keepLastFactor(client, userId);

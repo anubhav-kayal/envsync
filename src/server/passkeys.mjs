@@ -95,6 +95,8 @@ export function postgresPasskeys(store, {origin, name = 'EnvSync'}) {
 
     /** Removes one passkey. True when it was the person's. */
     remove: (userId, id) => store.within(mine(userId), async client => {
+      // Removals of one person's factors run one after the other, so each sees what the last one left.
+      await client.query('SELECT 1 FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
       const {rowCount} = await client.query('DELETE FROM envsync_passkeys WHERE id = $1 AND user_id = $2', [String(id).slice(0, 1024), userId]);
       await refreshHasFactor(client, userId);
       await keepLastFactor(client, userId);

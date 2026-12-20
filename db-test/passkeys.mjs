@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomBytes, randomUUID} from 'node:crypto';
 import {after, before, test} from 'node:test';
 import {postgresFactors} from '../src/server/factors.mjs';
+import {createKeyring, parseKeyFile} from '../src/server/keyring.mjs';
 import {migrate} from '../src/server/migrations.mjs';
 import {passkeyLimit, postgresPasskeys} from '../src/server/passkeys.mjs';
 import {postgresStore} from '../src/server/store.mjs';
+import {hotp, stepAt} from '../src/server/totp.mjs';
 import {softPasskey} from '../test/lib/soft-passkey.mjs';
 import {freshDatabase} from './lib/database.mjs';
 
@@ -114,4 +116,21 @@ test('one passkey left keeps the second factor', async () => {
   await enrol(id, 'Two');
   await passkeys.remove(id, key.id);
   assert.equal(await factors.hasFactor(id), true);
+});
+
+test('removing the last two factors at the same time leaves no factor and no recovery codes', async () => {
+  const keyring = createKeyring(parseKeyFile({active: 'k1', keys: {k1: randomBytes(32).toString('base64')}}));
+  const both = postgresFactors(store, keyring, undefined, passkeys);
+  for (let round = 0; round < 8; round++) {
+    const id = await person();
+    const {key} = await enrol(id, 'Office key');
+    await both.totp.begin(id);
+    const {rows: [row]} = await db.admin.query('SELECT pending FROM envsync_totp WHERE user_id = $1', [id]);
+    const code = hotp(keyring.open(row.pending, {purpose: 'totp', scope: id, name: 'pending'}), stepAt(Date.now()));
+    assert.equal(await both.totp.confirm(id, code), 'done');
+    assert.ok(await both.recovery.regenerate(id));
+    await Promise.all([both.totp.remove(id), passkeys.remove(id, key.id)]);
+    const {rows: [left]} = await db.admin.query(`SELECT has_factor, (SELECT count(*)::int FROM envsync_recovery_codes WHERE user_id = $1) AS codes FROM envsync_users WHERE id = $1`, [id]);
+    assert.deepEqual(left, {has_factor: false, codes: 0}, 'round ' + round);
+  }
 });
