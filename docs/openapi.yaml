@@ -1400,13 +1400,80 @@ paths:
                 password: {type: string, maxLength: 256}
       responses:
         '200':
-          $ref: '#/components/responses/SessionStarted'
+          description: >
+            Signed in, or, for a person with a second factor, `{"second_step": true, "methods": [...]}` and only a
+            half-signed-in cookie (`__Host-envsync-second`) that `/auth/second` accepts and nothing else does.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [ok]
+                    properties: {ok: {type: boolean}}
+                  - type: object
+                    required: [second_step, methods]
+                    properties:
+                      second_step: {type: boolean}
+                      methods: {type: array, items: {enum: [authenticator, recovery]}}
         '401':
           $ref: '#/components/responses/Credentials'
         '403':
           $ref: '#/components/responses/WrongOrigin'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /auth/second:
+    post:
+      summary: Finish a sign-in with a second factor
+      description: >
+        Accounts mode only. Needs the half-signed-in cookie that password or provider sign-in set. Send either an
+        authenticator `code` or a `recovery` code, not both. A wait lasts ten minutes and ends after five wrong codes,
+        so the password must be entered again; twenty wrong codes for one person in 15 minutes block them for 15 minutes.
+        An authenticator code works once: its step and any earlier one are refused afterwards, however many requests
+        race. A recovery code is spent once. The session that starts records when the second factor was passed.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: {type: string, description: Six digits from the authenticator app. Spaces are ignored.}
+                recovery: {type: string, description: One of eight recovery codes, four groups of four characters.}
+      responses:
+        '200':
+          description: >
+            Signed in. A spent recovery code also returns `recovery` with how many remain and whether that is few.
+            Anything the first step kept for the page, such as `returnTo`, comes back too.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {type: boolean}
+                  recovery:
+                    type: object
+                    properties: {left: {type: integer}, low: {type: boolean}}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          description: The code is not valid (code `code`), or the wait has ended (code `expired`)
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Authenticator codes cannot be checked because there is no key file (code `unavailable`)
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
   /auth/register:
     post:
       summary: Create an account with a password

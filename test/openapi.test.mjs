@@ -21,7 +21,7 @@ function operations() {
 
 const accountRoutes = [
   'GET /v1/auth/methods',
-  'POST /auth/password', 'POST /auth/register', 'POST /auth/recover', 'POST /auth/logout',
+  'POST /auth/password', 'POST /auth/second', 'POST /auth/register', 'POST /auth/recover', 'POST /auth/logout',
   'GET /auth/login', 'GET /auth/callback', 'POST /auth/oidc/start', 'GET /auth/oidc/pending', 'POST /auth/oidc/continue', 'POST /auth/oidc/link',
   'GET /v1/me', 'PATCH /v1/me', 'PUT /v1/me/password', 'POST /v1/me/password', 'POST /v1/me/reauth',
   'GET /v1/me/sessions', 'DELETE /v1/me/sessions', 'DELETE /v1/me/sessions/{id}',
