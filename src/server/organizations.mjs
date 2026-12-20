@@ -1,0 +1,133 @@
+import {randomUUID} from 'node:crypto';
+import {recordOrganizationEvent} from './activity.mjs';
+import {authorize} from './authorize.mjs';
+import {personPrincipal} from './principal.mjs';
+
+/** A person may own at most this many organizations, so one account cannot fill the directory. */
+export const ownedLimit = 20;
+
+/** The organization address is taken by another organization. */
+export class AddressInUse extends Error {}
+/** The person already owns as many organizations as allowed. */
+export class OwnedLimit extends Error {}
+
+/** An organization role as the one authorize() knows: a plain member can see the organization and nothing more. */
+export const organizationRole = role => role === 'member' ? 'viewer' : role;
+
+/** A display name: 1 to 100 characters, no control characters. Null when it is not one. */
+export function cleanName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return name && [...name].length <= 100 && !/[\u0000-\u001f\u007f]/.test(name) ? name : null;
+}
+
+/** An address as written in a URL or typed by a person: lower-case letters, digits, dot, hyphen, underscore. Null when it is not one. */
+export function cleanAddress(value) {
+  const address = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return /^[a-z0-9][a-z0-9._-]{0,99}$/.test(address) ? address : null;
+}
+
+/** The address suggested by a name: "Acme Payments" becomes "acme-payments". Null when nothing usable is left. */
+export function addressFromName(name) {
+  const slug = name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+|-+$/g, '').slice(0, 100);
+  return cleanAddress(slug);
+}
+
+const shape = row => ({id: row.id, address: row.address, name: row.name, role: row.role, requireSecondFactor: row.requireSecondFactor});
+const columns = 'o.id, o.address, o.name, o.require_second_factor AS "requireSecondFactor"';
+
+/**
+ * Organizations in PostgreSQL. Every call names the person acting: they must be a member to see an
+ * organization at all, and what else they may do comes from authorize(), read inside the same transaction
+ * as the change so a role that has just changed is never acted on from a stale read.
+ * Results are `{decision: 'hide' | 'forbid'}` when the person may not, so the route can answer 404 or 403.
+ * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
+ */
+export function postgresOrganizations(store) {
+  /**
+   * Runs `work` with the person's role in the organization (null when they are not in it) and the name to record.
+   * @template T
+   * @param {string} userId
+   * @param {string} id
+   * @param {(client: import('pg').PoolClient, who: {role: string | null, actor: import('./principal.mjs').Principal}) => Promise<T>} work
+   */
+  const inOrganization = (userId, id, work) => store.within({'envsync.user': userId, 'envsync.organization': id}, async client => {
+    const {rows: [member]} = await client.query('SELECT role FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [id, userId]);
+    const {rows: [person]} = await client.query('SELECT name FROM envsync_users WHERE id = $1', [userId]);
+    return work(client, {role: member?.role ?? null, actor: personPrincipal(userId, person?.name)});
+  });
+  const decide = (role, action) => authorize({kind: 'person', role: role ? organizationRole(role) : null}, action);
+  const addressTaken = error => error?.code === '23505' && String(error.constraint).includes('address');
+
+  return {
+    /** The organizations the person belongs to, with their role in each. */
+    list: userId => store.within({'envsync.user': userId}, async client => {
+      const {rows} = await client.query(`SELECT ${columns}, m.role FROM envsync_organizations o
+        JOIN envsync_members m ON m.organization_id = o.id WHERE m.user_id = $1 ORDER BY o.name, o.id`, [userId]);
+      return rows.map(shape);
+    }),
+
+    /** One organization the person belongs to, or null. */
+    get: (userId, id) => store.within({'envsync.user': userId, 'envsync.organization': id}, async client => {
+      const {rows: [row]} = await client.query(`SELECT ${columns}, m.role FROM envsync_organizations o
+        JOIN envsync_members m ON m.organization_id = o.id WHERE o.id = $1 AND m.user_id = $2`, [id, userId]);
+      return row ? shape(row) : null;
+    }),
+
+    /**
+     * Makes an organization with the person as its owner. Throws AddressInUse or OwnedLimit.
+     * @param {string} userId
+     * @param {{name: string, address: string}} input
+     * @param {string | null} [from] the caller's network address, for the record
+     */
+    async create(userId, {name, address}, from = null) {
+      const id = randomUUID();
+      try {
+        return await inOrganization(userId, id, async (client, {actor}) => {
+          const {rows: [owned]} = await client.query("SELECT count(*)::int AS n FROM envsync_members WHERE user_id = $1 AND role = 'owner'", [userId]);
+          if (owned.n >= ownedLimit) throw new OwnedLimit();
+          await client.query('INSERT INTO envsync_organizations(id, address, name) VALUES ($1, $2, $3)', [id, address, name]);
+          await client.query("INSERT INTO envsync_members(organization_id, user_id, role) VALUES ($1, $2, 'owner')", [id, userId]);
+          await recordOrganizationEvent(client, id, {actor, action: 'organization.created', subject: {kind: 'organization', id, label: name}, detail: {address}, address: from});
+          return {id, address, name, role: 'owner', requireSecondFactor: false};
+        });
+      } catch (error) {
+        if (addressTaken(error)) throw new AddressInUse();
+        throw error;
+      }
+    },
+
+    /**
+     * Renames an organization (administrators) and changes its address (owner only). Either may be absent.
+     * @param {string} userId
+     * @param {string} id
+     * @param {{name?: string, address?: string}} changes
+     * @param {string | null} [from]
+     */
+    async update(userId, id, changes, from = null) {
+      try {
+        return await inOrganization(userId, id, async (client, {role, actor}) => {
+          if (!role) return {decision: 'hide'};
+          for (const [field, action] of [['name', 'organization.edit'], ['address', 'organization.address']]) {
+            if (changes[field] === undefined) continue;
+            const decision = decide(role, action);
+            if (decision !== 'allow') return {decision};
+          }
+          const {rows: [before]} = await client.query('SELECT address, name FROM envsync_organizations WHERE id = $1 FOR UPDATE', [id]);
+          const name = changes.name ?? before.name;
+          const address = changes.address ?? before.address;
+          await client.query('UPDATE envsync_organizations SET name = $2, address = $3 WHERE id = $1', [id, name, address]);
+          if (name !== before.name) {
+            await recordOrganizationEvent(client, id, {actor, action: 'organization.renamed', subject: {kind: 'organization', id, label: name}, detail: {from: before.name}, address: from});
+          }
+          if (address !== before.address) {
+            await recordOrganizationEvent(client, id, {actor, action: 'organization.address_changed', subject: {kind: 'organization', id, label: name}, detail: {from: before.address, to: address}, address: from});
+          }
+          return {decision: 'allow'};
+        });
+      } catch (error) {
+        if (addressTaken(error)) throw new AddressInUse();
+        throw error;
+      }
+    },
+  };
+}
