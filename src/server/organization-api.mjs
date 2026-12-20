@@ -1,3 +1,4 @@
+import {parseActivityQuery, activityItem} from './activity.mjs';
 import {answer, createRouteRunner, forbidden} from './api-routes.mjs';
 import {memberRoles} from './org-members.mjs';
 import {AddressInUse, OwnedLimit, addressFromName, cleanAddress, cleanName} from './organizations.mjs';
@@ -22,7 +23,7 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
    * Each route: method, path pattern, whether it carries a JSON body, whether it needs a recent sign-in, and what it does.
    * `run` answers through `done(status, body)` or `fail(status, title, code)`.
    * @type {{method: string, pattern: RegExp, body: boolean, recent?: boolean,
-   *   run(call: {userId: string, id: string, target: string, input: any, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void>}[]}
+   *   run(call: {userId: string, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void>}[]}
    */
   const routes = [
     {method: 'GET', pattern: /^\/v1\/organizations$/, body: false, run: async ({userId, done}) => done(200, {items: await data.list(userId)})},
@@ -63,6 +64,14 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
         if (error instanceof AddressInUse) return fail(409, 'That address is already used', 'address_taken');
         throw error;
       }
+    }},
+    {method: 'GET', pattern: new RegExp('^/v1/organizations/' + identifier + '/activity$'), body: false, async run({userId, id, query, done, fail}) {
+      const filter = parseActivityQuery(query);
+      if (!filter) return fail(400, 'Invalid activity filter', 'filter');
+      const outcome = await data.activity(userId, id, filter);
+      if (outcome.decision === 'hide') return fail(404, 'Resource not found', 'not_found');
+      if (outcome.decision === 'forbid') return fail(403, forbidden, 'forbidden');
+      done(200, {items: outcome.items.map(activityItem), next: outcome.next});
     }},
     {method: 'DELETE', pattern: new RegExp('^/v1/organizations/' + identifier + '$'), body: false, recent: true, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
     {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/transfer$'), body: true, recent: true, async run({userId, id, input, from, done, fail}) {

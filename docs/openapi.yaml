@@ -420,6 +420,30 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {description: 'Not the owner (forbidden) or the sign-in is too old (recent_signin)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/activity:
+    get:
+      summary: Everything recorded in an organization, newest first
+      description: Administrators and the owner only. People, invitations, workspaces and projects, and who changed them. Entries never contain credentials or values.
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {in: query, name: before, description: Cursor from the previous page's next field, schema: {type: string}}
+        - {in: query, name: action, description: 'Exact action, for example member.removed', schema: {type: string}}
+        - {in: query, name: actor, description: 'Actor kind, person or file_credential', schema: {type: string}}
+        - {in: query, name: since, schema: {type: string, format: date-time}}
+        - {in: query, name: until, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: One page of activity, in the same shape as a project's
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object}}, next: {type: [string, 'null']}}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
   /v1/organizations/{organization}/members:
     get:
       summary: The people of an organization

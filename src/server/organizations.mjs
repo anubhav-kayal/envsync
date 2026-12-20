@@ -203,6 +203,30 @@ export function postgresOrganizations(store) {
     }),
 
     /**
+     * Everything recorded in the organization, newest first, one page: its people and invitations, workspaces,
+     * projects, and the changes made to them. Administrators and the owner may read it. `next` is the cursor
+     * for the following page, or null at the end.
+     * @param {string} userId
+     * @param {string} id
+     * @param {{limit: number, before: string | null, action: string | null, actorKind: string | null, since: string | null, until: string | null}} filter
+     */
+    activity: (userId, id, {limit, before, action, actorKind, since, until}) => inOrganization(userId, id, async (client, {role}) => {
+      if (!role) return {decision: 'hide'};
+      const decision = decide(role, 'activity.read_all');
+      if (decision !== 'allow') return {decision};
+      const {rows} = await client.query(`SELECT id, occurred_at AS "occurredAt",
+          actor_kind AS "actorKind", actor_id AS "actorId", actor_label AS "actorLabel", action,
+          subject_kind AS "subjectKind", subject_id AS "subjectId", subject_label AS "subjectLabel", detail, address
+        FROM envsync_activity
+        WHERE organization_id = $1 AND ($2::bigint IS NULL OR id < $2) AND ($3::text IS NULL OR action = $3)
+          AND ($4::text IS NULL OR actor_kind = $4) AND ($5::timestamptz IS NULL OR occurred_at >= $5)
+          AND ($6::timestamptz IS NULL OR occurred_at <= $6)
+        ORDER BY id DESC LIMIT $7`, [id, before, action, actorKind, since, until, limit + 1]);
+      const page = rows.slice(0, limit);
+      return {decision: 'allow', items: page, next: rows.length > limit ? String(page[page.length - 1].id) : null};
+    }),
+
+    /**
      * Deletes an organization with its people, workspaces, projects and their data (owner only). The row is locked
      * and the caller's role read again under the lock, so a transfer that has just happened is respected.
      * The record that it happened is kept, under the organization's id.

@@ -20,7 +20,7 @@ export function answer(outcome, done, fail, problems = {}) {
  * Each route is {method, pattern, body (carries JSON), recent (needs a recent sign-in), run}; `run` answers through
  * `done(status, body)` or `fail(status, title, code)` and receives the first two captures as `id` and `target`.
  * @param {{routes: {method: string, pattern: RegExp, body: boolean, recent?: boolean,
- *   run(call: {userId: string, id: string, target: string, input: any, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void | unknown>}[],
+ *   run(call: {userId: string, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void | unknown>}[],
  *   sessions: {find(token: string | undefined): Promise<{userId: string, authenticatedAt: Date | string} | null>},
  *   origin: string, trustedProxies?: {trusts(address: string): boolean}}} options
  */
@@ -50,7 +50,7 @@ export function createRouteRunner({routes, sessions, origin, trustedProxies}) {
       }
       const [, id = '', target = ''] = /** @type {RegExpExecArray} */ (route.pattern.exec(url.pathname));
       const from = trustedProxies ? clientAddress(request, trustedProxies) : null;
-      await route.run({userId: session.userId, id, target, input, from, done: (status, body) => reply(response, status, body), fail});
+      await route.run({userId: session.userId, id, target, input, query: url.searchParams, from, done: (status, body) => reply(response, status, body), fail});
       return true;
     },
   };

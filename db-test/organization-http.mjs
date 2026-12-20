@@ -53,6 +53,7 @@ test('another person finds nothing, and cannot tell a real organization from a m
 });
 
 test('a person who has not signed in gets 401, and a change from another origin is refused', async () => {
+  await db.admin.query('DELETE FROM envsync_limits');
   const ann = await person('Anna');
   const out = await boot(store);
   assert.equal((await out.get('/v1/organizations')).status, 401);
@@ -94,4 +95,39 @@ test('people are listed, re-roled, removed and leave through the routes', async 
   assert.equal((await bob.post(base + '/leave')).status, 200);
   assert.equal((await bob.get(base)).status, 404);
   assert.deepEqual((await (await ann.get(base + '/members')).json()).items.map(item => item.role), ['owner']);
+});
+
+test('the record of everything in an organization is read by administrators and the owner only, with filters and pages', async () => {
+  await db.admin.query('DELETE FROM envsync_limits');
+  const ann = await person('Annl');
+  const org = await (await ann.post('/v1/organizations', {name: 'Ledgered'})).json();
+  const bob = await person('Bobbie');
+  const stranger = await person('Strange');
+  const bobId = (await (await bob.get('/v1/me')).json()).id;
+  await db.admin.query("INSERT INTO envsync_members(organization_id, user_id, role) VALUES ($1, $2, 'member')", [org.id, bobId]);
+  const base = '/v1/organizations/' + org.id;
+  await ann.send('PATCH', base, {name: 'Ledgered Ltd'});
+  await ann.send('PATCH', base + '/members/' + bobId, {role: 'administrator'});
+  await ann.send('PATCH', base + '/members/' + bobId, {role: 'member'});
+
+  const all = await (await ann.get(base + '/activity')).json();
+  assert.deepEqual(all.items.map(item => item.action), ['member.role_changed', 'member.role_changed', 'organization.renamed', 'organization.created']);
+  assert.equal(all.items[0].actor.label, 'Annl');
+  assert.equal(all.next, null);
+  const page = await (await ann.get(base + '/activity?limit=2')).json();
+  assert.equal(page.items.length, 2);
+  assert.ok(page.next);
+  assert.deepEqual((await (await ann.get(base + '/activity?limit=2&before=' + page.next)).json()).items.map(item => item.action), ['organization.renamed', 'organization.created']);
+  assert.deepEqual((await (await ann.get(base + '/activity?action=organization.renamed')).json()).items.length, 1);
+  assert.equal((await ann.get(base + '/activity?limit=0')).status, 400);
+  assert.equal((await ann.get(base + '/activity?bogus=1')).status, 400);
+
+  assert.equal((await bob.get(base + '/activity')).status, 403, 'a plain member may not read it');
+  assert.equal((await stranger.get(base + '/activity')).status, 404, 'a stranger cannot tell the organization exists');
+  assert.equal((await stranger.get('/v1/organizations/nothing-here/activity')).status, 404);
+  const {rows} = await db.admin.query('SELECT 1 FROM envsync_activity WHERE organization_id = $1', [org.id]);
+  assert.equal(rows.length, 4, 'reading it records nothing');
+  // An administrator reads it too.
+  await ann.send('PATCH', base + '/members/' + bobId, {role: 'administrator'});
+  assert.equal((await bob.get(base + '/activity')).status, 200);
 });
