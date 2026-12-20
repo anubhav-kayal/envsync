@@ -35,6 +35,7 @@ export async function start(context) {
   const accountLink = new URLSearchParams(location.search).get('link');
   const signIn = createSignIn({
     document, fetch, methods,
+    returnTo: () => wanted && routePattern.test(wanted) ? wanted : null,
     async signedIn() {
       await refresh();
       if (person) signIn.clear();
@@ -115,8 +116,9 @@ export async function start(context) {
   await refresh(false);
   if (person && accountLink) location.hash = '#/account';
   if (!person) {
-    signIn.show(unreachable ? 'unavailable' : reason);
+    // Before the panel is drawn, so its provider link can come back to the page that was asked for.
     remember();
+    signIn.show(unreachable ? 'unavailable' : reason);
   } else report.sessionProjects(methods, false).catch(() => {});
   route();
 

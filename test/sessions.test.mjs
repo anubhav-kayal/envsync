@@ -88,3 +88,9 @@ test('a sign-in is recent for ten minutes, and never when its time is missing or
   assert.notEqual(recentProblem(null, now), null);
   assert.notEqual(recentProblem({authenticatedAt: 'garbage'}, now), null);
 });
+
+test('a return route is a dashboard fragment and nothing else', async () => {
+  const {returnRoute} = await import('../src/server/sessions.mjs');
+  for (const good of ['#/', '#/projects/billing', '#/account', '#/a.b-c_d/e']) assert.equal(returnRoute(good), good);
+  for (const bad of ['', '/', '#', '#projects', '//x', 'https://x', '#/a b', '#/a?b', '#/a#b', '#/\\x', '#/' + 'a'.repeat(199), null, undefined, 5, ['#/a']]) assert.equal(returnRoute(bad), null, String(bad));
+});

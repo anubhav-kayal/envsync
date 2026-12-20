@@ -44,6 +44,15 @@ export const sessionCookie = (token, seconds = absoluteSeconds) =>
 export const clearedSessionCookie = () => sessionCookie('', 0);
 
 /**
+ * A page of the dashboard a person may be sent back to after signing in: a fragment route of letters, digits,
+ * dot, hyphen, underscore and slash, such as "#/projects/billing". Anything else, including a path, another
+ * address or a longer value, is not one: null. It is the pattern the dashboard itself accepts.
+ */
+export function returnRoute(value) {
+  return typeof value === 'string' && value.length <= 200 && /^#\/[\w\-./]*$/.test(value) ? value : null;
+}
+
+/**
  * The check every cookie-authenticated change must pass before anything else is read: the Origin header
  * must equal the configured origin exactly (a missing one fails), and a JSON route must say it carries JSON.
  * Returns null when the request may go on, or the status, code and title to answer with.

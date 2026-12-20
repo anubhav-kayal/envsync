@@ -72,9 +72,9 @@ export async function boot(store, options = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   }));
   app.post = (path, body, extra = {}) => app.send('POST', path, body, extra);
-  /** A whole provider round trip with these claims; returns the callback response. */
-  app.signInWith = async claims => {
-    const start = await app.get('/auth/login');
+  /** A whole provider round trip with these claims; returns the callback response. `path` is where it starts. */
+  app.signInWith = async (claims, path = '/auth/login') => {
+    const start = await app.get(path);
     const location = new URL(start.headers.get('location'));
     app.nonce = location.searchParams.get('nonce');
     app.claims = claims;

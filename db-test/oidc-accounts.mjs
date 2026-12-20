@@ -202,3 +202,37 @@ test('a person who signs in by password has the projects of their linked identit
   assert.equal((await app.post('/auth/password', {email: 'pw@example.test', password: strong})).status, 200);
   assert.deepEqual((await (await app.get('/v1/me/projects')).json()).items, [{project: 'billing', role: 'maintainer'}]);
 });
+
+test('signing in through the provider returns to the page that was asked for, for a new person and a returning one', async () => {
+  const app = await boot();
+  const claims = {sub: 'subject-back', email: 'back@example.test', email_verified: true, name: 'Back'};
+  const first = await app.signInWith(claims, '/auth/login?return=' + encodeURIComponent('#/projects/billing'));
+  assert.equal(first.headers.get('location'), '/#/projects/billing');
+  app.jar.clear();
+  assert.equal((await app.signInWith(claims, '/auth/login?return=' + encodeURIComponent('#/account'))).headers.get('location'), '/#/account');
+  app.jar.clear();
+  for (const bad of ['https://example.invalid/', '//example.invalid', '/account', '#/a b']) {
+    assert.equal((await app.signInWith(claims, '/auth/login?return=' + encodeURIComponent(bad))).headers.get('location'), '/', bad);
+    app.jar.clear();
+  }
+  assert.equal((await app.signInWith(claims)).headers.get('location'), '/', 'without one it goes to the start page, as before');
+});
+
+test('a sign-in started by a script carries the page too, and a choice that is waiting keeps it', async () => {
+  const app = await boot();
+  const started = await app.post('/auth/oidc/start', {returnTo: '#/people'});
+  assert.equal(started.status, 200);
+  const location = new URL((await started.json()).url);
+  assert.equal(location.search.includes('people'), false);
+  app.nonce = location.searchParams.get('nonce');
+  app.claims = {sub: 'subject-script', email: 'script@example.test', email_verified: true};
+  assert.equal((await app.get('/auth/callback?code=c&state=' + location.searchParams.get('state'))).headers.get('location'), '/#/people');
+
+  await app.post('/auth/register', {email: 'held@example.test', name: 'Held', password: strong});
+  app.jar.clear();
+  const choice = await app.signInWith({sub: 'subject-held', email: 'held@example.test', email_verified: true}, '/auth/login?return=' + encodeURIComponent('#/people'));
+  assert.equal(choice.headers.get('location'), '/?sign-in=choose');
+  const made = await app.post('/auth/oidc/continue', {});
+  assert.deepEqual(await made.json(), {ok: true, returnTo: '#/people'});
+  assert.equal((await boot().then(other => other.post('/auth/oidc/start', {returnTo: 5}))).status, 200, 'a return that is not valid is left out, not an error');
+});

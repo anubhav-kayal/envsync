@@ -12,9 +12,9 @@ const titles = {
 /**
  * The sign-in panel of accounts mode: password sign-in, registration with a setup code, recovery with a
  * recovery code, and the choice offered when a provider's address is already in use. `signedIn` runs
- * once the server has started a session.
+ * once the server has started a session. `returnTo` says which page a provider sign-in should come back to, if any.
  */
-export function createSignIn({document, fetch, methods, signedIn}) {
+export function createSignIn({document, fetch, methods, signedIn, returnTo = () => null}) {
   const ui = dom(document);
   const {byId, h, notice} = ui;
   const call = api(fetch);
@@ -48,7 +48,7 @@ export function createSignIn({document, fetch, methods, signedIn}) {
           await signedIn();
         },
       }),
-      methods.oidc && h('a', {className: 'secondary action', href: '/auth/login'}, 'Sign in with your provider'),
+      methods.oidc && h('a', {className: 'secondary action', href: '/auth/login' + (returnTo() ? '?return=' + encodeURIComponent(returnTo()) : '')}, 'Sign in with your provider'),
       h('p', {className: 'alternatives'},
         link(open ? 'Create an account' : 'I have a setup code', () => register()),
         link('I forgot my password', () => recover())),

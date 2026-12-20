@@ -186,3 +186,24 @@ test('the session token the hook returns keys the in-memory session only for a l
     assert.equal(oidc.canRead({headers: {cookie: '__Host-envsync=token-' + subject}}, 'billing'), opens);
   }
 });
+
+test('a flow remembers the dashboard page it was asked to come back to, and ignores anything else', async () => {
+  const seen = [];
+  const {run, callback} = withHook(async (_claims, _request, flow) => { seen.push(flow); return {location: '/'}; }, {sub: 's', email: 'a@example.test', email_verified: true});
+  const wanted = ['#/projects/billing', '#/', '#/account/sessions.v2-x'];
+  for (const route of wanted) await callback(await run('/auth/login?return=' + encodeURIComponent(route)));
+  const refused = ['/projects/billing', '//example.invalid', 'https://example.invalid/', '#/a b', '#/a?b=1', '#/' + 'a'.repeat(200), 'javascript:alert(1)', '#/..%5Cx', ''];
+  for (const route of refused) await callback(await run('/auth/login?return=' + encodeURIComponent(route)));
+  await callback(await run('/auth/login?return=%23%2Fone&return=%23%2Ftwo'));
+  assert.deepEqual(seen.slice(0, 3).map(flow => flow.returnTo), wanted);
+  assert.deepEqual(seen.slice(3, 12).map(flow => Object.keys(flow)), refused.map(() => ['link']), 'nothing else is remembered');
+  assert.equal(seen[12].returnTo, '#/one', 'the first value is the one read');
+});
+
+test('the return page is never part of the address sent to the provider, and starting a sign-in from a script also keeps it', async () => {
+  const {oidc} = withHook(async () => ({location: '/'}));
+  const started = oidc.startSignIn({returnTo: '#/projects/billing'});
+  assert.equal(started.location.includes('projects'), false);
+  assert.equal(started.location.includes('return'), false);
+  assert.match(started.cookie, /^__Host-envsync-flow=[\w-]+; .*HttpOnly/);
+});

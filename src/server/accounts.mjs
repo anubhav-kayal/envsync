@@ -5,7 +5,7 @@ import {codeDigest, normalizeCode} from './operator.mjs';
 import {acceptInvitation, invitationDigest} from './invitations.mjs';
 import {claimOrganizations} from './organizations.mjs';
 import {checkPassword, PasswordBusy, PasswordRejected} from './passwords.mjs';
-import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem, sessionCookie, sessionCookieName} from './sessions.mjs';
+import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem, returnRoute, sessionCookie, sessionCookieName} from './sessions.mjs';
 
 /** The address as people type it: trimmed and lower-case. Null when it cannot be an email address. */
 export function normalizeEmail(text) {
@@ -303,7 +303,8 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>},
  *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
  *   pause?: (seconds: number) => Promise<void>, onSignOut?: (request: object) => void, listed?: (subject: string) => boolean,
- *   oidc?: {startLink(userId: string): {location: string, cookie: string}}}} options
+ *   oidc?: {startLink(userId: string): {location: string, cookie: string},
+ *     startSignIn(options: {returnTo?: string | null}): {location: string, cookie: string}}}} options
  */
 export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined, pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000))}) {
   /** Starts a session and answers with its cookie, returning true. Any session this browser already had ends first. */
@@ -316,11 +317,11 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
     return true;
   }
 
-  /** Starts a session for the browser that made the request and says where to send it. */
-  async function begin(request, userId) {
+  /** Starts a session for the browser that made the request and says where to send it: the page it asked for, if any. */
+  async function begin(request, userId, returnTo = undefined) {
     await sessions.end(readCookie(request, sessionCookieName));
     const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies)});
-    return {location: '/', token, cookies: [sessionCookie(token)]};
+    return {location: '/' + (returnRoute(returnTo) ?? ''), token, cookies: [sessionCookie(token)]};
   }
 
   /**
@@ -515,9 +516,10 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
      * the account that started the flow and nothing else changes.
      * @param {{issuer: string, subject: string, email?: unknown, emailVerified: boolean, name?: unknown}} claims
      * @param {{headers: Record<string, string | string[] | undefined>}} request
-     * @param {{link?: string}} [flow]
+     * `returnTo` is the dashboard page to come back to, kept with the flow and with a choice that is waiting.
+     * @param {{link?: string, returnTo?: string}} [flow]
      */
-    async oidcSignIn(claims, request, {link} = {}) {
+    async oidcSignIn(claims, request, {link, returnTo} = {}) {
       const {issuer, subject} = claims;
       if (link) {
         const session = await sessions.find(readCookie(request, sessionCookieName));
@@ -526,14 +528,14 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         return {location: '/?link=' + (result === 'taken' ? 'taken' : 'done')};
       }
       const existing = await people.findIdentity(issuer, subject);
-      if (existing) return begin(request, existing);
+      if (existing) return begin(request, existing, returnTo);
       if (signup !== 'open' && !listed(subject)) return {location: '/?sign-in=invite_only'};
       const email = normalizeEmail(claims.email);
       const person = {issuer, subject, email, emailVerified: claims.emailVerified === true && email !== null, name: cleanName(claims.name)};
       const made = await people.signUpIdentity(person);
-      if (made.id) return begin(request, made.id);
+      if (made.id) return begin(request, made.id, returnTo);
       const secret = newToken();
-      await people.pending.save(secret, person);
+      await people.pending.save(secret, returnRoute(returnTo) ? {...person, returnTo} : person);
       return {location: '/?sign-in=choose', cookies: [pendingCookie(secret)]};
     },
 
@@ -549,7 +551,7 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         reply(response, 200, {email: waiting.email, name: waiting.name, verified: waiting.emailVerified});
         return true;
       }
-      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout', '/auth/oidc/continue', '/auth/oidc/link'].includes(path)) return false;
+      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout', '/auth/oidc/continue', '/auth/oidc/link', '/auth/oidc/start'].includes(path)) return false;
       const refuse = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
       const busy = () => refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'});
       const wait = seconds => refuse(429, 'Too many attempts', 'limited', {'retry-after': String(seconds)});
@@ -629,6 +631,14 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         return true;
       }
 
+      if (path === '/auth/oidc/start') {
+        // A provider sign-in that comes back to a page, with the page kept on the server and not in the provider's address.
+        if (!oidc) return refuse(404, 'Provider sign-in is not set up', 'no_oidc'), true;
+        const started = oidc.startSignIn({returnTo: returnRoute(input.returnTo)});
+        reply(response, 200, {url: started.location}, 'application/json', {'set-cookie': started.cookie});
+        return true;
+      }
+
       if (path === '/auth/oidc/continue' || path === '/auth/oidc/link') {
         const secret = readCookie(request, pendingName);
         const waiting = secret ? await people.pending.peek(secret) : null;
@@ -668,7 +678,8 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
             return true;
           }
         }
-        if (!await startSession(request, response, userId, path === '/auth/oidc/link' ? 200 : 201, {ok: true}, reply, [pendingCookie('', 0)], linkedHash)) changed();
+        const body = returnRoute(chosen.returnTo) ? {ok: true, returnTo: chosen.returnTo} : {ok: true};
+        if (!await startSession(request, response, userId, path === '/auth/oidc/link' ? 200 : 201, body, reply, [pendingCookie('', 0)], linkedHash)) changed();
         return true;
       }
 

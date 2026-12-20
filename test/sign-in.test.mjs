@@ -256,3 +256,13 @@ test('registering and linking clear the typed password, and a rebuilt form after
   assert.equal(link.field('password').value, '');
   assert.equal(linking.get('sign-in').all(node => node.name === 'password').length, 0);
 });
+
+test('the provider link comes back to the page a signed-out visitor asked for, and only to a page of this app', async () => {
+  const server = fakeServer({'GET /v1/auth/methods': accounts(), 'GET /v1/me': signedOut});
+  const asked = await launch(server.request, {hash: '#/projects/billing'});
+  await flush();
+  assert.equal(asked.get('sign-in').action(/provider/).href, '/auth/login?return=' + encodeURIComponent('#/projects/billing'));
+  const plain = await launch(server.request, {hash: '#/sign-in'});
+  await flush();
+  assert.equal(plain.get('sign-in').action(/provider/).href, '/auth/login');
+});
