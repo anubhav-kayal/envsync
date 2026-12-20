@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import pg from 'pg';
 import {projectDirectory} from '../access.mjs';
 import {createAccounts, liveSubjects, postgresPeople} from './accounts.mjs';
-import {seedProjects} from './directory.mjs';
+import {postgresDirectory, seedProjects} from './directory.mjs';
 import {createOIDC} from './oidc.mjs';
 import {createPasswordHasher} from './passwords.mjs';
 import {postgresSessions} from './sessions.mjs';
@@ -92,6 +92,7 @@ async function start() {
   const server = application({
     store, projects, assets, oidc, metricsToken: process.env.ENVSYNC_METRICS_TOKEN || undefined,
     limits: store.limits, trustedProxies, accounts,
+    directory: settings.accounts ? postgresDirectory(store) : undefined,
   });
   server.on('error', () => {
     console.error('EnvSync could not start listening.');

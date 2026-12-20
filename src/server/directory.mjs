@@ -41,3 +41,37 @@ export function seedProjects(store, directory) {
     return seeded;
   });
 }
+
+/**
+ * What a person may do on a project, read from the directory. Everything is read in one transaction that opens
+ * only the person's own membership rows and that one project, so a project they cannot see is simply not found.
+ * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
+ */
+export function postgresDirectory(store) {
+  return {
+    /**
+     * The person's role on the project and their name, or null when they cannot see it (or it does not exist).
+     * Owners and administrators of its organization see every project; a member has their workspace role, and a
+     * restricted project needs them to be listed for it.
+     * @param {string} userId
+     * @param {string} project
+     * @returns {Promise<{role: import('./authorize.mjs').Role, name: string} | null>}
+     */
+    roleOf: (userId, project) => store.within({'envsync.user': userId, 'envsync.project': project}, async client => {
+      const {rows: [found]} = await client.query('SELECT organization_id AS "organizationId", workspace_id AS "workspaceId", restricted FROM envsync_projects WHERE id = $1', [project]);
+      if (!found) return null;
+      const {rows: [member]} = await client.query('SELECT role FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [found.organizationId, userId]);
+      if (!member) return null;
+      const {rows: [person]} = await client.query('SELECT name FROM envsync_users WHERE id = $1', [userId]);
+      const name = person?.name ?? '';
+      if (member.role !== 'member') return {role: member.role, name};
+      const {rows: [place]} = await client.query('SELECT role FROM envsync_workspace_members WHERE workspace_id = $1 AND user_id = $2', [found.workspaceId, userId]);
+      if (!place) return null;
+      if (found.restricted) {
+        const {rowCount} = await client.query('SELECT 1 FROM envsync_project_people WHERE project_id = $1 AND workspace_id = $2 AND user_id = $3', [project, found.workspaceId, userId]);
+        if (!rowCount) return null;
+      }
+      return {role: place.role, name};
+    }),
+  };
+}

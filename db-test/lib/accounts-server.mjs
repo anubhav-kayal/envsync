@@ -1,5 +1,6 @@
 import {createAccounts, liveSubjects, postgresPeople} from '../../src/server/accounts.mjs';
 import {parseTrustedProxies} from '../../src/server/client-address.mjs';
+import {postgresDirectory} from '../../src/server/directory.mjs';
 import {createOIDC} from '../../src/server/oidc.mjs';
 import {createPasswordHasher} from '../../src/server/passwords.mjs';
 import {application} from '../../src/server/server.mjs';
@@ -48,7 +49,7 @@ export async function boot(store, options = {}) {
     people, sessions, hasher, limits: store.limits,
     origin, trustedProxies, signup, onSignOut: request => oidc.endSession(request), listed: subject => oidc.listed(subject), oidc,
   });
-  const server = application({metricsToken: undefined, projects: new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]), store, oidc, accounts, limits: store.limits, trustedProxies});
+  const server = application({metricsToken: undefined, projects: new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]), store, oidc, accounts, limits: store.limits, trustedProxies, directory: postgresDirectory(store)});
   running.push(server);
   await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
   app.base = 'http://127.0.0.1:' + /** @type {import('node:net').AddressInfo} */ (server.address()).port;
