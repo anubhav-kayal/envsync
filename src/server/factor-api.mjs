@@ -1,6 +1,6 @@
 import {createRouteRunner} from './api-routes.mjs';
 import {bucketKey, rules} from './limits.mjs';
-import {FactorsUnavailable} from './factors.mjs';
+import {FactorRequired, FactorsUnavailable} from './factors.mjs';
 import {base32Encode, otpauthUri} from './totp.mjs';
 
 const unavailable = 'Authenticator setup is off because this server has no key file';
@@ -17,6 +17,10 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
     try {
       return await work();
     } catch (error) {
+      if (error instanceof FactorRequired) {
+        fail(409, 'You belong to ' + error.organizations.join(', ') + ', which requires a second factor. Add another one before you remove this one, or leave first', 'factor_required');
+        return undefined;
+      }
       if (!(error instanceof FactorsUnavailable)) throw error;
       fail(503, unavailable, 'unavailable');
       return undefined;
@@ -100,11 +104,15 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
       done(200, {ok: true, ...(first ? {recovery: await factors.recovery.regenerate(userId)} : {})});
     }},
     {method: 'DELETE', pattern: /^\/v1\/me\/factors\/passkeys\/([\w-]{1,1400})$/, body: false, recent: true, verify: true, async run({userId, id, done, fail}) {
-      if (!factors.passkeys || !await factors.passkeys.remove(userId, id)) return fail(404, 'There is no such passkey', 'not_found');
+      const removed = factors.passkeys ? await guarded(fail, () => factors.passkeys.remove(userId, id)) : false;
+      if (removed === undefined) return;
+      if (!removed) return fail(404, 'There is no such passkey', 'not_found');
       done(200, {ok: true});
     }},
     {method: 'DELETE', pattern: /^\/v1\/me\/factors\/authenticator$/, body: false, recent: true, verify: true, async run({userId, done, fail}) {
-      if (!await factors.totp.remove(userId)) return fail(404, 'There is no authenticator to remove', 'not_found');
+      const removed = await guarded(fail, () => factors.totp.remove(userId));
+      if (removed === undefined) return;
+      if (!removed) return fail(404, 'There is no authenticator to remove', 'not_found');
       done(200, {ok: true});
     }},
     {method: 'POST', pattern: /^\/v1\/me\/factors\/recovery$/, body: false, recent: true, verify: true, spend: 'factorSetup', async run({userId, done, fail}) {

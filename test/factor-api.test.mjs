@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import test from 'node:test';
 import {createFactorApi} from '../src/server/factor-api.mjs';
-import {FactorsUnavailable} from '../src/server/factors.mjs';
+import {FactorRequired, FactorsUnavailable} from '../src/server/factors.mjs';
 import {metricRoute} from '../src/server/metrics.mjs';
 import {application} from '../src/server/server.mjs';
 import {sessionCookieName} from '../src/server/sessions.mjs';
@@ -260,4 +260,14 @@ test('asking for a passkey challenge is stopped while the session is locked for 
   for (let n = 0; n < 5; n++) await post({code: '000000'});
   assert.equal((await post(undefined, '/v1/me/verify/passkey')).status, 429);
   assert.equal(passkeys.kept.size, 0);
+});
+
+test('removing the last factor is refused while an organization requires one, naming it, for the authenticator and a passkey alike', async () => {
+  const required = async () => { throw new FactorRequired(['Acme', 'Bolt']); };
+  const {change} = serve({totp: {remove: required}, passkeys: fakePasskeys({remove: required})});
+  for (const url of ['/v1/me/factors/authenticator', '/v1/me/factors/passkeys/abc']) {
+    const refused = await change('DELETE', url);
+    assert.deepEqual([refused.status, refused.body.code], [409, 'factor_required'], url);
+    assert.match(refused.body.title, /Acme, Bolt.*requires a second factor/);
+  }
 });

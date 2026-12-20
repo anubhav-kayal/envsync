@@ -16,6 +16,28 @@ export class FactorsUnavailable extends Error {
   }
 }
 
+/** An organization the person belongs to requires a second factor, so their last one stays. `organizations` names them. */
+export class FactorRequired extends Error {
+  /** @param {string[]} organizations */
+  constructor(organizations) {
+    super('An organization requires a second factor.');
+    this.name = 'FactorRequired';
+    this.organizations = organizations;
+  }
+}
+
+/**
+ * Refuses, by throwing inside the caller's transaction so the removal is undone, when the person has no factor left and
+ * belongs to an organization that requires one. Leaving the organization comes first, and never needs a factor.
+ */
+export async function keepLastFactor(client, userId) {
+  const {rows: [user]} = await client.query('SELECT has_factor FROM envsync_users WHERE id = $1', [userId]);
+  if (user?.has_factor) return;
+  const {rows} = await client.query(`SELECT o.name FROM envsync_organizations o JOIN envsync_members m ON m.organization_id = o.id
+    WHERE m.user_id = $1 AND o.require_second_factor ORDER BY o.name`, [userId]);
+  if (rows.length) throw new FactorRequired(rows.map(row => row.name));
+}
+
 /** Whether the person now has any second factor, kept on their row so the sign-in step need not look further. */
 export async function refreshHasFactor(client, userId) {
   const {rows: [row]} = await client.query('UPDATE envsync_users SET has_factor = EXISTS (SELECT 1 FROM envsync_totp WHERE user_id = $1 AND secret IS NOT NULL) OR EXISTS (SELECT 1 FROM envsync_passkeys WHERE user_id = $1) WHERE id = $1 RETURNING has_factor', [userId]);
@@ -103,6 +125,7 @@ export function postgresFactors(store, keyring, now = Date.now, passkeys = undef
       remove: userId => store.within(mine(userId), async client => {
         const {rowCount} = await client.query('DELETE FROM envsync_totp WHERE user_id = $1', [userId]);
         await refreshHasFactor(client, userId);
+        await keepLastFactor(client, userId);
         return rowCount === 1;
       }),
     },

@@ -1,6 +1,6 @@
 import {generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse} from '@simplewebauthn/server';
 import {codeDigest} from './operator.mjs';
-import {refreshHasFactor} from './factors.mjs';
+import {keepLastFactor, refreshHasFactor} from './factors.mjs';
 
 /** A person may keep at most this many passkeys. */
 export const passkeyLimit = 10;
@@ -97,6 +97,7 @@ export function postgresPasskeys(store, {origin, name = 'EnvSync'}) {
     remove: (userId, id) => store.within(mine(userId), async client => {
       const {rowCount} = await client.query('DELETE FROM envsync_passkeys WHERE id = $1 AND user_id = $2', [String(id).slice(0, 1024), userId]);
       await refreshHasFactor(client, userId);
+      await keepLastFactor(client, userId);
       return rowCount === 1;
     }),
 
