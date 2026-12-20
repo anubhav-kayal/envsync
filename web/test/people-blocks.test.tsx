@@ -24,7 +24,7 @@ test('a key shown once says it is not shown again and can be selected', () => {
   let done = 0;
   render(<KeyOnce label="Invitation link" value="https://example.test/#/join/join-aaaa-bbbb-cccc-dddd" onDone={() => done++} />);
   assert.match(document.body.textContent ?? '', /Copy it now: it is not shown again/);
-  const field = screen.getByLabelText('Invitation link') as HTMLInputElement;
+  const field = screen.getByRole('textbox', {name: 'Invitation link'}) as HTMLInputElement;
   assert.equal(field.readOnly, true);
   assert.match(field.value, /join-aaaa/);
   fireEvent.click(screen.getByRole('button', {name: 'I have copied it'}));
