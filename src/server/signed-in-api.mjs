@@ -1,12 +1,14 @@
 import {combineRoutes} from './api-routes.mjs';
 import {createOrganizationApi} from './organization-api.mjs';
+import {createProjectApi} from './project-api.mjs';
 import {postgresMembers} from './org-members.mjs';
 import {postgresOrganizations} from './organizations.mjs';
+import {postgresProjects} from './projects.mjs';
 import {createWorkspaceApi} from './workspace-api.mjs';
 import {postgresWorkspaces} from './workspaces.mjs';
 
 /**
- * Every route for signed-in people that works on organizations: the organizations, their people and workspaces.
+ * Every route for signed-in people that works on organizations: the organizations, their people, workspaces and projects.
  * Accounts mode only. `store` is the PostgreSQL store.
  * @param {{store: any, sessions: any, origin: string, trustedProxies?: any}} options
  */
@@ -15,5 +17,6 @@ export function createSignedInApi({store, sessions, origin, trustedProxies}) {
   return combineRoutes(
     createOrganizationApi({data: postgresOrganizations(store), members: postgresMembers(store), ...shared}),
     createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),
+    createProjectApi({data: postgresProjects(store), ...shared}),
   );
 }

@@ -47,3 +47,20 @@ test('workspaces and their people go through the routes, and an outsider sees no
   assert.equal((await outsider.get('/v1/workspaces/' + space.id)).status, 404);
   assert.equal((await outsider.get('/v1/organizations/' + org.id + '/workspaces')).status, 404);
 });
+
+test('projects are made, read and edited through the routes, and a stranger gets 404', async () => {
+  const ann = await person('Annp');
+  const org = await (await ann.post('/v1/organizations', {name: 'Builds'})).json();
+  const space = await (await ann.post('/v1/organizations/' + org.id + '/workspaces', {name: 'Core'})).json();
+  const made = await ann.post('/v1/workspaces/' + space.id + '/projects', {name: 'Billing API', description: 'Money'});
+  assert.equal(made.status, 201);
+  const project = await made.json();
+  assert.match(project.id, /^billing-api-/);
+  assert.equal((await ann.send('PATCH', '/v1/projects/' + project.id, {name: 'Billing'})).status, 200);
+  assert.deepEqual((await (await ann.get('/v1/workspaces/' + space.id + '/projects')).json()).items.map(item => item.name), ['Billing']);
+  assert.equal((await (await ann.get('/v1/projects/' + project.id)).json()).role, 'owner');
+  const outsider = await person('Outp');
+  assert.equal((await outsider.get('/v1/projects/' + project.id)).status, 404);
+  assert.equal((await outsider.send('PATCH', '/v1/projects/' + project.id, {name: 'X'})).status, 404);
+  assert.equal((await outsider.get('/v1/projects/nothing-here')).status, 404, 'the same answer for a project that does not exist');
+});
