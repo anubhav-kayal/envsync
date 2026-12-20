@@ -93,3 +93,8 @@ test('a wrong key file stops startup and the right one starts it', async () => {
     await rm(folder, {recursive: true, force: true});
   }
 });
+
+test('a stored authenticator secret means the key file is needed to start', async () => {
+  await assert.rejects(prepareKeys(fakeStore(['envsync_totp']), {path: ''}), /holds sealed secrets/);
+  assert.equal(await prepareKeys(fakeStore(), {path: ''}), null);
+});
