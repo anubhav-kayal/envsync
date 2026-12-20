@@ -70,3 +70,23 @@ test('an email address is trimmed, lower-cased and must look like one', () => {
     assert.equal(normalizeEmail(bad), null, String(bad));
   }
 });
+
+test('reset-factors removes everything in one transaction on one connection, records it, and refuses unknown, doubled or factorless accounts', async () => {
+  const queries = [];
+  let released = 0;
+  const client = {async query(sql) { queries.push(sql.trim().split(/\s+/).slice(0, 3).join(' ')); return {rows: []}; }, release() { released += 1; }};
+  const accounts = {'ann@example.test': [{id: 'u1', name: 'Ann Example', has_factor: true}], 'none@example.test': [{id: 'u2', name: 'No Factor', has_factor: false}],
+    'both@example.test': [{id: 'u3'}, {id: 'u4'}]};
+  const admin = {async query(sql, args) { return {rows: accounts[args[0]] ?? []}; }, connect: async () => client};
+  const lines = [];
+  await runOperator(['reset-factors', ' Ann@Example.test '], admin, line => lines.push(line));
+  assert.deepEqual(queries, ['BEGIN', 'DELETE FROM envsync_totp', 'DELETE FROM envsync_passkeys', 'DELETE FROM envsync_recovery_codes', 'DELETE FROM envsync_challenges',
+    'DELETE FROM envsync_sessions', 'UPDATE envsync_users SET', 'INSERT INTO envsync_activity(organization_id,', 'COMMIT']);
+  assert.equal(released, 1);
+  assert.match(lines.join(' '), /security record/);
+  await assert.rejects(runOperator(['reset-factors', 'ghost@example.test'], admin, () => {}), /No account uses/);
+  await assert.rejects(runOperator(['reset-factors', 'both@example.test'], admin, () => {}), /More than one/);
+  await assert.rejects(runOperator(['reset-factors', 'none@example.test'], admin, () => {}), /no second factor/);
+  await assert.rejects(runOperator(['reset-factors'], admin, () => {}), /Usage/);
+  assert.equal(queries.length, 9, 'the refusals changed nothing');
+});

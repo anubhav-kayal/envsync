@@ -1,4 +1,6 @@
 import {randomInt} from 'node:crypto';
+import {recordAccountEvent} from './activity.mjs';
+import {wipeFactors} from './factor-reset.mjs';
 import {tokenDigest} from './sessions.mjs';
 
 // One-time codes for what only an operator may start: the first owner (setup) and a forgotten password
@@ -56,8 +58,10 @@ export function organizationNames(names) {
  *   setup [organization name...]   a one-time code for the first owner, valid 24 hours; the named
  *                                  organizations are claimed by whoever redeems it
  *   recover <email>                a one-time code to set a new password, valid one hour
+ *   reset-factors <email>          removes every second factor, recovery code and session of that person, for a person
+ *                                  who belongs to several organizations, whom no single owner may reset
  * @param {string[]} args the command and its arguments
- * @param {{query(sql: string, args?: unknown[]): Promise<{rows: any[]}>}} admin
+ * @param {{query(sql: string, args?: unknown[]): Promise<{rows: any[]}>, connect?: () => Promise<any>}} admin
  * @param {(line: string) => void} print
  */
 export async function runOperator([command, ...rest], admin, print = console.log) {
@@ -82,5 +86,29 @@ export async function runOperator([command, ...rest], admin, print = console.log
     print('Give it to the person, who sets a new password with it. Their other sessions end when they do.');
     return;
   }
-  throw new OperatorError('Commands: setup [organization name...], recover <email>.');
+  if (command === 'reset-factors') {
+    if (rest.length !== 1) throw new OperatorError('Usage: reset-factors <email>');
+    const email = rest[0].trim().toLowerCase();
+    const {rows: users} = await admin.query('SELECT id, name, has_factor FROM envsync_users WHERE sign_in_email = $1 OR email = $1', [email]);
+    if (users.length !== 1) throw new OperatorError(users.length ? 'More than one account uses that address.' : 'No account uses that address.');
+    const [user] = users;
+    if (!user.has_factor) throw new OperatorError('That account has no second factor to reset.');
+    // One connection for the whole reset, so a pool cannot split it: it is all removed and recorded, or nothing is.
+    const client = typeof admin.connect === 'function' ? await admin.connect() : admin;
+    try {
+      await client.query('BEGIN');
+      await wipeFactors(client, user.id);
+      await recordAccountEvent(client, user.id, {actor: {kind: 'operator', id: 'operator', label: 'Operator'}, action: 'factors.reset', subject: {kind: 'account', id: user.id, label: user.name}});
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release?.();
+    }
+    print('Removed every second factor, recovery code and session of that account.');
+    print('The person signs in with their password and sets up new factors. The reset is in their security record.');
+    return;
+  }
+  throw new OperatorError('Commands: setup [organization name...], recover <email>, reset-factors <email>.');
 }
