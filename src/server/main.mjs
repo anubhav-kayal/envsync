@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
 import {projectDirectory} from '../access.mjs';
+import {postgresKeys} from './access-keys.mjs';
 import {createAccounts, liveSubjects, postgresPeople} from './accounts.mjs';
 import {postgresDirectory, seedProjects} from './directory.mjs';
 import {createSignedInApi} from './signed-in-api.mjs';
@@ -96,6 +97,7 @@ async function start() {
     store, projects, assets, oidc, metricsToken: process.env.ENVSYNC_METRICS_TOKEN || undefined,
     limits: store.limits, trustedProxies, accounts,
     directory: settings.accounts ? postgresDirectory(store) : undefined,
+    keys: settings.accounts ? postgresKeys(store) : undefined,
     organizations: settings.accounts ? createSignedInApi({store, sessions, origin: /** @type {string} */ (settings.origin), trustedProxies}) : undefined,
   });
   server.on('error', () => {

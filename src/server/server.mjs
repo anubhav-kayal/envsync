@@ -4,11 +4,12 @@ import {activityItem, parseActivityQuery, publicationEvent} from './activity.mjs
 import {addressBucket, clientAddress} from './client-address.mjs';
 import {bucketKey, memoryLimits, rules} from './limits.mjs';
 import {authorize} from './authorize.mjs';
-import {filePrincipal, oidcPrincipal, personPrincipal} from './principal.mjs';
+import {filePrincipal, keyPrincipal, oidcPrincipal, personPrincipal} from './principal.mjs';
 import {changeProblem} from './sessions.mjs';
 import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
+import {keyDigest, permittedActions} from './tokens.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const limit = 1024 * 1024;
@@ -55,6 +56,8 @@ export function application({
   directory = undefined,
   // Accounts mode only: the organization routes (see createOrganizationApi).
   organizations = undefined,
+  // Accounts mode only: access keys (see postgresKeys). A bearer that is an access key is looked up here.
+  keys = undefined,
 }) {
   if (metricsToken !== undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(metricsToken)) {
     throw new Error('Invalid metrics credential.');
@@ -172,6 +175,18 @@ export function application({
       let decision = fileRole ? authorize({kind: 'file_credential', role: fileRole, project}, action, resource) : 'signin';
       /** @type {import('./principal.mjs').Principal | null} */
       let principal = decision === 'allow' ? filePrincipal(/** @type {'reader' | 'writer' | 'maintainer'} */ (fileRole)) : null;
+      // An access key (esk1_...) is allowed what its permissions open and its holder could do. One that is not live
+      // is no different from any wrong credential below, and is counted as one.
+      if (decision !== 'allow' && keys && directory && token && keyDigest(token[1])) {
+        const found = await keys.find(token[1]);
+        if (found) {
+          const actions = permittedActions(found.permissions);
+          const caller = found.kind === 'service' ? {kind: 'key', keyKind: 'service', project: found.project, actions}
+            : {kind: 'key', keyKind: 'personal', role: (await directory.roleOf(found.userId, project))?.role ?? null, actions};
+          decision = authorize(/** @type {any} */ (caller), action, resource);
+          if (decision === 'allow') principal = keyPrincipal(found.id, found.name);
+        }
+      }
       // Browsers never publish; a person's cookie is checked for origin on every change, like the account routes.
       if (decision !== 'allow' && accounts && directory && !write
         && !(request.method !== 'GET' && changeProblem(request, accounts.origin, {json: false}))) {
@@ -218,7 +233,7 @@ export function application({
         const persist = deployment ? store.insertDeployment
           : inventory ? store.insertInventory : store.insert;
         const kind = deployment ? 'deployment' : inventory ? 'inventory' : 'scan';
-        const event = publicationEvent(filePrincipal('writer'), trustedProxies ? clientAddress(request, trustedProxies) : null,
+        const event = publicationEvent(principal, trustedProxies ? clientAddress(request, trustedProxies) : null,
           kind, scanId, 'revision' in report && kind === 'scan' ? {revision: report.revision} : {});
         const saved = await persist(project, scanId, report, event);
         if (!saved) return problem(response, 409, 'Idempotency key already used');
