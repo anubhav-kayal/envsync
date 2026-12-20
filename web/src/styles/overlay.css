@@ -69,3 +69,4 @@ body.sheet-open { overflow: hidden; }
   @keyframes fade-up { from { transform: translateY(8px); opacity: 0; } }
   @media (max-width: 900px) { .sheet.docked { animation-name: rise-in; } @keyframes rise-in { from { transform: translateY(32px); opacity: 0; } } }
 }
+.crumb { display: contents; }
