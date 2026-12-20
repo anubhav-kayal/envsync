@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
+import {postgresKeys} from '../src/server/access-keys.mjs';
 import {migrate} from '../src/server/migrations.mjs';
 import {postgresMembers} from '../src/server/org-members.mjs';
 import {postgresStore} from '../src/server/store.mjs';
@@ -102,4 +103,28 @@ test('a person demoted while a change is under way cannot finish it afterwards',
     assert.ok(demoted >= 0, 'the owner demoted the administrator');
     assert.deepEqual(rows.slice(demoted + 1).filter(row => row.actor_id === 'admin'), [], 'no change by the demoted administrator was recorded after the demotion');
   }
+});
+
+test('removing a member with revokeKeys revokes the service keys they made, and no one else\'s', async () => {
+  const id = await company();
+  await db.admin.query("INSERT INTO envsync_projects(id, organization_id, workspace_id, name) VALUES ($1, $2, $3, 'P')", ['p' + id, id, 'w' + id]);
+  await db.admin.query("INSERT INTO envsync_workspace_members(workspace_id, organization_id, user_id, role) VALUES ($1, $2, 'bob', 'maintainer')", ['w' + id, id]);
+  const keys = postgresKeys(postgresStore(db.runtime()));
+  const input = {name: 'CI', permissions: ['reports:write'], expiresAt: null};
+  const mine = await keys.createService('ann', 'p' + id, input);
+  const bobs = await keys.createService('bob', 'p' + id, input);
+  assert.deepEqual((await keys.madeBy('admin', id, 'bob')).items.map(item => item.id), [bobs.item.id]);
+  assert.deepEqual(await members.remove('admin', id, 'bob', null, {revokeKeys: true}), {decision: 'allow', revoked: 1});
+  assert.equal(await keys.find(bobs.key), null);
+  assert.ok(await keys.find(mine.key), 'another person\'s key stays');
+  assert.equal((await db.admin.query("SELECT count(*)::int AS n FROM envsync_activity WHERE organization_id = $1 AND action = 'key.revoked'", [id])).rows[0].n, 1);
+});
+
+test('removing a member without revokeKeys leaves their service keys alive', async () => {
+  const id = await company();
+  await db.admin.query("INSERT INTO envsync_projects(id, organization_id, workspace_id, name) VALUES ($1, $2, $3, 'P')", ['p' + id, id, 'w' + id]);
+  const keys = postgresKeys(postgresStore(db.runtime()));
+  const made = await keys.createService('ann', 'p' + id, {name: 'CI', permissions: ['reports:write'], expiresAt: null});
+  assert.deepEqual(await members.remove('admin', id, 'ann'), {decision: 'allow'});
+  assert.ok(await keys.find(made.key));
 });

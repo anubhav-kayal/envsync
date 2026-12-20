@@ -138,6 +138,14 @@ test('removing and leaving answer like any other change, and carry no body', asy
   assert.deepEqual(calls.map(call => call[0]), ['remove', 'leave']);
 });
 
+test('a removal can take the service keys the person made, and says how many went', async () => {
+  const {send, calls} = serve({}, {remove: async (_user, _org, _target, _from, options) => options.revokeKeys ? {decision: 'allow', revoked: 2} : {decision: 'allow'}});
+  const headers = {cookie, origin};
+  assert.deepEqual((await send('DELETE', '/v1/organizations/o1/members/u2', {headers})).body, {ok: true});
+  assert.deepEqual((await send('DELETE', '/v1/organizations/o1/members/u2?revokeKeys=true', {headers})).body, {ok: true, revokedKeys: 2});
+  assert.deepEqual(calls.map(call => call[5]), [{revokeKeys: false}, {revokeKeys: true}]);
+});
+
 test('deleting an organization needs a recent sign-in and the owner role, and answers like any other change', async () => {
   const outcomes = {o1: {decision: 'allow'}, o2: {decision: 'forbid'}, o3: {decision: 'hide'}};
   const {send, change, calls} = serve({remove: async (_user, id) => outcomes[id]});

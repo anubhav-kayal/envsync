@@ -1,4 +1,4 @@
-import {answer, createRouteRunner} from './api-routes.mjs';
+import {answer, createRouteRunner, forbidden, identifier} from './api-routes.mjs';
 import {readKeyInput} from './tokens.mjs';
 
 const tooMany = 'You have as many live keys as one may have. Revoke one first';
@@ -9,6 +9,11 @@ const tooMany = 'You have as many live keys as one may have. Revoke one first';
  * @param {{data: ReturnType<typeof import('./access-keys.mjs').postgresKeys>, sessions: any, origin: string, trustedProxies?: any}} options
  */
 export function createKeyApi({data, sessions, origin, trustedProxies}) {
+  const outcome = (done, fail) => result => {
+    if (result.decision === 'hide') return fail(404, 'Resource not found', 'not_found');
+    if (result.decision === 'forbid') return fail(403, forbidden, 'forbidden');
+    return done(200, {items: result.items});
+  };
   const routes = [
     {method: 'GET', pattern: /^\/v1\/me\/keys$/, body: false, run: async ({userId, done}) => done(200, {items: await data.listPersonal(userId)})},
     {method: 'POST', pattern: /^\/v1\/me\/keys$/, body: true, recent: true, async run({userId, input, done, fail}) {
@@ -18,6 +23,18 @@ export function createKeyApi({data, sessions, origin, trustedProxies}) {
       if (made.problem) return fail(409, tooMany, 'key_limit');
       done(201, {...made.item, key: made.key});
     }},
+    {method: 'GET', pattern: new RegExp('^/v1/projects/' + identifier + '/keys$'), body: false, run: async ({userId, id, done, fail}) => outcome(done, fail)(await data.listService(userId, id))},
+    {method: 'POST', pattern: new RegExp('^/v1/projects/' + identifier + '/keys$'), body: true, recent: true, async run({userId, id, input, from, done, fail}) {
+      const read = readKeyInput(input);
+      if ('wrong' in read) return fail(400, /** @type {string} */ (read.title), /** @type {string} */ (read.wrong));
+      const made = await data.createService(userId, id, read, from);
+      if (made.problem) return fail(409, 'The project has as many live keys as one may have. Revoke one first', 'key_limit');
+      if (made.decision !== 'allow') return outcome(done, fail)(made);
+      done(201, {...made.item, key: made.key});
+    }},
+    {method: 'DELETE', pattern: new RegExp('^/v1/projects/' + identifier + '/keys/' + identifier + '$'), body: false, run: async ({userId, id, target, from, done, fail}) => answer(await data.revokeService(userId, id, target, from), done, fail)},
+    // The prompt before a person is removed: the live service keys they made, so the one removing them can take those too.
+    {method: 'GET', pattern: new RegExp('^/v1/organizations/' + identifier + '/members/' + identifier + '/service-keys$'), body: false, run: async ({userId, id, target, done, fail}) => outcome(done, fail)(await data.madeBy(userId, id, target))},
     {method: 'DELETE', pattern: /^\/v1\/me\/keys\/([\w.-]{1,100})$/, body: false, run: async ({userId, id, done, fail}) => answer(await data.revokePersonal(userId, id), done, fail)},
   ];
   return createRouteRunner({routes, sessions, origin, trustedProxies});

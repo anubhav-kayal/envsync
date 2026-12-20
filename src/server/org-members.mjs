@@ -1,3 +1,4 @@
+import {revokeKeysMadeBy} from './access-keys.mjs';
 import {recordOrganizationEvent} from './activity.mjs';
 import {organizationWork} from './organizations.mjs';
 
@@ -57,8 +58,11 @@ export function postgresMembers(store) {
       return {decision: 'allow'};
     }),
 
-    /** Takes a member out of the organization, and with them their workspace places. The owner cannot be removed. */
-    remove: (userId, id, target, from = null) => inOrganization(userId, id, async (client, {role: mine, actor}) => {
+    /**
+     * Takes a member out of the organization, and with them their workspace places. The owner cannot be removed.
+     * With `revokeKeys` the service keys the member made in this organization are revoked in the same transaction.
+     */
+    remove: (userId, id, target, from = null, {revokeKeys = false} = {}) => inOrganization(userId, id, async (client, {role: mine, actor}) => {
       if (!mine) return {decision: 'hide'};
       const early = decide(mine, 'people.manage');
       if (early !== 'allow') return {decision: early};
@@ -72,6 +76,7 @@ export function postgresMembers(store) {
       if (admin !== 'allow' && held[target] === 'administrator') return {decision: admin};
       await client.query('DELETE FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [id, target]);
       await recordOrganizationEvent(client, id, {actor, action: 'member.removed', subject: subject(id, await orgName(client, id)), detail: {user: target, role: held[target]}, address: from});
+      if (revokeKeys) return {decision: 'allow', revoked: await revokeKeysMadeBy(client, id, target, actor, from)};
       return {decision: 'allow'};
     }),
 

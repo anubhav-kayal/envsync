@@ -64,3 +64,29 @@ test('the limit answers 409, and revoking a key that is not the person\'s answer
   assert.equal((await change('DELETE', '/v1/me/keys/k1')).status, 200);
   assert.equal((await change('DELETE', '/v1/me/keys/other')).status, 404);
 });
+
+test('service keys of a project: listed, made with a recent sign-in, revoked, and refused or hidden by the answer', async () => {
+  const answers = {p1: {decision: 'allow', items: [{id: 'k2'}]}, p2: {decision: 'hide'}, p3: {decision: 'forbid'}};
+  const {read, change, calls} = serve({listService: async (_user, id) => answers[id],
+    createService: async (_user, id, input) => id === 'p1' ? {decision: 'allow', item: {id: 'k2', ...input}, key: 'esk1_' + 'B'.repeat(43)} : id === 'full' ? {problem: 'limit'} : answers[id],
+    revokeService: async (_user, _project, id) => id === 'k2' ? {decision: 'allow'} : {decision: 'hide'}});
+  assert.deepEqual((await read('/v1/projects/p1/keys')).body, {items: [{id: 'k2'}]});
+  assert.equal((await read('/v1/projects/p2/keys')).status, 404);
+  assert.equal((await read('/v1/projects/p3/keys')).status, 403);
+  const made = await change('POST', '/v1/projects/p1/keys', good);
+  assert.deepEqual([made.status, made.body.key], [201, 'esk1_' + 'B'.repeat(43)]);
+  assert.equal((await change('POST', '/v1/projects/p3/keys', good)).status, 403);
+  assert.equal((await change('POST', '/v1/projects/p2/keys', good)).status, 404);
+  assert.equal((await change('POST', '/v1/projects/full/keys', good)).body.code, 'key_limit');
+  assert.equal((await change('POST', '/v1/projects/p1/keys', {name: 'x'})).body.code, 'permissions');
+  assert.equal((await change('DELETE', '/v1/projects/p1/keys/k2')).status, 200);
+  assert.equal((await change('DELETE', '/v1/projects/p1/keys/zz')).status, 404);
+  assert.deepEqual(calls.find(call => call[0] === 'revokeService').slice(1, 4), ['u1', 'p1', 'k2']);
+});
+
+test('the keys a person made are listed before they are removed, for those who manage people', async () => {
+  const {read, calls} = serve({madeBy: async (_user, org) => org === 'o1' ? {decision: 'allow', items: [{id: 'k2', name: 'CI', project: 'p1'}]} : {decision: 'forbid'}});
+  assert.deepEqual((await read('/v1/organizations/o1/members/u2/service-keys')).body, {items: [{id: 'k2', name: 'CI', project: 'p1'}]});
+  assert.equal((await read('/v1/organizations/o9/members/u2/service-keys')).status, 403);
+  assert.deepEqual(calls[0].slice(1), ['u1', 'o1', 'u2']);
+});

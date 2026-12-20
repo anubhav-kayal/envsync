@@ -92,8 +92,11 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
       if (!memberRoles.includes(input.role)) return fail(400, 'Use administrator or member', 'role');
       answer(await members.setRole(userId, id, target, input.role, from), done, fail, problems);
     }},
-    {method: 'DELETE', pattern: new RegExp('^/v1/organizations/' + identifier + '/members/' + identifier + '$'), body: false, async run({userId, id, target, from, done, fail}) {
-      answer(await members.remove(userId, id, target, from), done, fail, problems);
+    {method: 'DELETE', pattern: new RegExp('^/v1/organizations/' + identifier + '/members/' + identifier + '$'), body: false, async run({userId, id, target, query, from, done, fail}) {
+      // ?revokeKeys=true takes the service keys the person made with them; GET .../service-keys lists those first.
+      const outcome = await members.remove(userId, id, target, from, {revokeKeys: query.get('revokeKeys') === 'true'});
+      if (outcome.decision === 'allow' && outcome.revoked !== undefined) return done(200, {ok: true, revokedKeys: outcome.revoked});
+      answer(outcome, done, fail, problems);
     }},
     {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/leave$'), body: false, async run({userId, id, from, done, fail}) {
       answer(await members.leave(userId, id, from), done, fail, problems);
