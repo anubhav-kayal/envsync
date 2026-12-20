@@ -50,6 +50,8 @@ export interface Project {
   name: string;
   description: string;
   restricted: boolean;
+  /** Whether the projects file's reader, writer and maintainer tokens still open this project. Absent on an older server. */
+  fileCredentials?: boolean;
 }
 
 export interface Check {

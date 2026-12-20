@@ -12,6 +12,7 @@ import {useToast} from '../components/Toast';
 import {navigate} from '../router';
 import {useServices} from '../services';
 import type {Member, ProjectRecord, Workspace} from '../types';
+import {FileCredentials} from './AccessCredentials';
 import {Keys} from './Keys';
 import {useAct} from './useAct';
 
@@ -158,6 +159,7 @@ export function Access({project, onChanged}: {project: ProjectRecord; onChanged:
         </section>
       ) : null}
       {keys}
+      <FileCredentials project={project} base={base} onChanged={onChanged} />
       <SheetForm open={sheet === 'restrict'} title={project.restricted ? 'Lift the restriction' : 'Restrict ' + project.name}
         purpose={project.restricted ? 'Everyone in the workspace will reach it again.' : 'Only the owner, administrators and people you list will reach it.'}
         submit={project.restricted ? 'Lift the restriction' : 'Restrict to listed people'} busy="Saving…" onClose={() => setSheet(null)} onDone={() => setSheet(null)}

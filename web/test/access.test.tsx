@@ -151,3 +151,44 @@ test('service keys sit under the project\'s access for maintainers and above, an
   show(server(), project);
   assert.ok(await screen.findByRole('region', {name: 'Service keys'}), 'an owner sees them beside the people');
 });
+
+test('file credentials are accepted until an administrator turns them off, and the steps say what to do first', async () => {
+  const fake = server({'PUT /v1/projects/billing/file-credentials': {id: 'billing', fileCredentials: false}});
+  let changed = 0;
+  show(fake, {...project, fileCredentials: true}, () => { changed++; });
+  const card = await screen.findByRole('region', {name: 'Credentials from the projects file'});
+  assert.match(card.textContent ?? '', /Accepted.*Make a service key above.*ENVSYNC_PUBLISH_TOKEN.*Remove this project's tokens.*older EnvSync image ignores/s);
+  fireEvent.click(within(card).getByRole('button', {name: 'Stop accepting file credentials'}));
+  const sheet = screen.getByRole('dialog', {name: 'Stop accepting file credentials for Billing'});
+  assert.match(sheet.textContent ?? '', /fail at once/);
+  assert.equal(fake.seen.some(item => item.method === 'PUT'), false, 'nothing is sent before it is confirmed');
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Stop accepting them'}));
+  await screen.findByText(/no longer open Billing/);
+  assert.deepEqual(fake.seen.find(item => item.method === 'PUT')?.body, {accept: false});
+  assert.equal(changed, 1, 'the project is read again');
+});
+
+test('refused file credentials can be turned back on in one step, and an older server that does not say counts as accepted', async () => {
+  const fake = server({'PUT /v1/projects/billing/file-credentials': {id: 'billing', fileCredentials: true}});
+  show(fake, {...project, fileCredentials: false});
+  const card = await screen.findByRole('region', {name: 'Credentials from the projects file'});
+  assert.match(card.textContent ?? '', /Refused.*as if they were wrong/);
+  assert.equal(within(card).queryByRole('list'), null, 'no steps once they are off');
+  fireEvent.click(within(card).getByRole('button', {name: 'Accept file credentials again'}));
+  await screen.findByText(/accepted again for Billing/);
+  assert.deepEqual(fake.seen.find(item => item.method === 'PUT')?.body, {accept: true});
+  cleanup();
+  show(server(), project);
+  assert.match((await screen.findByRole('region', {name: 'Credentials from the projects file'})).textContent ?? '', /Accepted/);
+});
+
+test('a refused change says why, and only an administrator sees the card', async () => {
+  show(server({'PUT /v1/projects/billing/file-credentials': problem(403, 'You do not have permission to do this', 'forbidden')}), project);
+  fireEvent.click(await screen.findByRole('button', {name: 'Stop accepting file credentials'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Stop accepting them'}));
+  await screen.findByText(/You do not have permission/);
+  cleanup();
+  show(server(), {...project, role: 'maintainer'});
+  await screen.findByRole('region', {name: 'Service keys'});
+  assert.equal(screen.queryByRole('region', {name: 'Credentials from the projects file'}), null);
+});
