@@ -986,7 +986,8 @@ paths:
     post:
       summary: Check your second factor on this session
       description: >
-        For a person with a second factor. Send an authenticator `code` or a `recovery` code, not both. A good one lets this
+        For a person with a second factor. Send exactly one of an authenticator `code`, a `passkey` (the browser's answer to
+        `/v1/me/verify/passkey`) or a `recovery` code. A good one lets this
         session, and no other, do protected actions for ten minutes: making a key that reads values, removing or renewing a
         factor, deleting an organization or a project, and transferring ownership. Until then those routes answer 403
         `verify_required` for a person with a factor. Signing in with the second step counts as a check. An authenticator
@@ -1003,12 +1004,28 @@ paths:
               properties:
                 code: {type: string, description: Six digits from the authenticator app.}
                 recovery: {type: string, description: One recovery code. A spent code is counted in the answer.}
+                passkey: {type: object, description: The `toJSON()` form of the browser's assertion.}
       responses:
         '200': {description: This session is verified for ten minutes}
         '400': {$ref: '#/components/responses/BadOrganizationRequest'}
         '401': {description: The code is not valid, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '403': {$ref: '#/components/responses/WrongOrigin'}
         '409': {description: The person has no second factor, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/verify/passkey:
+    post:
+      summary: Start checking your second factor with a passkey
+      description: >
+        The options for `navigator.credentials.get`, with a one-time challenge tied to this session. It is refused while
+        this session or the person is locked for wrong answers (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {description: The options for the browser, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: You have no passkey, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '429': {$ref: '#/components/responses/CreationLimited'}
   /v1/me/factors/recovery:
     post:
@@ -1598,19 +1615,53 @@ paths:
                     required: [second_step, methods]
                     properties:
                       second_step: {type: boolean}
-                      methods: {type: array, items: {enum: [authenticator, recovery]}}
+                      methods: {type: array, items: {enum: [authenticator, passkey, recovery]}}
         '401':
           $ref: '#/components/responses/Credentials'
         '403':
           $ref: '#/components/responses/WrongOrigin'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/auth/second:
+    get:
+      summary: What can answer the waiting second step
+      description: Needs the half-signed-in cookie. Says only which methods this sign-in offers, so the page shows those.
+      tags: [Sign-in]
+      security: []
+      responses:
+        '200':
+          description: The methods
+          content:
+            application/json:
+              schema: {type: object, properties: {methods: {type: array, items: {enum: [authenticator, passkey, recovery]}}}}
+        '401': {description: Nothing is waiting, or it ran out (code expired), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /auth/second/passkey:
+    post:
+      summary: Start answering the second step with a passkey
+      description: >
+        Needs the half-signed-in cookie. Answers with the options for `navigator.credentials.get`, with a one-time challenge
+        that runs out in five minutes. It counts against the same limits as a code (429).
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200': {description: The options for the browser, content: {application/json: {schema: {type: object}}}}
+        '401': {description: Nothing is waiting, or it ran out (code expired), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '404': {description: No passkey to use, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
   /auth/second:
     post:
       summary: Finish a sign-in with a second factor
       description: >
-        Accounts mode only. Needs the half-signed-in cookie that password or provider sign-in set. Send either an
-        authenticator `code` or a `recovery` code, not both. A wait lasts ten minutes and ends after five wrong codes,
+        Accounts mode only. Needs the half-signed-in cookie that password or provider sign-in set. Send exactly one of an
+        authenticator `code`, a `passkey` (the browser's answer to `/auth/second/passkey`) or a `recovery` code. A wait lasts ten minutes and ends after five wrong codes,
         so the password must be entered again; twenty wrong codes for one person in 15 minutes block them for 15 minutes.
         An authenticator code works once: its step and any earlier one are refused afterwards, however many requests
         race. A recovery code is spent once. The session that starts records when the second factor was passed.
@@ -1627,6 +1678,7 @@ paths:
               properties:
                 code: {type: string, description: Six digits from the authenticator app. Spaces are ignored.}
                 recovery: {type: string, description: One of eight recovery codes, four groups of four characters.}
+                passkey: {type: object, description: The `toJSON()` form of the browser's assertion. Its challenge works once and is spent by any answer.}
       responses:
         '200':
           description: >
