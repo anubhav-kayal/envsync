@@ -21,6 +21,20 @@ export function recentProblem(session, now = Date.now()) {
   return {status: 403, code: 'recent_signin', title: 'Sign in again to do this'};
 }
 
+/** A second-factor check (Verify) holds for this long, on the one session that passed it. */
+export const verifySeconds = 600;
+
+/**
+ * Null when this session passed a second-factor check that has not run out, otherwise the answer to give. Only the
+ * session that was verified is affected: the time is kept on its own row.
+ * @param {{verifiedUntil?: Date | string | null} | null} session
+ */
+export function verifiedProblem(session, now = Date.now()) {
+  const until = session?.verifiedUntil ? new Date(session.verifiedUntil).getTime() : NaN;
+  if (until > now) return null;
+  return {status: 403, code: 'verify_required', title: 'Check it is you with your second factor to do this'};
+}
+
 /** The seen time is written at most this often, so reading a page does not write a row each time. */
 const touchSeconds = 60;
 
@@ -138,6 +152,13 @@ export function postgresSessions(store) {
     async reauthenticate(digest) {
       const {rowCount} = await store.within({'envsync.credential': digest}, client => client.query(
         'UPDATE envsync_sessions SET authenticated_at = now() WHERE digest = $1', [digest]));
+      return rowCount === 1;
+    },
+
+    /** Records that this session passed a second-factor check, for ten minutes. Other sessions of the person are untouched. False when it is gone. */
+    async verify(digest) {
+      const {rowCount} = await store.within({'envsync.credential': digest}, client => client.query(
+        'UPDATE envsync_sessions SET verified_until = now() + make_interval(secs => $2) WHERE digest = $1 AND NOT ' + sessionExpired, [digest, verifySeconds]));
       return rowCount === 1;
     },
 

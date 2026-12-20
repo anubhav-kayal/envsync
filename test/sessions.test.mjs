@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  changeProblem, clearedSessionCookie, newToken, postgresSessions, readCookie, recentProblem, recentSeconds, sessionCookie, tokenDigest,
+  changeProblem, clearedSessionCookie, newToken, postgresSessions, readCookie, recentProblem, recentSeconds, sessionCookie, tokenDigest, verifiedProblem, verifySeconds,
 } from '../src/server/sessions.mjs';
 
 const origin = 'https://envsync.example.test';
@@ -87,6 +87,25 @@ test('a sign-in is recent for ten minutes, and never when its time is missing or
   assert.notEqual(recentProblem(at(-3600), now), null, 'a time in the future is not proof');
   assert.notEqual(recentProblem(null, now), null);
   assert.notEqual(recentProblem({authenticatedAt: 'garbage'}, now), null);
+});
+
+test('a second-factor check holds for ten minutes on its own session, and never when its time is missing, past or garbled', () => {
+  const now = Date.parse('2026-01-01T12:00:00Z');
+  assert.equal(verifySeconds, 600);
+  assert.equal(verifiedProblem({verifiedUntil: new Date(now + 1000)}, now), null);
+  assert.equal(verifiedProblem({verifiedUntil: new Date(now + 1000).toISOString()}, now), null);
+  const refused = {status: 403, code: 'verify_required', title: 'Check it is you with your second factor to do this'};
+  for (const session of [{verifiedUntil: new Date(now)}, {verifiedUntil: new Date(now - 1000)}, {verifiedUntil: null}, {}, null, {verifiedUntil: 'garbage'}]) {
+    assert.deepEqual(verifiedProblem(session, now), refused, JSON.stringify(session));
+  }
+});
+
+test('verifying names one session by its digest and sets only that row, for ten minutes', async () => {
+  const store = scripted(() => ({rows: [], rowCount: 1}));
+  assert.equal(await postgresSessions(store).verify('d'.repeat(64)), true);
+  assert.deepEqual(store.calls[0], ['scope', {'envsync.credential': 'd'.repeat(64)}]);
+  assert.deepEqual(store.calls[1], ['UPDATE', ['d'.repeat(64), 600]]);
+  assert.equal(await postgresSessions(scripted(() => ({rows: [], rowCount: 0}))).verify('e'.repeat(64)), false);
 });
 
 test('a return route is a dashboard fragment and nothing else', async () => {
