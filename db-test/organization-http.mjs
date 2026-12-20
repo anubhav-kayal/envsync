@@ -73,3 +73,25 @@ test('ownership moves through the route, and the old owner is then an administra
   assert.equal((await (await bob.get('/v1/organizations/' + org.id)).json()).role, 'owner');
   assert.equal((await ann.post('/v1/organizations/' + org.id + '/transfer', {userId: bobId})).status, 403, 'it cannot be done twice');
 });
+
+test('people are listed, re-roled, removed and leave through the routes', async () => {
+  const ann = await person('Annm');
+  const org = await (await ann.post('/v1/organizations', {name: 'Crew'})).json();
+  const bob = await person('Bobm');
+  const cat = await person('Catm');
+  const ids = {};
+  for (const [name, app] of [['bob', bob], ['cat', cat]]) ids[name] = (await (await app.get('/v1/me')).json()).id;
+  for (const id of Object.values(ids)) await db.admin.query("INSERT INTO envsync_members(organization_id, user_id, role) VALUES ($1, $2, 'member')", [org.id, id]);
+  const base = '/v1/organizations/' + org.id;
+  const listed = await (await ann.get(base + '/members')).json();
+  assert.deepEqual(listed.items.map(item => item.role), ['owner', 'member', 'member']);
+  assert.equal((await bob.get(base + '/members')).status, 403, 'a member does not see the list');
+  assert.equal((await ann.send('PATCH', base + '/members/' + ids.bob, {role: 'administrator'})).status, 200);
+  assert.equal((await bob.send('PATCH', base + '/members/' + ids.cat, {role: 'administrator'})).status, 403, 'an administrator cannot make another');
+  assert.equal((await bob.send('DELETE', base + '/members/' + ids.cat)).status, 200);
+  assert.equal((await cat.get(base)).status, 404, 'the removed person sees nothing');
+  assert.equal((await ann.post(base + '/leave')).status, 400, 'the owner must transfer first');
+  assert.equal((await bob.post(base + '/leave')).status, 200);
+  assert.equal((await bob.get(base)).status, 404);
+  assert.deepEqual((await (await ann.get(base + '/members')).json()).items.map(item => item.role), ['owner']);
+});

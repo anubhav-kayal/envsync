@@ -10,7 +10,7 @@ const origin = 'https://envsync.example.invalid';
 const cookie = sessionCookieName + '=' + 'c'.repeat(30);
 
 /** A server over fake data. `calls` records what reached the data layer. */
-function serve(data = {}) {
+function serve(data = {}, people = {}) {
   const calls = [];
   const record = name => async (...args) => {
     calls.push([name, ...args]);
@@ -18,6 +18,8 @@ function serve(data = {}) {
   };
   const organizations = createOrganizationApi({
     data: /** @type {any} */ ({list: record('list'), get: record('get'), create: record('create'), update: record('update'), transfer: record('transfer')}),
+    members: /** @type {any} */ ({list: async (...args) => { calls.push(['members', ...args]); return people.list?.(...args); }, setRole: async (...args) => { calls.push(['setRole', ...args]); return people.setRole?.(...args); },
+      remove: async (...args) => { calls.push(['remove', ...args]); return people.remove?.(...args); }, leave: async (...args) => { calls.push(['leave', ...args]); return people.leave?.(...args); }}),
     sessions: {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date()}
       : token === 'o'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date(Date.now() - 3600000)} : null},
     origin,
@@ -103,4 +105,35 @@ test('transferring needs a recent sign-in, a named member and the owner role', a
   assert.equal((await change('POST', '/v1/organizations/o2/transfer', {userId: 'u2'})).status, 403);
   assert.equal((await change('POST', '/v1/organizations/o3/transfer', {userId: 'u2'})).status, 404);
   assert.equal((await change('POST', '/v1/organizations/o4/transfer', {userId: 'u2'})).body.code, 'target');
+});
+
+test('the member list is for administrators, and a stranger is told nothing exists', async () => {
+  const outcomes = {o1: {decision: 'allow', items: [{userId: 'u1'}]}, o2: {decision: 'forbid'}, o3: {decision: 'hide'}};
+  const {read} = serve({}, {list: async (_user, id) => outcomes[id]});
+  assert.deepEqual((await read('/v1/organizations/o1/members')).body, {items: [{userId: 'u1'}]});
+  assert.equal((await read('/v1/organizations/o2/members')).status, 403);
+  assert.equal((await read('/v1/organizations/o3/members')).status, 404);
+});
+
+test('changing a role names only administrator or member, and every refusal has its own answer', async () => {
+  const outcomes = {a: {decision: 'allow'}, b: {decision: 'forbid'}, c: {decision: 'hide'}, d: {problem: 'owner'}, e: {problem: 'target'}, f: {problem: 'self'}};
+  const {change, calls} = serve({}, {setRole: async (_user, _org, target) => outcomes[target]});
+  const patch = (target, role = 'member') => change('PATCH', '/v1/organizations/o1/members/' + target, {role});
+  assert.equal((await patch('a')).status, 200);
+  assert.equal((await patch('b')).status, 403);
+  assert.equal((await patch('c')).status, 404);
+  assert.deepEqual([(await patch('d')).body.code, (await patch('e')).status, (await patch('f')).body.code], ['owner', 404, 'self']);
+  const before = calls.length;
+  for (const role of ['owner', 'viewer', null, 5]) assert.equal((await patch('a', role)).body.code, 'role');
+  assert.equal(calls.length, before, 'a bad role never reaches the data layer');
+  assert.deepEqual(calls[0], ['setRole', 'u1', 'o1', 'a', 'member', null]);
+});
+
+test('removing and leaving answer like any other change, and carry no body', async () => {
+  const {send, calls} = serve({}, {remove: async () => ({decision: 'allow'}), leave: async () => ({problem: 'owner'})});
+  const headers = {cookie, origin};
+  assert.equal((await send('DELETE', '/v1/organizations/o1/members/u2', {headers})).status, 200);
+  assert.equal((await send('POST', '/v1/organizations/o1/leave', {headers})).body.code, 'owner');
+  assert.equal((await send('DELETE', '/v1/organizations/o1/members/u2', {headers: {cookie}})).status, 403, 'the origin is still checked');
+  assert.deepEqual(calls.map(call => call[0]), ['remove', 'leave']);
 });
