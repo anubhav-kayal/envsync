@@ -67,15 +67,13 @@ export async function claimOrganizations(client, userId, personName, names) {
 }
 
 /**
- * Organizations in PostgreSQL. Every call names the person acting: they must be a member to see an
- * organization at all, and what else they may do comes from authorize(), read inside the same transaction
- * as the change so a role that has just changed is never acted on from a stale read.
- * Results are `{decision: 'hide' | 'forbid'}` when the person may not, so the route can answer 404 or 403.
+ * The two helpers organization work is built from. `inOrganization` runs `work` in one transaction that opens
+ * the person's own rows and the organization's, with the person's role in it (null when they are not a member)
+ * and the principal to record. `decide` turns a stored role and an action into allow, hide or forbid.
  * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
  */
-export function postgresOrganizations(store) {
+export function organizationWork(store) {
   /**
-   * Runs `work` with the person's role in the organization (null when they are not in it) and the name to record.
    * @template T
    * @param {string} userId
    * @param {string} id
@@ -87,6 +85,18 @@ export function postgresOrganizations(store) {
     return work(client, {role: member?.role ?? null, actor: personPrincipal(userId, person?.name)});
   });
   const decide = (role, action) => authorize({kind: 'person', role: role ? organizationRole(role) : null}, action);
+  return {inOrganization, decide};
+}
+
+/**
+ * Organizations in PostgreSQL. Every call names the person acting: they must be a member to see an
+ * organization at all, and what else they may do comes from authorize(), read inside the same transaction
+ * as the change so a role that has just changed is never acted on from a stale read.
+ * Results are `{decision: 'hide' | 'forbid'}` when the person may not, so the route can answer 404 or 403.
+ * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
+ */
+export function postgresOrganizations(store) {
+  const {inOrganization, decide} = organizationWork(store);
   const addressTaken = error => error?.code === '23505' && String(error.constraint).includes('address');
 
   return {
