@@ -44,7 +44,9 @@ const oidcActions = {
  * @typedef {{kind: 'anonymous'}
  *   | {kind: 'person', role: Role | null}
  *   | {kind: 'file_credential', role: 'reader' | 'writer' | 'maintainer', project: string}
- *   | {kind: 'oidc', role: 'viewer' | 'maintainer' | null}} Principal
+ *   | {kind: 'oidc', role: 'viewer' | 'maintainer' | null}
+ *   | {kind: 'key', keyKind: 'personal', role: Role | null, actions: Set<string>}
+ *   | {kind: 'key', keyKind: 'service', project: string, actions: Set<string>}} Principal
  */
 
 /**
@@ -52,6 +54,9 @@ const oidcActions = {
  * visible to them. A person who cannot see something gets `hide` (answer 404, exactly as for something that does
  * not exist), one who can see it but lacks the role gets `forbid` (403). A file credential or an `oidc.json`
  * member that may not do it gets `signin` (401), which is what every such failure has always answered.
+ * An access key is allowed only what its permissions open (`actions`) and its holder could do: a personal key
+ * is bounded by its owner's role now, a service key by its own project and the maintainer role. A key
+ * that is not allowed gets forbid when it is lacking a permission or a role, and hide when the project is not its own.
  * An unknown action or kind of caller is never allowed.
  * @param {Principal} principal
  * @param {string} action
@@ -72,6 +77,16 @@ export function authorize(principal, action, resource = {}) {
     const have = roles.indexOf(/** @type {string} */ (principal.role));
     if (!principal.role || have < 0) return decisions.hide;
     return have <= roles.indexOf(needed) ? decisions.allow : decisions.forbid;
+  }
+  if (principal.kind === 'key') {
+    const need = roles.indexOf(needed);
+    if (principal.keyKind === 'service') {
+      if (resource.project === undefined || resource.project !== principal.project) return decisions.hide;
+      return principal.actions.has(action) && need >= roles.indexOf('maintainer') ? decisions.allow : decisions.forbid;
+    }
+    const have = roles.indexOf(/** @type {string} */ (principal.role));
+    if (!principal.role || have < 0) return decisions.hide;
+    return principal.actions.has(action) && have <= need ? decisions.allow : decisions.forbid;
   }
   return decisions.signin;
 }

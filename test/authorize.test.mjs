@@ -74,3 +74,29 @@ test('an oidc.json member opens metadata and policy, never values, and never pub
     assert.equal(authorize({kind: 'oidc', role: 'maintainer'}, action), 'signin', action);
   }
 });
+
+test('a personal key is bounded by its owner\'s role now and by its permissions', () => {
+  const actions = new Set(['report.read', 'report.publish', 'policy.write']);
+  const key = role => /** @type {any} */ ({kind: 'key', keyKind: 'personal', role, actions});
+  assert.equal(authorize(key('owner'), 'report.read'), 'allow');
+  assert.equal(authorize(key('maintainer'), 'policy.write'), 'allow');
+  // The owner of the key is only a viewer now: the key cannot do what the person cannot.
+  assert.equal(authorize(key('viewer'), 'policy.write'), 'forbid');
+  assert.equal(authorize(key('viewer'), 'report.read'), 'allow');
+  // The key was never given this, however powerful its owner is.
+  assert.equal(authorize(key('owner'), 'values.read'), 'forbid');
+  assert.equal(authorize(key('owner'), 'project.delete'), 'forbid');
+  // The owner lost sight of the project: it does not exist for the key either.
+  assert.equal(authorize(key(null), 'report.read'), 'hide');
+});
+
+test('a service key reaches its own project only, at most as a maintainer, and only what it was given', () => {
+  const key = actions => /** @type {any} */ ({kind: 'key', keyKind: 'service', project: 'billing', actions: new Set(actions)});
+  assert.equal(authorize(key(['report.publish']), 'report.publish', {project: 'billing'}), 'allow');
+  assert.equal(authorize(key(['report.publish']), 'report.publish', {project: 'other'}), 'hide');
+  assert.equal(authorize(key(['report.publish']), 'report.publish'), 'hide');
+  assert.equal(authorize(key(['report.publish']), 'report.read', {project: 'billing'}), 'forbid');
+  // Even given by mistake, an administrator's action is out of a service key's reach.
+  assert.equal(authorize(key(['project.delete', 'people.manage']), 'project.delete', {project: 'billing'}), 'forbid');
+  assert.equal(authorize(key(['nothing.here']), 'nothing.here', {project: 'billing'}), 'signin');
+});
