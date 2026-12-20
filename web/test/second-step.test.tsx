@@ -1,8 +1,10 @@
-import {fireEvent, render, screen, waitFor} from './support';
+import {cleanup, fireEvent, render, screen, waitFor} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {ApiError} from '../src/api';
 import {SignIn} from '../src/routes/SignIn';
 import {fakeServer, problem, withServices} from '../test-support/fake';
+import type {Passkeys} from '../src/webauthn';
 
 const digit = (n: number) => screen.getByLabelText('Digit ' + n + ' of 6') as HTMLInputElement;
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', {name}));
@@ -83,4 +85,57 @@ test('the sign-in is carried through the second step: a joined organization is p
   fireEvent.paste(digit(1), {clipboardData: {getData: () => '419273'}});
   await waitFor(() => assert.equal(done.length, 1));
   assert.equal((done[0] as {address: string}).address, 'acme');
+});
+
+const passkeyReply = {second_step: true, methods: ['authenticator', 'passkey', 'recovery']};
+const fakePasskeys = (overrides: Partial<Passkeys> = {}): Passkeys => ({supported: true, create: async () => ({}), get: async () => ({id: 'cred', response: {}}), ...overrides});
+function setupPasskeys(routes: Record<string, unknown>, passkeys: Passkeys = fakePasskeys()) {
+  const server = fakeServer(routes);
+  const done: unknown[] = [];
+  render(withServices(<SignIn reason="second-step" onSignedIn={async joined => { done.push(joined ?? 'signed-in'); }} />, {fetch: server.fetch, passkeys}));
+  return {server, done};
+}
+
+test('a passkey button signs in with the browser answer to the server challenge', async () => {
+  const seen: unknown[] = [];
+  const {server, done} = setupPasskeys({
+    'GET /v1/auth/second': {methods: ['authenticator', 'passkey', 'recovery']},
+    'POST /auth/second/passkey': {challenge: 'ch'},
+    'POST /auth/second': {ok: true},
+  }, fakePasskeys({get: async options => { seen.push(options); return {id: 'cred', response: {signature: 's'}}; }}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Use a passkey'}));
+  await waitFor(() => assert.equal(done.length, 1));
+  assert.deepEqual(seen, [{challenge: 'ch'}]);
+  assert.deepEqual(server.seen.at(-1)?.body, {passkey: {id: 'cred', response: {signature: 's'}}});
+  assert.ok(screen.getByRole('group', {name: 'Six-digit code'}), 'the code boxes stay for those who prefer them');
+});
+
+test('a person with only a passkey sees the passkey button and a recovery link, and no code boxes', async () => {
+  setupPasskeys({'GET /v1/auth/second': {methods: ['passkey', 'recovery']}});
+  const button = await screen.findByRole('button', {name: 'Use a passkey'});
+  await waitFor(() => assert.equal(screen.queryByRole('group', {name: 'Six-digit code'}), null));
+  assert.ok(document.activeElement === button, 'focus is on the button');
+  fireEvent.click(screen.getByRole('button', {name: 'I lost my passkey: use a recovery code'}));
+  assert.ok(screen.getByLabelText('Recovery code'));
+  assert.ok(screen.getByRole('button', {name: 'Use a passkey'}));
+});
+
+test('a passkey the browser cancelled says so and keeps the sign-in waiting, and an expired wait goes back to the password', async () => {
+  setupPasskeys({'GET /v1/auth/second': {methods: ['passkey', 'recovery']}, 'POST /auth/second/passkey': {challenge: 'ch'}},
+    fakePasskeys({get: async () => { throw new ApiError(400, 'passkey_cancelled', 'The passkey was not used. Try again.'); }}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Use a passkey'}));
+  assert.match((await screen.findByRole('alert')).textContent ?? '', /not used/);
+  assert.ok(screen.getByRole('button', {name: 'Use a passkey'}), 'it can be tried again');
+  cleanup();
+  setupPasskeys({'GET /v1/auth/second': {methods: ['passkey', 'recovery']}, 'POST /auth/second/passkey': problem(401, 'This sign-in has expired. Sign in again.', 'expired')});
+  fireEvent.click(await screen.findByRole('button', {name: 'Use a passkey'}));
+  await screen.findByRole('heading', {level: 2, name: 'Sign in'});
+  assert.match(screen.getByRole('alert').textContent ?? '', /expired/);
+});
+
+test('a browser without passkeys says so and keeps the other ways in', async () => {
+  setupPasskeys({'GET /v1/auth/second': {methods: ['authenticator', 'passkey', 'recovery']}}, fakePasskeys({supported: false}));
+  assert.match((await screen.findByRole('status')).textContent ?? '', /This browser cannot use passkeys/);
+  assert.equal(screen.queryByRole('button', {name: 'Use a passkey'}), null);
+  assert.ok(screen.getByRole('group', {name: 'Six-digit code'}));
 });
