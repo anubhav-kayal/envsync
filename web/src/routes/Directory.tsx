@@ -9,11 +9,12 @@ import {Tabs} from '../components/Tabs';
 import {Tag} from '../components/Tag';
 import {useToast} from '../components/Toast';
 import {readinessOf} from '../readiness';
-import {hrefFor} from '../router';
+import {hrefFor, navigate} from '../router';
 import {useServices} from '../services';
 import type {Organization, Project, Report, Workspace} from '../types';
 import {NewProject, NewWorkspace, ProjectRow, canAdd, summarize} from './DirectoryParts';
 import type {Row} from './DirectoryParts';
+import {DeleteOrganization, OrganizationSettings} from './OrganizationSettings';
 import {Start} from './Start';
 
 const remembered = 'envsync-organization';
@@ -44,7 +45,7 @@ export function Directory({address, onOrganization}: {address: string | null; on
   const toast = useToast();
   const [loaded, setLoaded] = useState<Loaded>({state: 'loading'});
   const [filter, setFilter] = useState('all');
-  const [sheet, setSheet] = useState<{kind: 'project'; workspaceId: string | null} | {kind: 'workspace'} | null>(null);
+  const [sheet, setSheet] = useState<{kind: 'project'; workspaceId: string | null} | {kind: 'workspace'} | {kind: 'settings'} | {kind: 'delete'} | null>(null);
   const [version, setVersion] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const reload = useCallback(() => setVersion(value => value + 1), []);
@@ -133,6 +134,7 @@ export function Directory({address, onOrganization}: {address: string | null; on
           {admin(current.role) ? <ButtonLink href={hrefFor('org', current.address, 'activity')}>Activity</ButtonLink> : null}
           <ButtonLink variant="ghost" href="#/report">Open a report by project ID</ButtonLink>
           {admin(current.role) ? <Button onClick={() => setSheet({kind: 'workspace'})}>New workspace</Button> : null}
+          {admin(current.role) ? <Button variant="ghost" onClick={() => setSheet({kind: 'settings'})}>Settings</Button> : null}
           {writable.length ? <Button variant="primary" onClick={() => setSheet({kind: 'project', workspaceId: null})}>New project</Button> : null}
         </div>
       </div>
@@ -165,6 +167,14 @@ export function Directory({address, onOrganization}: {address: string | null; on
           </section>
         );
       })}
+      {sheet?.kind === 'settings' ? <OrganizationSettings open organization={current} onClose={() => setSheet(null)} onDelete={() => setSheet({kind: 'delete'})}
+        onSaved={(saved, moved) => {
+          setSheet(null);
+          toast({message: moved ? 'The address is now ' + saved.address + '.' : 'Saved the name ' + saved.name + '.'});
+          if (moved) { storage.write(remembered, saved.address); navigate(hrefFor('org', saved.address)); } else reload();
+        }} /> : null}
+      {sheet?.kind === 'delete' ? <DeleteOrganization organization={current} onClose={() => setSheet(null)}
+        onDone={() => { storage.write(remembered, ''); toast({message: current.name + ' is deleted.'}); navigate('#/'); reload(); }} /> : null}
       <NewProject open={sheet?.kind === 'project'} workspaces={writable} workspaceId={sheet?.kind === 'project' ? sheet.workspaceId : null} onClose={() => setSheet(null)} onDone={() => setSheet(null)} />
       <NewWorkspace open={sheet?.kind === 'workspace'} organizationId={current.id} onClose={() => setSheet(null)}
         onDone={name => { setSheet(null); reload(); toast({message: 'Workspace ' + name + ' added.'}); }} />
