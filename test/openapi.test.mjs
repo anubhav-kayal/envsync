@@ -36,7 +36,7 @@ test('every account route and method is described, and nothing undeclared sits b
   }
   const listed = new Set(accountRoutes);
   for (const [path, methods] of documented) {
-    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects' || path.startsWith('/v1/me/keys') || path.startsWith('/v1/me/factors')) continue;
+    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects' || path.startsWith('/v1/me/keys') || path.startsWith('/v1/me/factors') || path === '/v1/me/verify') continue;
     for (const method of Object.keys(methods)) assert.ok(listed.has(method.toUpperCase() + ' ' + path), method + ' ' + path + ' is documented but not a known account route');
   }
 });
@@ -67,7 +67,7 @@ test('the access key, file-credential and removal routes are described, with the
 
 test('the second-factor routes are described', () => {
   const documented = operations();
-  for (const route of ['GET /v1/me/factors', 'POST /v1/me/factors/authenticator', 'DELETE /v1/me/factors/authenticator', 'POST /v1/me/factors/authenticator/confirm', 'POST /v1/me/factors/recovery']) {
+  for (const route of ['GET /v1/me/factors', 'POST /v1/me/factors/authenticator', 'DELETE /v1/me/factors/authenticator', 'POST /v1/me/factors/authenticator/confirm', 'POST /v1/me/factors/recovery', 'POST /v1/me/verify']) {
     const [method, path] = route.split(' ');
     assert.ok(documented.get(path)?.[method.toLowerCase()], route + ' is missing from docs/openapi.yaml');
   }

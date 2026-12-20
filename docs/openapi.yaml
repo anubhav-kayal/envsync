@@ -921,6 +921,34 @@ paths:
         '403': {$ref: '#/components/responses/WrongOrigin'}
         '409': {description: No setup is waiting, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/verify:
+    post:
+      summary: Check your second factor on this session
+      description: >
+        For a person with a second factor. Send an authenticator `code` or a `recovery` code, not both. A good one lets this
+        session, and no other, do protected actions for ten minutes: making a key that reads values, removing or renewing a
+        factor, deleting an organization or a project, and transferring ownership. Until then those routes answer 403
+        `verify_required` for a person with a factor. Signing in with the second step counts as a check. An authenticator
+        code works once. Five wrong codes lock this session for 15 minutes; twenty lock the person's checks (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: {type: string, description: Six digits from the authenticator app.}
+                recovery: {type: string, description: One recovery code. A spent code is counted in the answer.}
+      responses:
+        '200': {description: This session is verified for ten minutes}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {description: The code is not valid, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: The person has no second factor, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
   /v1/me/factors/recovery:
     post:
       summary: Replace your recovery codes
