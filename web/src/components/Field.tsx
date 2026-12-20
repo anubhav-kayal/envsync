@@ -1,0 +1,57 @@
+import {useId} from 'react';
+import type {InputHTMLAttributes, ReactNode, SelectHTMLAttributes} from 'react';
+import {Glyph} from './State';
+
+interface Frame {
+  label: string;
+  hint?: ReactNode;
+  /** What went wrong and how to fix it. Shown with a shape and a word, and announced to a screen reader. */
+  error?: ReactNode;
+  /** A small link on the label's right, such as "Forgot it?". */
+  aside?: ReactNode;
+}
+
+function Wrapper({id, label, hint, error, aside, children}: Frame & {id: string; children: ReactNode}) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}{aside ? <span>{aside}</span> : null}</label>
+      {children}
+      {error ? <div className="hint err" id={id + '-error'}><Glyph kind="miss" />{error}</div> : null}
+      {hint ? <div className="hint" id={id + '-hint'}>{hint}</div> : null}
+    </div>
+  );
+}
+
+function describedBy(id: string, {hint, error}: Frame): string | undefined {
+  const ids = [error ? id + '-error' : '', hint ? id + '-hint' : ''].filter(Boolean);
+  return ids.length ? ids.join(' ') : undefined;
+}
+
+/** A labelled text input with an optional hint and error. Everything else passes through to the input. */
+export function Field({label, hint, error, aside, className, ...rest}: Frame & InputHTMLAttributes<HTMLInputElement>) {
+  const id = useId();
+  return (
+    <Wrapper id={id} label={label} hint={hint} error={error} aside={aside}>
+      <input {...rest} id={id} className={'input' + (error ? ' err' : '') + (className ? ' ' + className : '')}
+        aria-invalid={error ? true : undefined} aria-describedby={describedBy(id, {label, hint, error})} />
+    </Wrapper>
+  );
+}
+
+export interface Option {
+  value: string;
+  label: string;
+}
+
+/** A labelled native select, so the keyboard, the phone picker and the screen reader all behave as expected. */
+export function Select({label, hint, error, aside, options, className, ...rest}: Frame & {options: readonly Option[]} & SelectHTMLAttributes<HTMLSelectElement>) {
+  const id = useId();
+  return (
+    <Wrapper id={id} label={label} hint={hint} error={error} aside={aside}>
+      <select {...rest} id={id} className={'input' + (error ? ' err' : '') + (className ? ' ' + className : '')}
+        aria-invalid={error ? true : undefined} aria-describedby={describedBy(id, {label, hint, error})}>
+        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </Wrapper>
+  );
+}
