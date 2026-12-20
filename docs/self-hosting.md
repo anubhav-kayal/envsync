@@ -196,6 +196,21 @@ envsync publish --address https://envsync.example.org --project billing --kind i
 
 Project readers can list observations at `GET /v1/projects/{id}/inventory-snapshots` and retrieve an individual observation from `/inventory-snapshots/{snapshotId}`. Only allowlisted metadata is stored. Snapshots and scan reports have separate histories and permissions remain scoped to the project.
 
+### Variables across environments, and Find
+
+`GET /v1/projects/{id}/variables` lists the variable names a project uses against its environments. It works in every mode with a reader file credential, an access key with `reports:read`, or a signed-in person, and it never returns a value. It reads the newest scan report and the newest inventory of each scope.
+
+- A column is an environment: the half of a target after the slash. Two components in one environment share a column, and a cell says how many of its targets are `Present`, `Missing` or `Unknown`, for example `Missing in 1 of 2`. A name that is missing anywhere is missing; otherwise one that is unknown anywhere is unknown.
+- Evidence older than 24 hours is unknown, never present. A cell that is unknown says why.
+- A Compose service that reads a name under another name is checked under the name it reads, and the cell says so.
+- When the scan and a newer inventory disagree, the newer one decides and the cell lists both sources.
+- Filters: `state` (`present`, `missing`, `unknown` or `untracked`), `differs=true`, `attention=true` and `name` (part of a name, any case).
+
+Reports published by an older EnvSync CLI carry no scopes, reasons or observation times, so every cell they make is shown as `Unknown: published by an older EnvSync CLI`. Publish again from the upgraded CLI with a new `--id`: a retry of the old id with the new content answers 409, because a report is never changed after it is stored.
+
+In accounts mode `GET /v1/find?q=` searches names across every project the signed-in person can open, and reads no other project. It is limited to 120 searches a minute per person, and lists at most 50 projects of at most 20 names each.
+
+
 The migration enables project row policies, and the service retains snapshots for 90 days.
 
 List and download snapshots with a project reader token provided through `ENVSYNC_PROJECT_TOKEN`:
