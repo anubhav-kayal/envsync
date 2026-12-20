@@ -1,6 +1,7 @@
 import {api, explain} from './api.js';
 import {roleName} from './directory.js';
 import {dom} from './dom.js';
+import {withRecentSignIn} from './recent.js';
 
 /** Whether someone in `mine` may change or remove a member in `theirs`: the owner anyone else, an administrator only ordinary members. */
 export function canManage(mine, theirs) {
@@ -8,7 +9,7 @@ export function canManage(mine, theirs) {
 }
 
 /**
- * The people of an organization: who is in it, search, role changes, removal and leaving.
+ * The people of an organization: who is in it, search, role changes, removal, leaving, and handing over ownership.
  * Administrators and the owner see the list; an ordinary member sees only how to leave.
  */
 export function createPeople({document, fetch, go}) {
@@ -36,22 +37,19 @@ export function createPeople({document, fetch, go}) {
     const name = member.name || member.email || 'Unnamed person';
     const change = member.role === 'administrator' ? 'member' : 'administrator';
     const manage = canManage(mine, member.role);
-    const act = (path, method, body) => async () => {
-      slot.replaceChildren();
-      try {
-        await call(method, path, body);
-        await again();
-      } catch (error) {
-        slot.replaceChildren(notice('error', explain(error)));
-      }
-    };
+    const act = (path, method, body) => () => withRecentSignIn({document, fetch}, slot, async () => {
+      await call(method, path, body);
+      await again();
+    });
     const base = '/v1/organizations/' + encodeURIComponent(org.id) + '/members/' + encodeURIComponent(member.userId);
     return h('li', {'data-member': member.userId},
       h('span', {className: 'device'}, h('strong', {}, name), member.email && h('span', {className: 'hint'}, member.email)),
       h('span', {className: 'marked badge stored'}, h('span', {'aria-hidden': 'true'}, '◆ '), roleName(member.role)),
       manage && h('button', {type: 'button', className: 'secondary', 'aria-label': 'Make ' + name + ' ' + (change === 'member' ? 'an ordinary member' : 'an administrator'),
         on: {click: act(base, 'PATCH', {role: change})}}, change === 'member' ? 'Make member' : 'Make administrator'),
-      manage && twice('Remove', 'Remove ' + name + '?', 'Yes, remove', act(base, 'DELETE'), {'aria-label': 'Remove ' + name}));
+      manage && twice('Remove', 'Remove ' + name + '?', 'Yes, remove', act(base, 'DELETE'), {'aria-label': 'Remove ' + name}),
+      mine === 'owner' && member.role !== 'owner' && twice('Make owner', 'Hand ownership to ' + name + '? You become an administrator.', 'Yes, transfer',
+        act('/v1/organizations/' + encodeURIComponent(org.id) + '/transfer', 'POST', {userId: member.userId}), {'aria-label': 'Hand ownership to ' + name}));
   }
 
   function list(org, items, again, slot) {
@@ -99,14 +97,10 @@ export function createPeople({document, fetch, go}) {
       } else body = [h('p', {className: 'hint'}, 'Only administrators see who else is in this organization.')];
       const leave = org.role === 'owner'
         ? h('p', {className: 'hint'}, 'You own this organization. Hand it to someone else before you leave.')
-        : twice('Leave this organization', 'Leave ' + org.name + '?', 'Yes, leave', async () => {
-          try {
-            await call('POST', '/v1/organizations/' + encodeURIComponent(org.id) + '/leave');
-            go('#/', true);
-          } catch (error) {
-            slot.replaceChildren(notice('error', explain(error)));
-          }
-        });
+        : twice('Leave this organization', 'Leave ' + org.name + '?', 'Yes, leave', () => withRecentSignIn({document, fetch}, slot, async () => {
+          await call('POST', '/v1/organizations/' + encodeURIComponent(org.id) + '/leave');
+          go('#/', true);
+        }));
       const title = h('h2', {id: 'desk-title', tabIndex: -1}, 'People · ' + org.name);
       draw(title, h('p', {}, h('a', {href: '#/org/' + org.address}, 'Back to the directory')),
         part('Members', 'people-members', ...body), slot, part('Your place', 'people-you', leave));

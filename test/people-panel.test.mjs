@@ -70,6 +70,25 @@ test('a role change is sent, and the server refusing says why in words', async (
   assert.match(get('desk').text(), /Problem\.\s+You do not have permission/);
 });
 
+test('handing over ownership needs a recent sign-in, asks for the password, then repeats', async () => {
+  let recent = false;
+  const server = page({
+    'POST /v1/organizations/o1/transfer': () => recent ? {id: 'o1'} : problem(403, 'Sign in again', 'recent_signin'),
+    'POST /v1/me/reauth': () => { recent = true; return {ok: true}; },
+  });
+  const {get} = await open(server);
+  row(get, 'u3').action(/Make owner/).trigger('click');
+  row(get, 'u3').action(/Yes, transfer/).trigger('click');
+  await flush();
+  assert.match(get('desk').text(), /Confirm it is you first/);
+  const form = get('desk').all(node => node.tagName === 'form').find(node => node.find(field => field.name === 'confirm'));
+  form.field('confirm').value = 'a synthetic passphrase 1';
+  form.trigger('submit');
+  await flush();
+  await flush();
+  assert.deepEqual(server.calls.filter(call => call.path.endsWith('/transfer')).map(call => call.body), [{userId: 'u3'}, {userId: 'u3'}]);
+});
+
 test('an ordinary member sees no list, only how to leave, and the owner cannot leave', async () => {
   const server = page({'POST /v1/organizations/o1/leave': {ok: true}}, {...acme, role: 'member'});
   const {get, location} = await open(server);
@@ -80,7 +99,7 @@ test('an ordinary member sees no list, only how to leave, and the owner cannot l
   await flush();
   assert.equal(location.hash, '#/');
   const owner = await open(page());
-  assert.match(owner.get('desk').text(), /You own this organization/);
+  assert.match(owner.get('desk').text(), /Hand it to someone else before you leave/);
 });
 
 test('an organization that is not yours looks the same as one that does not exist', async () => {
