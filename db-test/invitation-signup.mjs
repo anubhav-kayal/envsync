@@ -143,3 +143,53 @@ test('a choice that is waiting keeps the invitation, and continuing joins', asyn
   assert.deepEqual([made.status, body.ok, body.organization.id, body.organization.role], [201, true, org.id, 'member']);
   assert.equal(await roleIn(org.id, 'subject-held'), 'member');
 });
+
+test('an invitation whose maker lost their authority makes no account through the provider, even on an invitation-only server', async () => {
+  const ann = await person('Annowner');
+  const org = await (await ann.post('/v1/organizations', {name: 'Departing'})).json();
+  const closed = await boot(store, {signup: 'invite'});
+  const adminCode = (await (await ann.post('/v1/organizations/' + org.id + '/invitations', {role: 'administrator'})).json()).code;
+  const joined = await closed.post('/auth/register', {email: 'departing-admin@example.test', name: 'Departing', password: strong, invitation: adminCode});
+  assert.equal(joined.status, 201);
+  const adminId = (await (await closed.get('/v1/me')).json()).id;
+  const leaked = (await (await closed.post('/v1/organizations/' + org.id + '/invitations', {maxUses: 100})).json()).code;
+
+  // Three strangers each start at the provider while the invitation is still good ...
+  const strangers = await Promise.all([1, 2, 3].map(async n => {
+    const app = await boot(store, {signup: 'invite'});
+    const started = await app.post('/auth/oidc/start', {invitation: leaked});
+    assert.equal(started.status, 200);
+    const url = new URL((await started.json()).url);
+    app.nonce = url.searchParams.get('nonce');
+    app.claims = {sub: 'stranger-' + n, email: 'stranger' + n + '@example.test', email_verified: true};
+    return {app, state: url.searchParams.get('state')};
+  }));
+  // ... and the administrator is removed before they come back.
+  assert.equal((await ann.send('DELETE', '/v1/organizations/' + org.id + '/members/' + adminId)).status, 200);
+  const results = await Promise.all(strangers.map(({app, state}) => app.get('/auth/callback?code=c&state=' + state)));
+  for (const [index, result] of results.entries()) {
+    assert.equal(result.headers.get('location'), '/?sign-in=invite_only');
+    assert.equal(strangers[index].app.jar.get('__Host-envsync'), undefined, 'no session');
+  }
+  assert.equal((await db.admin.query("SELECT count(*)::int AS n FROM envsync_identities WHERE subject LIKE 'stranger-%'")).rows[0].n, 0, 'no account exists');
+
+  // And a start after the removal is refused up front, as before.
+  const later = await boot(store, {signup: 'invite'});
+  assert.equal((await later.post('/auth/oidc/start', {invitation: leaked})).status, 404);
+});
+
+test('strangers using one single-use invitation at the provider at once: one account, the rest none', async () => {
+  const ann = await person('Annsingle');
+  const org = await (await ann.post('/v1/organizations', {name: 'Single'})).json();
+  const code = (await (await ann.post('/v1/organizations/' + org.id + '/invitations', {})).json()).code;
+  const strangers = await Promise.all([1, 2, 3, 4].map(async n => {
+    const app = await boot(store, {signup: 'invite'});
+    const url = new URL((await (await app.post('/auth/oidc/start', {invitation: code})).json()).url);
+    app.nonce = url.searchParams.get('nonce');
+    app.claims = {sub: 'single-' + n, email: 'single' + n + '@example.test', email_verified: true};
+    return {app, state: url.searchParams.get('state')};
+  }));
+  await Promise.all(strangers.map(({app, state}) => app.get('/auth/callback?code=c&state=' + state)));
+  assert.equal((await db.admin.query("SELECT count(*)::int AS n FROM envsync_identities WHERE subject LIKE 'single-%'")).rows[0].n, 1);
+  assert.equal(strangers.filter(({app}) => app.jar.get('__Host-envsync')).length, 1);
+});

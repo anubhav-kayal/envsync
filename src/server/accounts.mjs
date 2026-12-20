@@ -2,7 +2,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {addressBucket, clientAddress} from './client-address.mjs';
 import {bucketKey, rules} from './limits.mjs';
 import {codeDigest, normalizeCode} from './operator.mjs';
-import {acceptInvitation, invitationDigest} from './invitations.mjs';
+import {acceptInvitation, invitationDigest, invitationUsable} from './invitations.mjs';
 import {claimOrganizations} from './organizations.mjs';
 import {checkPassword, PasswordBusy, PasswordRejected} from './passwords.mjs';
 import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem, returnRoute, sessionCookie, sessionCookieName} from './sessions.mjs';
@@ -79,19 +79,24 @@ export function postgresPeople(store) {
      * nothing is linked, whatever the address says. `separate` skips the check: that is "continue as a separate
      * account". It keeps the address verified unless another person already holds it verified, which only
      * one person may. Returns {id} or {clash: true}.
-     * @param {{issuer: string, subject: string, email: string | null, emailVerified: boolean, name: string, separate?: boolean}} input
+     * With an `invitation` (a digest) the person joins its organization in the same transaction, and a failed
+     * invitation (throws InvitationInvalid) leaves no account behind: this is for sign-up that needs the invitation.
+     * @param {{issuer: string, subject: string, email: string | null, emailVerified: boolean, name: string, separate?: boolean, invitation?: string | null, from?: string | null}} input
      */
-    async signUpIdentity({issuer, subject, email, emailVerified, name, separate = false}) {
+    async signUpIdentity({issuer, subject, email, emailVerified, name, separate = false, invitation = null, from = null}) {
       const attempt = async verified => {
         const id = randomUUID();
-        return store.within({'envsync.user': id, ...(email ? {'envsync.login': email} : {})}, async client => {
+        return store.within({'envsync.user': id, ...(email ? {'envsync.login': email} : {}), ...(invitation ? {'envsync.credential': invitation} : {})}, async client => {
           if (verified && !separate) {
             const {rowCount} = await client.query('SELECT 1 FROM envsync_users WHERE (email_verified AND email = $1) OR sign_in_email = $1 LIMIT 1', [email]);
             if (rowCount) return {clash: true};
           }
           await client.query('INSERT INTO envsync_users(id, email, email_verified, name) VALUES ($1, $2, $3, $4)', [id, email, verified, name]);
           await client.query('INSERT INTO envsync_identities(issuer, subject, user_id) VALUES ($1, $2, $3)', [issuer, subject, id]);
-          return {id};
+          if (!invitation) return {id, joined: null};
+          const accepted = await acceptInvitation(client, id, invitation, from);
+          if (accepted.problem) throw new InvitationInvalid();
+          return {id, joined: accepted.organization};
         });
       };
       const verified = emailVerified && email !== null;
@@ -101,7 +106,7 @@ export function postgresPeople(store) {
         if (error?.code !== '23505') throw error;
         // Two sign-ins racing: the identity may now exist.
         const existing = await this.findIdentity(issuer, subject);
-        if (existing) return {id: existing};
+        if (existing) return {id: existing, joined: null};
         if (!separate || !verified) return {clash: true};
         // Another person holds this verified address, so a separate account keeps it only as an unverified label.
         return attempt(false);
@@ -222,10 +227,7 @@ export function postgresPeople(store) {
     acceptInvitation: (userId, digest, from = null) => store.within({'envsync.user': userId, 'envsync.credential': digest}, client => acceptInvitation(client, userId, digest, from)),
 
     /** Whether an invitation can still be used, without using it; the same answer for every reason it cannot. */
-    invitationLive: digest => store.within({'envsync.credential': digest}, async client => {
-      const {rowCount} = await client.query('SELECT 1 FROM envsync_invitations WHERE digest = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses', [digest]);
-      return rowCount === 1;
-    }),
+    invitationLive: digest => store.within({'envsync.credential': digest}, client => invitationUsable(client, digest)),
 
     /**
      * Creates a person with a password. With a setup `code` the code is spent in the same transaction, so a
@@ -544,10 +546,19 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
       }
       const existing = await people.findIdentity(issuer, subject);
       if (existing) return beginWithInvitation(request, existing, {returnTo, invitation});
-      if (signup !== 'open' && !listed(subject) && !(invitation && await people.invitationLive(invitation))) return {location: '/?sign-in=invite_only'};
+      const gated = signup !== 'open' && !listed(subject);
+      if (gated && !(invitation && await people.invitationLive(invitation))) return {location: '/?sign-in=invite_only'};
       const email = normalizeEmail(claims.email);
       const person = {issuer, subject, email, emailVerified: claims.emailVerified === true && email !== null, name: cleanName(claims.name)};
-      const made = await people.signUpIdentity(person);
+      // When the invitation is what lets this person in, the account and the membership are made together or not at all.
+      let made;
+      try {
+        made = await people.signUpIdentity(gated ? {...person, invitation, from: seenFrom(request)} : person);
+      } catch (error) {
+        if (error instanceof InvitationInvalid) return {location: '/?sign-in=invite_only'};
+        throw error;
+      }
+      if (made.joined) return begin(request, made.id, returnTo, '?joined=' + encodeURIComponent(made.joined.address));
       if (made.id) return beginWithInvitation(request, made.id, {returnTo, invitation});
       const secret = newToken();
       await people.pending.save(secret, {...person, ...invitation ? {invitation} : {}, ...returnRoute(returnTo) ? {returnTo} : {}});
@@ -686,8 +697,15 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
           refuse(410, 'This sign-in has expired. Sign in again.', 'expired');
           return true;
         }
+        let made;
         if (!userId) {
-          const made = await people.signUpIdentity({...chosen, separate: true});
+          try {
+            made = await people.signUpIdentity({...chosen, separate: true, invitation: signup !== 'open' && !listed(chosen.subject) ? chosen.invitation ?? null : null, from: seenFrom(request)});
+          } catch (error) {
+            if (!(error instanceof InvitationInvalid)) throw error;
+            refuse(403, 'Sign-up needs a valid invitation', 'invite_only');
+            return true;
+          }
           if (!made.id) {
             refuse(409, 'That identity is already in use', 'identity_taken');
             return true;
@@ -706,7 +724,8 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         }
         /** @type {Record<string, unknown>} */
         const body = returnRoute(chosen.returnTo) ? {ok: true, returnTo: chosen.returnTo} : {ok: true};
-        if (chosen.invitation) {
+        if (made?.joined) body.organization = made.joined;
+        else if (chosen.invitation) {
           const used = await people.acceptInvitation(userId, chosen.invitation, seenFrom(request));
           if (used.problem) body.invitation = 'invalid';
           else body.organization = used.organization;

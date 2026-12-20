@@ -36,6 +36,19 @@ async function creatorStillMayInvite(client, row) {
 }
 
 /**
+ * Whether an invitation can be used right now, by the same test as using it: it is open and its maker may still
+ * make it. Reads only; nothing is counted. The transaction needs `envsync.credential` set to the digest.
+ * @param {import('pg').PoolClient} client
+ * @param {string} digest
+ */
+export async function invitationUsable(client, digest) {
+  const {rows: [row]} = await client.query(`SELECT organization_id AS "organizationId", role, created_by AS "createdBy" FROM envsync_invitations WHERE digest = $1 AND ${open}`, [digest]);
+  if (!row) return false;
+  await client.query("SELECT set_config('envsync.organization', $1, true)", [row.organizationId]);
+  return creatorStillMayInvite(client, row);
+}
+
+/**
  * Uses one invitation for a person in the transaction the caller already holds, which must have `envsync.user`
  * and `envsync.credential` (the digest) set. Answers `{problem: 'invalid'}` for every way an invitation can fail
  * (unknown, revoked, expired, spent, or its maker lost their authority), so a caller learns nothing more.
