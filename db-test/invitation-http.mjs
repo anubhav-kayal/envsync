@@ -52,3 +52,28 @@ test('an owner makes, lists and revokes invitations through the routes; a member
   assert.equal((await ann.send('DELETE', base + '/missing')).status, 404);
   assert.equal((await (await ann.get(base)).json()).items[0].status, 'revoked');
 });
+
+test('a signed-in person previews and accepts through the routes; a revoked code and a wrong one answer alike', async () => {
+  const ann = await person('Annjoin');
+  const org = await (await ann.post('/v1/organizations', {name: 'Joinable'})).json();
+  const space = await (await ann.post('/v1/organizations/' + org.id + '/workspaces', {name: 'Billing'})).json();
+  const code = (await (await ann.post('/v1/organizations/' + org.id + '/invitations', {workspaceId: space.id, workspaceRole: 'viewer', maxUses: 2})).json());
+  const guest = await person('Guestjoin');
+  const seen = await guest.post('/v1/invitations/preview', {code: code.code});
+  assert.deepEqual(await seen.json(), {organization: 'Joinable', role: 'member', workspace: 'Billing', workspaceRole: 'viewer', expiresAt: (await (await ann.get('/v1/organizations/' + org.id + '/invitations')).json()).items[0].expiresAt});
+  const anonymous = await boot(store);
+  assert.equal((await anonymous.post('/v1/invitations/preview', {code: code.code})).status, 200, 'previewing needs no account');
+  assert.equal((await anonymous.post('/v1/invitations/accept', {code: code.code})).status, 401);
+
+  const joined = await guest.post('/v1/invitations/accept', {code: code.code});
+  assert.deepEqual(await joined.json(), {joined: true, organization: {id: org.id, address: org.address, name: 'Joinable', role: 'member'}});
+  assert.equal((await (await guest.get('/v1/workspaces/' + space.id)).json()).role, 'viewer');
+  assert.equal((await (await guest.post('/v1/invitations/accept', {code: code.code})).json()).joined, false, 'joining again changes nothing');
+
+  const wrong = await guest.post('/v1/invitations/accept', {code: 'join-AAAA-BBBB-CCCC-DDDD'});
+  const item = (await (await ann.get('/v1/organizations/' + org.id + '/invitations')).json()).items[0];
+  await ann.send('DELETE', '/v1/organizations/' + org.id + '/invitations/' + item.id);
+  const revoked = await (await person('Latejoin')).post('/v1/invitations/accept', {code: code.code});
+  assert.deepEqual([revoked.status, await revoked.json()], [wrong.status, await wrong.json()]);
+  assert.equal(wrong.status, 404);
+});

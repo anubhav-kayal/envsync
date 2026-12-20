@@ -17,6 +17,8 @@ export const rules = {
   firstPassword: {max: 5, window: 3600, block: 3600},
   // Creating accounts and spending codes, counted per address whether or not they succeed.
   register: {max: 10, window: 3600, block: 3600},
+  // Invitation codes that were wrong, counted per person and per address. A code has about 79 bits, so this only keeps noise down.
+  invitation: {max: 20, window: 900, block: 900},
 };
 
 /** A fixed-length, non-reversible bucket name, so stored rows never hold a credential or address. */
