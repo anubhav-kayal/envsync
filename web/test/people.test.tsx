@@ -44,11 +44,11 @@ test('removing a member opens a sheet naming them, sends nothing until confirmed
   assert.equal(server.seen.some(item => item.method === 'DELETE'), false);
   const sheet = screen.getByRole('dialog', {name: 'Remove Cy Sample'});
   fireEvent.click(within(sheet).getByRole('button', {name: 'Cancel'}));
-  assert.equal(screen.queryByRole('dialog'), null);
+  assert.ok(!screen.queryByRole('dialog'));
   fireEvent.click(screen.getByRole('button', {name: 'Remove Cy Sample'}));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Remove Cy Sample'}));
   await screen.findByText('Cy Sample is removed.');
-  assert.equal(server.seen.filter(item => item.path === '/v1/organizations/o1/members').length, 2);
+  await waitFor(() => assert.equal(server.seen.filter(item => item.path === '/v1/organizations/o1/members').length, 2));
 });
 
 const made = {id: 'k9', hint: 'esk1_AbCd', name: 'Deploy', kind: 'service', project: 'billing', permissions: ['reports:write'], state: 'active', expiresAt: null, lastUsedAt: null, createdAt: '2026-12-01T09:00:00Z'};
