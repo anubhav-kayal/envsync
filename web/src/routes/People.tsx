@@ -23,7 +23,7 @@ export function canManage(mine: string, theirs: string): boolean {
 
 const name = (member: Member) => member.name || member.email || 'Unnamed person';
 
-type Decision = {kind: 'remove' | 'transfer'; member: Member} | {kind: 'leave'} | null;
+type Decision = {kind: 'remove' | 'transfer' | 'reset'; member: Member} | {kind: 'leave'} | null;
 
 type Loaded =
   | {state: 'loading'}
@@ -130,6 +130,8 @@ export function People({address}: {address: string}) {
                             onChange={event => void change(memberBase(member), 'PATCH', {role: event.target.value}, name(member) + ' is now ' + (event.target.value === 'member' ? 'an ordinary member' : 'an administrator') + '.')()} />
                         ) : null}
                         {manage ? <Button small variant="danger" aria-label={'Remove ' + name(member)} onClick={() => setDecision({kind: 'remove', member})}>Remove</Button> : null}
+                        {org.role === 'owner' && member.role !== 'owner' && member.hasFactor
+                          ? <Button small variant="danger" aria-label={'Reset second factors of ' + name(member)} onClick={() => setDecision({kind: 'reset', member})}>Reset second factors</Button> : null}
                         {org.role === 'owner' && member.role !== 'owner'
                           ? <Button small aria-label={'Hand ownership to ' + name(member)} onClick={() => setDecision({kind: 'transfer', member})}>Make owner</Button> : null}
                       </span>
@@ -161,6 +163,13 @@ export function People({address}: {address: string}) {
           onClose={() => setDecision(null)} onDone={() => setDecision(null)}
           run={() => act(async () => { await call('POST', base + '/transfer', {userId: decision.member.userId}); reload(); toast({message: name(decision.member) + ' is now the owner.'}); })}>
           <p className="plain">Hand ownership to {name(decision.member)}?</p>
+        </SheetForm>
+      ) : null}
+      {decision?.kind === 'reset' ? (
+        <SheetForm open danger title={'Reset second factors of ' + name(decision.member)} purpose="For someone who has lost their authenticator, passkeys and recovery codes."
+          submit="Reset second factors" busy="Resetting…" onClose={() => setDecision(null)} onDone={() => setDecision(null)}
+          run={() => act(async () => { await call('POST', memberBase(decision.member) + '/reset-factors'); reload(); toast({message: name(decision.member) + ' can now sign in with their password alone and set up again.'}); })}>
+          <p className="plain">{name(decision.member)} loses every second factor and recovery code, and is signed out everywhere. This works only for someone who belongs to no other organization; for anyone else an operator resets them. The reset is recorded in the activity and in their own security record.</p>
         </SheetForm>
       ) : null}
       {decision?.kind === 'leave' ? (
