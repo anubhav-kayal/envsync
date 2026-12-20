@@ -1,0 +1,115 @@
+// Migration 8: organizations, people in them, workspaces and projects, used only in accounts mode.
+// Scopes (transaction-local settings) that open these rows:
+//   envsync.organization  one organization id: everything of that organization
+//   envsync.user          a person: their own membership rows
+//   envsync.project       one project id: that project's row
+//   envsync.seed          'on' while the projects file is copied into the database at startup
+// As with the other tables, this is defence in depth: a compromised server can set its own scope.
+
+const own = "current_setting('envsync.user', true)";
+const organization = "current_setting('envsync.organization', true)";
+const project = "current_setting('envsync.project', true)";
+const seed = "current_setting('envsync.seed', true) = 'on'";
+
+const policies = (table, list) => `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;\n` + list.map(([name, command, using, check]) => `
+DROP POLICY IF EXISTS ${table}_${name} ON ${table};
+CREATE POLICY ${table}_${name} ON ${table} FOR ${command}${using ? ' USING (' + using + ')' : ''}${check ? ' WITH CHECK (' + check + ')' : ''};`).join('') + '\n';
+
+/** The four policies of a table whose rows say which organization they belong to, plus extra ways to read. */
+const byOrganization = (table, column, extraRead = []) => policies(table, [
+  ['read', 'SELECT', [`${column} = ${organization}`, seed, ...extraRead].join(' OR ')],
+  ['add', 'INSERT', null, `${column} = ${organization} OR ${seed}`],
+  ['change', 'UPDATE', `${column} = ${organization}`, `${column} = ${organization}`],
+  ['remove', 'DELETE', `${column} = ${organization}`],
+]);
+
+export const directorySchema = `
+CREATE TABLE IF NOT EXISTS envsync_organizations (
+  id text PRIMARY KEY,
+  address text NOT NULL UNIQUE CHECK (address ~ '^[a-z0-9][a-z0-9._-]{0,99}$'),
+  name text NOT NULL CHECK (name <> '' AND char_length(name) <= 100),
+  require_second_factor boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS envsync_members (
+  organization_id text NOT NULL REFERENCES envsync_organizations(id) ON DELETE CASCADE,
+  user_id text NOT NULL REFERENCES envsync_users(id) ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('owner', 'administrator', 'member')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (organization_id, user_id)
+);
+-- An organization has at most one owner, whatever races to claim or transfer it.
+CREATE UNIQUE INDEX IF NOT EXISTS envsync_members_one_owner ON envsync_members(organization_id) WHERE role = 'owner';
+CREATE INDEX IF NOT EXISTS envsync_members_user ON envsync_members(user_id);
+CREATE TABLE IF NOT EXISTS envsync_workspaces (
+  id text PRIMARY KEY,
+  organization_id text NOT NULL REFERENCES envsync_organizations(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (name <> '' AND char_length(name) <= 100),
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 500),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (organization_id, name),
+  UNIQUE (id, organization_id)
+);
+CREATE TABLE IF NOT EXISTS envsync_workspace_members (
+  workspace_id text NOT NULL,
+  organization_id text NOT NULL,
+  user_id text NOT NULL,
+  role text NOT NULL CHECK (role IN ('maintainer', 'consumer', 'viewer')),
+  PRIMARY KEY (workspace_id, user_id),
+  FOREIGN KEY (workspace_id, organization_id) REFERENCES envsync_workspaces(id, organization_id) ON DELETE CASCADE,
+  FOREIGN KEY (organization_id, user_id) REFERENCES envsync_members(organization_id, user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS envsync_workspace_members_user ON envsync_workspace_members(user_id);
+-- The id is the one used in URLs and in the projects file, so it keeps their pattern.
+CREATE TABLE IF NOT EXISTS envsync_projects (
+  id text PRIMARY KEY CHECK (id ~ '^[A-Za-z0-9_.-]{1,100}$'),
+  organization_id text NOT NULL,
+  workspace_id text NOT NULL,
+  name text NOT NULL CHECK (name <> '' AND char_length(name) <= 100),
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 500),
+  restricted boolean NOT NULL DEFAULT false,
+  accept_file_credentials boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (workspace_id, organization_id) REFERENCES envsync_workspaces(id, organization_id)
+);
+CREATE INDEX IF NOT EXISTS envsync_projects_organization ON envsync_projects(organization_id);
+-- Who may open a restricted project: workspace members it names.
+CREATE TABLE IF NOT EXISTS envsync_project_people (
+  project_id text NOT NULL REFERENCES envsync_projects(id) ON DELETE CASCADE,
+  workspace_id text NOT NULL,
+  organization_id text NOT NULL,
+  user_id text NOT NULL,
+  PRIMARY KEY (project_id, workspace_id, user_id),
+  FOREIGN KEY (workspace_id, user_id) REFERENCES envsync_workspace_members(workspace_id, user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS envsync_project_people_user ON envsync_project_people(user_id);
+-- A project copied from the projects file is recorded once, and stays recorded after it is deleted or moved,
+-- so starting the server again never brings it back or puts it back. No foreign key, for that reason.
+CREATE TABLE IF NOT EXISTS envsync_seeded_projects (
+  file_project_id text PRIMARY KEY,
+  seeded_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz
+);
+` + byOrganization('envsync_organizations', 'id', [`id IN (SELECT organization_id FROM envsync_members WHERE user_id = ${own})`])
+  + byOrganization('envsync_members', 'organization_id', [`user_id = ${own}`])
+  + byOrganization('envsync_workspaces', 'organization_id')
+  + byOrganization('envsync_workspace_members', 'organization_id', [`user_id = ${own}`])
+  + byOrganization('envsync_projects', 'organization_id', [`id = ${project}`])
+  + byOrganization('envsync_project_people', 'organization_id', [`user_id = ${own}`])
+  + policies('envsync_seeded_projects', [
+    ['read', 'SELECT', `${seed} OR file_project_id = ${project}`],
+    ['add', 'INSERT', null, seed],
+    ['change', 'UPDATE', `${seed} OR file_project_id = ${project}`, `${seed} OR file_project_id = ${project}`],
+  ]);
+
+const all = ['SELECT', 'INSERT', 'UPDATE', 'DELETE'];
+// Tables of the directory, for grants, startup checks and isolation checks.
+export const directoryTables = [
+  {table: 'envsync_organizations', policy: 'envsync_organizations_read', since: 8, privileges: all, custom: true},
+  {table: 'envsync_members', policy: 'envsync_members_read', since: 8, privileges: all, custom: true},
+  {table: 'envsync_workspaces', policy: 'envsync_workspaces_read', since: 8, privileges: all, custom: true},
+  {table: 'envsync_workspace_members', policy: 'envsync_workspace_members_read', since: 8, privileges: all, custom: true},
+  {table: 'envsync_projects', policy: 'envsync_projects_read', since: 8, privileges: all, custom: true},
+  {table: 'envsync_project_people', policy: 'envsync_project_people_read', since: 8, privileges: all, custom: true},
+  {table: 'envsync_seeded_projects', policy: 'envsync_seeded_projects_read', since: 8, privileges: ['SELECT', 'INSERT', 'UPDATE'], custom: true},
+];

@@ -1,3 +1,4 @@
+import {directorySchema, directoryTables} from './directory-schema.mjs';
 import {peopleSchema, accountTables, recoveryWithdrawalSchema} from './people-schema.mjs';
 import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
@@ -12,6 +13,7 @@ export const migrations = [
   // Always created, but only accounts mode needs it: startup in today's mode does not wait for it.
   {version: 6, name: 'people and sessions', sql: peopleSchema, accounts: true},
   {version: 7, name: 'withdraw recovery codes', sql: recoveryWithdrawalSchema, accounts: true},
+  {version: 8, name: 'organizations, workspaces and projects', sql: directorySchema, accounts: true},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
@@ -37,7 +39,7 @@ export function runtimeGrants({accounts = false} = {}) {
   /** @type {[string, string[]][]} */
   const grants = isolatedTables.map(entry => [entry.table, entry.privileges]);
   for (const entry of unscopedTables) grants.push([entry.table, entry.privileges]);
-  if (accounts) for (const entry of accountTables) grants.push([entry.table, entry.privileges]);
+  if (accounts) for (const entry of [...accountTables, ...directoryTables]) grants.push([entry.table, entry.privileges]);
   grants.push(['envsync_migrations', ['SELECT']]);
   return grants;
 }

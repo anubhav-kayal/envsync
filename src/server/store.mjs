@@ -1,4 +1,5 @@
 import {advance, retryAfter, rules} from './limits.mjs';
+import {directoryTables} from './directory-schema.mjs';
 import {accountTables, challengeExpired, sessionExpired} from './people-schema.mjs';
 
 export const schema = `
@@ -167,7 +168,7 @@ export const isolation = isolationSql(1);
 
 /** Checks that the role cannot bypass row policies. `accounts` adds the people and session tables to the check. */
 export async function verifyRestrictedRole(pool, {accounts = false} = {}) {
-  const names = [...isolatedTables, ...(accounts ? accountTables : [])].map(entry => entry.table);
+  const names = [...isolatedTables, ...(accounts ? [...accountTables, ...directoryTables] : [])].map(entry => entry.table);
   const result = await pool.query(`
     SELECT current_user AS role,
       bool_and(c.relrowsecurity AND NOT pg_has_role(c.relowner, 'USAGE')) AS isolated
