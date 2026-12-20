@@ -46,4 +46,4 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-export const {render, screen, fireEvent, act, within, waitFor, renderHook} = testing;
+export const {render, screen, fireEvent, act, within, waitFor, renderHook, cleanup} = testing;
