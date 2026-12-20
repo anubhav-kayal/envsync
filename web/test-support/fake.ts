@@ -46,6 +46,7 @@ export function withServices(node: ReactNode, options: {
   methods?: Methods;
   storage?: Storage;
   assign?: (url: string) => void;
+  download?: (name: string, text: string) => void;
   person?: Me | null;
   refresh?: () => Promise<Me | null>;
 }) {

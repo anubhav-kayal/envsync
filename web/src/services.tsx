@@ -35,6 +35,8 @@ export interface Services {
   storage: Storage;
   /** Sends the whole browser to another address, such as a provider's sign-in. */
   assign: (url: string) => void;
+  /** Hands a text file to the browser to save. */
+  download: (name: string, text: string) => void;
   /** The signed-in person, or null; undefined while it is not known yet. */
   person: Me | null;
   /** Reads the sign-in again, then returns the person. */
@@ -43,18 +45,31 @@ export interface Services {
 
 const Context = createContext<Services | null>(null);
 
-export function ServicesProvider({fetch, methods, storage = browserStorage, assign = url => window.location.assign(url), person = null, refresh, children}: {
+/** Saves text as a file through a temporary link, so nothing is sent anywhere. */
+export function browserDownload(name: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], {type: 'text/csv;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function ServicesProvider({fetch, methods, storage = browserStorage, assign = url => window.location.assign(url), download = browserDownload, person = null, refresh, children}: {
   fetch: Fetch;
   methods: Methods;
   storage?: Storage;
   assign?: (url: string) => void;
+  download?: (name: string, text: string) => void;
   person?: Me | null;
   refresh?: () => Promise<Me | null>;
   children: ReactNode;
 }) {
   const value = useMemo<Services>(() => ({
-    fetch, call: createCall(fetch), methods, storage, assign, person, refresh: refresh ?? (async () => person),
-  }), [fetch, methods, storage, assign, person, refresh]);
+    fetch, call: createCall(fetch), methods, storage, assign, download, person, refresh: refresh ?? (async () => person),
+  }), [fetch, methods, storage, assign, download, person, refresh]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

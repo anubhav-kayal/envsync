@@ -90,3 +90,16 @@ a.who:hover .name { text-decoration: underline; text-underline-offset: 3px; }
 .rtable td:first-child { min-width: 150px; }
 .rtable .key { overflow-wrap: normal; }
 @media (max-width: 900px) { .rtable th, .rtable td { padding: 10px 12px; } }
+
+/* ---------- ledger, people and access ---------- */
+.filter-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 12px; align-items: end; margin-bottom: 16px; }
+.filter-row .field { margin: 0; }
+.ledger { padding: 4px 18px; margin-bottom: 14px; }
+.stack-page { display: flex; flex-direction: column; gap: 20px; }
+.person .role { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.section-note { margin: 0; color: var(--muted); font-size: 13px; }
+.card .plist-body { padding: 4px 18px 10px; }
+.card .plist-body .person:first-child { border-top: 0; }
+.card-head { display: flex; align-items: center; gap: 10px; }
+.card-head h3 { flex: 1; }
+@media (max-width: 900px) { .filter-row { grid-template-columns: 1fr 1fr; } .person .role { grid-column: 2; justify-content: flex-start; } }
