@@ -8,6 +8,7 @@ export interface Seen {
   method: string;
   path: string;
   body: unknown;
+  headers: Record<string, string>;
 }
 
 type Answer = unknown | ((body: unknown, seen: Seen) => unknown);
@@ -22,7 +23,7 @@ export function fakeServer(routes: Record<string, Answer>) {
   async function fetch(input: string, init: RequestInit = {}): Promise<Response> {
     const method = init.method ?? 'GET';
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
-    const entry = {method, path: input, body};
+    const entry = {method, path: input, body, headers: (init.headers ?? {}) as Record<string, string>};
     seen.push(entry);
     const route = routes[method + ' ' + input];
     if (route === undefined) return problem(404, 'Not found.');
