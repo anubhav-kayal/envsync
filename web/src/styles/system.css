@@ -38,6 +38,9 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .otp { display: flex; gap: 8px; }
 .otp span { width: 44px; height: 52px; border: 1px solid var(--line-strong); border-radius: 10px; display: grid; place-items: center; font: 600 22px var(--mono); }
 .otp span.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.otp-box { width: 44px; height: 52px; padding: 0; text-align: center; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font: 600 22px var(--mono); }
+.otp-box:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+@media (max-width: 420px) { .otp { gap: 6px; } .otp-box { width: 38px; height: 48px; } }
 .lockline { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 8px; background: var(--stored-bg); color: var(--stored-ink); font-size: 13px; font-weight: 550; }
 
 .vrow { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
