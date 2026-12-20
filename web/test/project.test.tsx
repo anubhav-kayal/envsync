@@ -179,3 +179,22 @@ test('only one variable row is a tab stop, so a long matrix is passed in one Tab
   assert.deepEqual(rows.map(row => row.getAttribute('tabindex')).filter(value => value === '0').length, 1);
   assert.equal(rows.filter(row => row.getAttribute('tabindex') === '-1').length, rows.length - 1);
 });
+
+test('an administrator sees who can open the project as avatars, counted once each, and anyone else sees none', async () => {
+  const people = (...rows: [string, string, string][]) => ({items: rows.map(([userId, name, role]) => ({userId, name, email: null, role}))});
+  const routes = {
+    'GET /v1/organizations/o1/members': people(['u1', 'Ola Owner', 'owner']),
+    'GET /v1/workspaces/w1/members': people(['u1', 'Ola Owner', 'member'], ['u2', 'Bea Builder', 'member']),
+    'GET /v1/projects/billing/people': people(['u2', 'Bea Builder', 'member']),
+  };
+  show(projectServer(routes));
+  const stack = await screen.findByRole('group', {name: 'Ola Owner, Bea Builder'});
+  assert.equal(stack.querySelectorAll('.avatar').length, 2);
+  assert.match(document.querySelector('.people-stack')?.textContent ?? '', /2 people can open it/);
+  cleanup();
+  const server = projectServer({...routes, 'GET /v1/projects/billing': {...record, role: 'viewer'}});
+  show(server);
+  await screen.findByRole('heading', {name: /Billing/});
+  assert.equal(document.querySelector('.people-stack'), null);
+  assert.equal(server.paths().some(path => path.endsWith('/members')), false, 'people are not asked for when they cannot be listed');
+});

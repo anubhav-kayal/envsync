@@ -17,6 +17,7 @@ import {Activity} from './Activity';
 import {GuardPolicy} from './GuardPolicy';
 import {Report} from './Report';
 import {Checks, Evidence} from './ReportParts';
+import {ProjectPeople} from './ProjectPeople';
 import {ProjectReleases} from './ProjectReleases';
 import type {Publication} from './ProjectReleases';
 import {ProjectVariables, variablesOf} from './ProjectVariables';
@@ -112,6 +113,7 @@ export function Project({id, tab, explicit = true, selected, onRecord}: {id: str
         <div className="meta">
           {scan ? <span>Last report <b>{received}</b></span> : <span>No report yet</span>}
           {scan ? <span className="mono" title={scan.revision}>{scan.revision.slice(0, 7)}</span> : null}
+          <ProjectPeople project={record} />
           {admin ? <ButtonLink href={hrefFor('project', record.id, 'access')}>Share access</ButtonLink> : null}
         </div>
       </div>

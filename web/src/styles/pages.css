@@ -136,3 +136,4 @@ a.who:hover .name { text-decoration: underline; text-underline-offset: 3px; }
 /* the delete button inside a settings sheet */
 .danger-zone { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
 .danger-zone .plain { margin: 0; }
+.people-stack { display: inline-flex; align-items: center; gap: 8px; }
