@@ -386,6 +386,111 @@ paths:
             Set-Cookie: {schema: {type: string}}
         '403':
           $ref: '#/components/responses/WrongOrigin'
+  /auth/login:
+    get:
+      summary: Start a provider sign-in
+      description: Redirects to the configured OpenID Connect provider. Only when a provider is configured.
+      tags: [Sign-in]
+      security: []
+      responses:
+        '302':
+          description: Redirect to the provider
+  /auth/callback:
+    get:
+      summary: Finish a provider sign-in
+      description: >
+        The provider redirects here. A known identity signs in; an unknown one makes an account, is refused, or is asked
+        to choose by redirecting to `/?sign-in=choose`. Failures redirect to `/` with a `sign-in` or `link` query value.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - {in: query, name: code, schema: {type: string}}
+        - {in: query, name: state, schema: {type: string}}
+      responses:
+        '302':
+          description: Redirect to `/`
+  /auth/oidc/pending:
+    get:
+      summary: What a provider sign-in that is waiting for a choice contains
+      description: Needs the short-lived sign-in cookie. Shows only the address and name the provider gave, never the subject.
+      tags: [Sign-in]
+      security: []
+      responses:
+        '200':
+          description: The waiting sign-in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email: {type: [string, 'null']}
+                  name: {type: string}
+                  verified: {type: boolean}
+        '404':
+          description: No sign-in is waiting
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /auth/oidc/continue:
+    post:
+      summary: Make a separate account from a waiting provider sign-in
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '201':
+          $ref: '#/components/responses/SessionStarted'
+        '409':
+          description: That identity is already in use
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '410':
+          description: The waiting sign-in has expired
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /auth/oidc/link:
+    post:
+      summary: Join a waiting provider sign-in to an existing account by proving its password
+      description: Checked under the same limits as `/auth/password`.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, maxLength: 254}
+                password: {type: string, maxLength: 256}
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionStarted'
+        '401':
+          $ref: '#/components/responses/Credentials'
+        '409':
+          description: That identity belongs to another account
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '410':
+          description: The waiting sign-in has expired
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 components:
   securitySchemes:
     browserSession:
