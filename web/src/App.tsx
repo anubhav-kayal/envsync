@@ -39,7 +39,7 @@ interface Boot {
 /** What the address said when the page opened: a provider redirect leaves its result in the query. */
 function arrival(search: string) {
   const params = new URLSearchParams(search);
-  return {reason: params.get('sign-in'), link: params.get('link'), joined: params.get('joined'), invitation: params.get('invitation')};
+  return {reason: params.get('sign-in'), link: params.get('link'), joined: params.get('joined'), invitation: params.get('invitation'), second: params.get('second-step')};
 }
 
 function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me | null>; arrived: ReturnType<typeof arrival>}) {
@@ -86,6 +86,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     await refresh();
     const next = joined?.address ? hrefFor('org', joined.address) : target ?? '#/';
     if (joined?.address) toast({message: 'You joined the organization ' + (joined.name ?? joined.address) + '.'});
+    if (joined?.recoveryLeft !== undefined) toast({kind: joined.recoveryLeft <= 2 ? 'miss' : 'stored', message: 'You signed in with a recovery code. ' + joined.recoveryLeft + (joined.recoveryLeft === 1 ? ' recovery code is' : ' recovery codes are') + ' left.'});
     wanted.current = null;
     navigate(next);
   };
@@ -110,7 +111,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   }
   if (!person) {
     if (hash === '#/report') return frame([{label: 'Sample report'}], <Report />);
-    return <SignIn reason={boot.unreachable ? 'unavailable' : arrived.reason} returnTo={target} invitation={invitationIn(target ?? '')} onSignedIn={signedIn} />;
+    return <SignIn reason={boot.unreachable ? 'unavailable' : arrived.second ? 'second-step' : arrived.reason} returnTo={target} invitation={invitationIn(target ?? '')} onSignedIn={signedIn} />;
   }
   const crumbsFor = (label: string): Crumb[] => [{label: organization ?? 'Directory', href: '#/'}, {label}];
   const org = matchRoute(segments, 'org', ':address');

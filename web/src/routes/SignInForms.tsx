@@ -8,6 +8,8 @@ import {useServices} from '../services';
 export interface Joined {
   address?: string;
   name?: string;
+  /** Recovery codes still unspent after signing in with one, so the person can be told. */
+  recoveryLeft?: number;
 }
 
 /** The ways to leave a form for another one: small links under it. */
@@ -76,7 +78,7 @@ interface Waiting {
 }
 
 /** The provider's address is already held by another account: link it by password, or keep it separate. */
-export function Choose({onDone, onExpired}: {onDone: () => Promise<void>; onExpired: (message: string) => void}) {
+export function Choose({onDone, onExpired, onSecond}: {onDone: () => Promise<void>; onExpired: (message: string) => void; onSecond: () => void}) {
   const {call} = useServices();
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [email, setEmail] = useState('');
@@ -101,16 +103,18 @@ export function Choose({onDone, onExpired}: {onDone: () => Promise<void>; onExpi
         + ', but an EnvSync account already uses that address. Nothing is linked until you choose.'}</Notice>
       <h3>Link it to the account I already have</h3>
       <Form label="Link and sign in" busy="Linking…" settle={() => setPassword('')} run={async () => {
-        await call('POST', '/auth/oidc/link', {email: email.trim(), password});
-        await onDone();
+        const result = await call<{second_step?: boolean}>('POST', '/auth/oidc/link', {email: email.trim(), password});
+        if (result?.second_step) onSecond();
+        else await onDone();
       }}>
         <Field label="Email address" name="email" type="email" required autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
         <Field label="Password of that account" name="password" type="password" required autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
       </Form>
       <h3>Or keep it separate</h3>
       <Form label="Continue as a separate account" busy="Creating…" run={async () => {
-        await call('POST', '/auth/oidc/continue', {});
-        await onDone();
+        const result = await call<{second_step?: boolean}>('POST', '/auth/oidc/continue', {});
+        if (result?.second_step) onSecond();
+        else await onDone();
       }}>
         <p className="plain">You get a new account that only this provider signs in to.</p>
       </Form>

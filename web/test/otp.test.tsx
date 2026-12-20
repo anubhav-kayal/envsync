@@ -22,7 +22,7 @@ test('typing a digit moves to the next box and the sixth completes the code once
   const done: string[] = [];
   render(<Harness done={done} />);
   fireEvent.change(box(1), {target: {value: '4'}});
-  assert.equal(document.activeElement, box(2));
+  assert.ok(document.activeElement === box(2), 'focus is on box 2');
   for (const [i, d] of ['1', '9', '2', '7', '3'].entries()) fireEvent.change(box(i + 2), {target: {value: d}});
   assert.deepEqual(done, ['419273']);
   assert.equal(box(6).value, '3');
@@ -48,11 +48,11 @@ test('Backspace on an empty box goes back and clears the previous digit; arrows 
   fireEvent.change(box(1), {target: {value: '4'}});
   fireEvent.change(box(2), {target: {value: '1'}});
   fireEvent.keyDown(box(3), {key: 'Backspace'});
-  assert.equal(document.activeElement, box(2));
+  assert.ok(document.activeElement === box(2), 'focus is on box 2');
   assert.equal(box(2).value, '');
   assert.equal(box(1).value, '4');
   fireEvent.keyDown(box(2), {key: 'ArrowLeft'});
-  assert.equal(document.activeElement, box(1));
+  assert.ok(document.activeElement === box(1), 'focus is on box 1');
   fireEvent.keyDown(box(1), {key: 'ArrowRight'});
-  assert.equal(document.activeElement, box(2));
+  assert.ok(document.activeElement === box(2), 'focus is on box 2');
 });

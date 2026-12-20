@@ -96,6 +96,19 @@ test('a provider refusal in the address is explained once and the query is remov
   assert.equal(window.location.search, '');
 });
 
+test('a provider sign-in that waits for its second step opens on it, then lands signed in with a note about recovery codes', async () => {
+  start('', '?second-step=1');
+  const state = {person: null as typeof ann | null};
+  const s = server(state, {'POST /auth/second': () => { state.person = ann; return {ok: true, recovery: {left: 1, low: true}}; }});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByRole('heading', {level: 2, name: 'Check it is you'});
+  assert.equal(window.location.search, '');
+  fireEvent.click(screen.getByRole('button', {name: /use a recovery code/}));
+  fireEvent.change(screen.getByLabelText('Recovery code'), {target: {value: 'abcd-1234'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Use recovery code'}));
+  assert.match((await screen.findByText(/1 recovery code is left/)).textContent ?? '', /signed in with a recovery code/);
+});
+
 test('an invitation address shows the offer to a signed-out visitor and keeps the invitation for the sign-in', async () => {
   const code = 'join-abcd-efgh-ijkl-mnop';
   start('#/join/' + code);
