@@ -1,6 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {addressBucket, clientAddress} from './client-address.mjs';
-import {bucketKey, rules} from './limits.mjs';
+import {bucketKey, reserve, rules} from './limits.mjs';
 import {codeDigest, normalizeCode} from './operator.mjs';
 import {acceptInvitation, invitationDigest, invitationUsable} from './invitations.mjs';
 import {claimOrganizations} from './organizations.mjs';
@@ -315,7 +315,7 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  *     list(userId: string): Promise<object[]>, endOthers(userId: string, keep?: string | null): Promise<number>, endOne(userId: string, digest: string): Promise<boolean>, reauthenticate(digest: string): Promise<boolean>},
  *   hasher: ReturnType<typeof import('./passwords.mjs').createPasswordHasher>,
  *   factors?: ReturnType<typeof import('./factors.mjs').postgresFactors>,
- *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>},
+ *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>, forgive(key: string): Promise<void>},
  *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
  *   pause?: (seconds: number) => Promise<void>, onSignOut?: (request: object) => void, listed?: (subject: string) => boolean,
  *   oidc?: {startLink(userId: string): {location: string, cookie: string},
@@ -725,31 +725,29 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
         const malformed = sent.length !== 1 || (sent[0] === 'passkey' ? !factors.passkeys || !input.passkey || typeof input.passkey !== 'object' : typeof input[sent[0]] !== 'string');
         if (malformed) return refuse(400, 'Send an authenticator code, a passkey or a recovery code', 'code'), true;
         const authenticator = sent[0] === 'code';
+        // The attempt is counted before the code is looked at, so a burst of parallel guesses cannot all be checked.
+        const counted = await reserve(limits, buckets);
+        const forgive = () => Promise.all(buckets.map(([key]) => limits.forgive(key)));
+        // Five attempts end this waiting sign-in: the password has to be entered again.
+        if (counted[0]) {
+          await factors.secondStep.spend(secret);
+          return refuse(401, 'Too many wrong codes. Sign in again.', 'expired', gone), true;
+        }
+        const after = Math.max(...counted);
+        if (after) return wait(after), true;
         let good;
         try {
           good = authenticator ? await factors.totp.verify(userId, input.code)
             : sent[0] === 'passkey' ? await factors.passkeys.assert(userId, 'second:' + secret, input.passkey)
               : await factors.recovery.spend(userId, input.recovery);
         } catch (error) {
+          await forgive();
           if (!(error instanceof FactorsUnavailable)) throw error;
           return refuse(503, 'Authenticator codes cannot be checked without the key file', 'unavailable'), true;
         }
-        if (!good) {
-          let after = 0;
-          let spentToken = 0;
-          for (const [key, rule] of buckets) {
-            const seconds = await limits.fail(key, rule);
-            if (key === tokenKey) spentToken = seconds;
-            after = Math.max(after, seconds);
-          }
-          // Five wrong codes end this waiting sign-in: the password has to be entered again.
-          if (spentToken) {
-            await factors.secondStep.spend(secret);
-            return refuse(401, 'Too many wrong codes. Sign in again.', 'expired', gone), true;
-          }
-          if (after) return wait(after), true;
-          return refuse(401, 'That code is not valid', 'code'), true;
-        }
+        if (!good) return refuse(401, 'That code is not valid', 'code'), true;
+        // A right code costs nothing: only wrong ones stay counted.
+        await forgive();
         // Whoever spends the waiting sign-in first gets the session; a parallel request finds it gone.
         const done = await factors.secondStep.spend(secret);
         if (!done || done.userId !== userId) return refuse(401, 'This sign-in has expired. Sign in again.', 'expired', gone), true;

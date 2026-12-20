@@ -250,6 +250,7 @@ function recording(failing = false) {
       return inner.fail(key, rule);
     },
     async clear(key) { return inner.clear(key); },
+    async forgive(key) { return inner.forgive(key); },
   };
 }
 

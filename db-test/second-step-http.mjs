@@ -140,3 +140,19 @@ test('a provider sign-in also stops at the second step', async () => {
   assert.equal((await app.post('/auth/second', {code: person.next()})).status, 200);
   assert.equal((await app.get('/v1/me')).status, 200);
 });
+
+/** The factors with every authenticator code check counted. */
+function counting() {
+  const seen = {checks: 0};
+  return {seen, factors: {...factors, totp: {...factors.totp, verify: (...args) => { seen.checks += 1; return factors.totp.verify(...args); }}}};
+}
+
+test('parallel wrong codes at one waiting sign-in are counted before they are checked', async () => {
+  const {seen, factors: spied} = counting();
+  const app = await bootServer(store, {factors: spied});
+  await enrolled(app);
+  const secret = await firstStep(app);
+  const results = await Promise.all(Array.from({length: 50}, (_, n) => app.post('/auth/second', {code: String(100000 + n)}, {cookie: second + '=' + secret})));
+  assert.ok(results.every(result => result.status === 401 || result.status === 429));
+  assert.ok(seen.checks <= 5, seen.checks + ' codes were checked');
+});

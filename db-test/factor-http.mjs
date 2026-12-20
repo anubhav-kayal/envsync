@@ -60,7 +60,7 @@ const as = async (app, jar, work) => {
 
 test('setup over HTTP stores the secret sealed, turns on the factor and shows recovery codes once', async () => {
   const app = await bootServer(store, {factors});
-  const {begun, recovery} = await enrolled(app);
+  const {begun, recovery, code} = await enrolled(app);
   assert.match(begun.uri, /^otpauth:\/\/totp\/EnvSync:owner%40example\.test\?secret=/);
   assert.equal(recovery.length, 8);
   const {rows: [row]} = await db.admin.query('SELECT secret, pending FROM envsync_totp');
@@ -68,6 +68,8 @@ test('setup over HTTP stores the secret sealed, turns on the factor and shows re
   assert.ok(!JSON.stringify(row).includes(begun.secret), 'the stored secret is sealed, never plain');
   const status = await (await app.get('/v1/me/factors')).json();
   assert.deepEqual(status, {available: true, authenticator: {enabled: true, waiting: false}, recovery: {left: 8, low: false}});
+  assert.equal((await app.post('/v1/me/factors/authenticator')).status, 403, 'a person with a factor must pass Verify before adding another');
+  assert.equal((await app.post('/v1/me/verify', {code: code(1)})).status, 200);
   assert.equal((await app.post('/v1/me/factors/authenticator')).status, 409);
   assert.ok(!JSON.stringify(status).includes(begun.secret));
 });
@@ -142,4 +144,15 @@ test('without a key file the factor routes say setup is off', async () => {
   assert.deepEqual(await (await app.get('/v1/me/factors')).json(), {available: false, authenticator: {enabled: false, waiting: false}, recovery: {left: 0, low: false}});
   const refused = await app.post('/v1/me/factors/authenticator');
   assert.deepEqual([refused.status, (await refused.json()).code], [503, 'unavailable']);
+});
+
+test('parallel wrong Verify codes on one session are counted before they are checked', async () => {
+  const seen = {checks: 0};
+  const spied = {...factors, totp: {...factors.totp, verify: (...args) => { seen.checks += 1; return factors.totp.verify(...args); }}};
+  const app = await bootServer(store, {factors: spied});
+  const person = await enrolled(app);
+  const results = await Promise.all(Array.from({length: 50}, (_, n) => app.post('/v1/me/verify', {code: String(100000 + n)})));
+  assert.ok(results.every(result => result.status === 401 || result.status === 429));
+  assert.ok(seen.checks <= 5, seen.checks + ' codes were checked');
+  assert.equal((await app.post('/v1/me/verify', {code: person.code(1)})).status, 429);
 });

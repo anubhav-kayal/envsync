@@ -123,6 +123,7 @@ function memoryLimits() {
     check: async key => (failures.get(key) ?? 0) >= 5 ? 900 : 0,
     fail: async (key, rule) => { failures.set(key, (failures.get(key) ?? 0) + 1); return failures.get(key) >= rule.max ? rule.block : 0; },
     clear: async key => { failures.delete(key); },
+    forgive: async key => { if (failures.get(key)) failures.set(key, failures.get(key) - 1); },
   };
 }
 
