@@ -1222,6 +1222,48 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/find:
+    get:
+      summary: Find a variable name across the projects the signed-in person can open
+      description: Accounts mode, signed-in people only. A project the person cannot open is never read or named. Names and states only; no value. Each search counts against a limit of 120 a minute per person.
+      parameters:
+        - {in: query, name: q, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_]{1,100}$'}, description: Part of a name, any case}
+      responses:
+        '200':
+          description: The projects with a matching name, by project name, at most 50
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        project:
+                          type: object
+                          properties: {id: {type: string}, name: {type: string}, organizationId: {type: string}, workspaceId: {type: string}}
+                        scan: {type: object, properties: {id: {type: string}, receivedAt: {type: string, format: date-time}}}
+                        environments: {type: array, items: {type: string}}
+                        matches:
+                          type: array
+                          maxItems: 20
+                          items:
+                            type: object
+                            properties:
+                              key: {type: string}
+                              state: {type: string, enum: [present, missing, unknown, untracked]}
+                              differs: {type: boolean}
+                              cells: {type: object, description: 'Status by environment, null where nothing tracks the name'}
+                        moreMatches: {type: integer}
+                  truncated: {type: boolean, description: Some projects or results were left out of the limits}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/variables:
     parameters:
       - $ref: '#/components/parameters/Project'

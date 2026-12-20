@@ -11,6 +11,7 @@ export function metricRoute(pathname) {
   if (/^\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+)?$/.test(pathname)) return 'invitations';
   if (/^\/v1\/me\/keys(?:\/[^/]+)?$/.test(pathname) || /^\/v1\/projects\/[^/]+\/keys(?:\/[^/]+)?$/.test(pathname)
     || /^\/v1\/organizations\/[^/]+\/members\/[^/]+\/service-keys$/.test(pathname)) return 'keys';
+  if (pathname === '/v1/find') return 'find';
   if (pathname === '/v1/invitations/preview' || pathname === '/v1/invitations/accept') return 'join';
   if (/^\/v1\/organizations\/[^/]+\/workspaces$/.test(pathname) || /^\/v1\/workspaces\/[^/]+(?:\/members(?:\/[^/]+)?)?$/.test(pathname)) return 'workspaces';
   if (/^\/v1\/workspaces\/[^/]+\/projects$/.test(pathname) || /^\/v1\/projects\/[^/]+(?:\/(?:restriction|people|move|file-credentials)|\/people\/[^/]+)?$/.test(pathname)) return 'directory_projects';

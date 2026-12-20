@@ -1,5 +1,6 @@
 import {postgresKeys} from './access-keys.mjs';
 import {combineRoutes} from './api-routes.mjs';
+import {createFind, createFindApi, postgresVisibility} from './find.mjs';
 import {createInvitationApi} from './invitation-api.mjs';
 import {createJoinApi} from './invitation-join.mjs';
 import {postgresInvitations} from './invitations.mjs';
@@ -28,5 +29,6 @@ export function createSignedInApi({store, sessions, origin, trustedProxies}) {
     createKeyApi({data: postgresKeys(store), ...shared}),
     createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),
     createProjectApi({data: postgresProjects(store), access: postgresProjectAccess(store), ...shared}),
+    createFindApi({data: createFind({visible: postgresVisibility(store), store}), ...shared}),
   );
 }

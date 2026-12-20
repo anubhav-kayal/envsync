@@ -59,7 +59,7 @@ test('the document names the cookie scheme, the origin header and the problem sh
 test('the access key, file-credential and removal routes are described, with the answers a caller can get', () => {
   const documented = operations();
   for (const route of ['GET /v1/me/keys', 'POST /v1/me/keys', 'DELETE /v1/me/keys/{key}', 'GET /v1/projects/{project}/keys', 'POST /v1/projects/{project}/keys',
-    'DELETE /v1/projects/{project}/keys/{key}', 'PUT /v1/projects/{project}/file-credentials', 'GET /v1/organizations/{organization}/members/{user}/service-keys', 'GET /v1/projects/{project}/variables']) {
+    'DELETE /v1/projects/{project}/keys/{key}', 'PUT /v1/projects/{project}/file-credentials', 'GET /v1/organizations/{organization}/members/{user}/service-keys', 'GET /v1/projects/{project}/variables', 'GET /v1/find']) {
     const [method, path] = route.split(' ');
     assert.ok(documented.get(path)?.[method.toLowerCase()], route + ' is missing from docs/openapi.yaml');
   }

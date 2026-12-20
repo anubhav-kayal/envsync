@@ -26,6 +26,8 @@ export const rules = {
   createProject: {max: 30, window: 3600, block: 900},
   createInvitation: {max: 30, window: 3600, block: 900},
   createKey: {max: 10, window: 3600, block: 1800},
+  // A search reads many reports, so each is counted per person, a minute at a time.
+  find: {max: 120, window: 60, block: 60},
 };
 
 /** A fixed-length, non-reversible bucket name, so stored rows never hold a credential or address. */

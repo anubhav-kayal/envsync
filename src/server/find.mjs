@@ -1,3 +1,4 @@
+import {createRouteRunner} from './api-routes.mjs';
 import {buildMatrix} from './matrix.mjs';
 import {filterRows} from './variables.mjs';
 
@@ -75,4 +76,22 @@ export function createFind({visible, store}) {
       return {items: items.slice(0, maxResults), truncated: truncated || items.length > maxResults};
     },
   };
+}
+
+/**
+ * `GET /v1/find?q=` for signed-in people: names that contain `q` (1 to 100 letters, digits and underscores, any case)
+ * across the projects the person can open. Accounts mode only, like the organizations it searches. Each search counts
+ * against the person's own limit, because one reads up to 200 reports.
+ * @param {{data: ReturnType<typeof createFind>, sessions: any, origin: string, trustedProxies?: any, limits?: any}} options
+ */
+export function createFindApi({data, sessions, origin, trustedProxies, limits}) {
+  const routes = [{
+    method: 'GET', pattern: /^\/v1\/find$/, body: false, spend: 'find',
+    async run({userId, query, done, fail}) {
+      const name = query.get('q');
+      if (name === null || !/^[A-Za-z0-9_]{1,100}$/.test(name)) return fail(400, 'Search for 1 to 100 letters, digits or underscores', 'query');
+      done(200, await data.find(userId, name));
+    },
+  }];
+  return createRouteRunner({routes, sessions, origin, trustedProxies, limits});
 }
