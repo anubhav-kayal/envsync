@@ -5,3 +5,11 @@
 .form .stack-form .btn.primary { align-self: stretch; justify-content: center; height: 40px; }
 .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 550; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .verdict { margin: 0; }
+.ambient i { height: var(--h, 30%); }
+.showcase .specimen .row .st { font-size: 12.5px; }
+.form-side .form .notice-slot { margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+.form-side .alt { margin-top: 22px; display: flex; flex-direction: column; gap: 8px; align-items: center; text-align: center; color: var(--muted); font-size: 13px; }
+.form-side .alt .link { color: var(--ink); text-decoration-color: var(--line-strong); }
+.form h3 { margin: 22px 0 10px; font-size: 14px; font-weight: 620; }
+.form .stack-form + h3 { margin-top: 26px; }
+.form .plain { margin: 0; color: var(--ink-2); }
