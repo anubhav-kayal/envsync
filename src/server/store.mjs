@@ -259,6 +259,10 @@ export function postgresStore(pool) {
     async clear(key) {
       await pool.query('DELETE FROM envsync_limits WHERE bucket = $1', [key]);
     },
+    // Gives back one counted attempt, unless the bucket has already blocked.
+    async forgive(key) {
+      await pool.query('UPDATE envsync_limits SET attempts = attempts - 1 WHERE bucket = $1 AND attempts > 0 AND (blocked_until IS NULL OR blocked_until <= now())', [key]);
+    },
     // A row is stale once its window and any block it could have started are over.
     // Deleted in bounded batches, so a large backlog never hits the statement timeout as one statement.
     async prune(batch = 1000, maxBatches = 1000) {

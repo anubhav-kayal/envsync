@@ -42,6 +42,19 @@ export const rules = {
   find: {max: 120, window: 60, block: 60},
 };
 
+/**
+ * Counts one attempt against every bucket before the secret is checked, so parallel guesses are counted as they arrive and
+ * not after they have been judged. Returns the seconds each bucket now blocks for (0 when open); a bucket that blocks
+ * means this attempt must be refused unchecked. A right answer gives its attempt back with `forgive`.
+ * @param {{fail(key: string, rule: object): Promise<number>}} limits
+ * @param {[string, {max: number, window: number, block: number}][]} buckets
+ */
+export async function reserve(limits, buckets) {
+  const seconds = [];
+  for (const [key, rule] of buckets) seconds.push(await limits.fail(key, rule));
+  return seconds;
+}
+
 /** A fixed-length, non-reversible bucket name, so stored rows never hold a credential or address. */
 export const bucketKey = (...parts) => createHash('sha256').update(parts.join('\0')).digest('hex');
 
@@ -93,6 +106,12 @@ export function memoryLimits({now = Date.now, capacity = 10000} = {}) {
     },
     async clear(key) {
       rows.delete(key);
+    },
+    // Gives back one counted attempt, unless the bucket has already blocked.
+    async forgive(key) {
+      const row = rows.get(key)?.row;
+      if (!row || retryAfter(row, now()) || row.attempts <= 0) return;
+      rows.get(key).row = {...row, attempts: row.attempts - 1};
     },
   };
 }

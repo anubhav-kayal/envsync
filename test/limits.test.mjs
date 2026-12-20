@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {advance, bucketKey, memoryLimits, retryAfter} from '../src/server/limits.mjs';
+import {advance, bucketKey, memoryLimits, reserve, retryAfter} from '../src/server/limits.mjs';
 import {postgresStore} from '../src/server/store.mjs';
 
 const rule = {max: 3, window: 60, block: 120};
@@ -81,4 +81,17 @@ test('the PostgreSQL limit store locks the row, applies the shared rule and writ
   assert.equal(await store.limits.fail('bucket', rule), 120);
   assert.deepEqual(statements.map(entry => entry[0]), ['BEGIN', 'INSERT INTO', 'SELECT attempts,', 'UPDATE envsync_limits', 'COMMIT']);
   assert.deepEqual(statements[3][1], ['bucket', 3, 1000, 122000]);
+});
+
+test('reserve counts an attempt on every bucket and forgive gives it back, but not once a bucket has blocked', async () => {
+  const limits = memoryLimits();
+  /** @type {[string, {max: number, window: number, block: number}][]} */
+  const buckets = [['a', rule], ['b', {...rule, max: 2}]];
+  assert.deepEqual(await reserve(limits, buckets), [0, 0]);
+  assert.deepEqual(await reserve(limits, buckets), [0, 120], 'the second attempt reaches the smaller maximum');
+  await limits.forgive('a');
+  await limits.forgive('b');
+  assert.equal(await limits.check('b'), 120, 'a blocked bucket stays blocked');
+  assert.deepEqual(await reserve(limits, [['a', rule]]), [0], 'a was given one back, so it has counted only two');
+  assert.deepEqual(await reserve(limits, [['a', rule]]), [120]);
 });
