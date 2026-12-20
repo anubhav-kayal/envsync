@@ -101,3 +101,42 @@ test('an ordinary member sees no settings button', async () => {
   await screen.findByText(/you are a member/);
   assert.equal(screen.queryByRole('button', {name: 'Settings'}), null);
 });
+
+const spaceSettings = async (name: string) => {
+  await screen.findByText(/you are an? /);
+  fireEvent.click(screen.getByRole('button', {name: 'Settings of ' + name}));
+  return screen.findByRole('dialog', {name: 'Settings of ' + name});
+};
+
+test('a workspace is renamed and described in a sheet that sends only what changed, then the directory is read again', async () => {
+  const server = directoryServer({'PATCH /v1/workspaces/w1': {id: 'w1', name: 'Money', description: 'Billing services', role: 'owner'}});
+  open(server);
+  const sheet = await spaceSettings('Payments');
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Save changes'}));
+  await within(sheet).findByText(/Change the name or the description first/);
+  fireEvent.change(within(sheet).getByLabelText('Workspace name'), {target: {value: 'Money'}});
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Save changes'}));
+  await waitFor(() => assert.deepEqual(server.seen.find(item => item.method === 'PATCH')?.body, {name: 'Money'}));
+  await waitFor(() => assert.match(document.querySelector('.toasts')?.textContent ?? '', /Saved Money/));
+  await waitFor(() => assert.equal(server.seen.filter(item => item.path === '/v1/organizations').length, 2));
+});
+
+test('a taken workspace name is explained, and deleting a workspace needs its name typed', async () => {
+  const server = directoryServer({
+    'PATCH /v1/workspaces/w1': problem(409, 'A workspace with that name exists', 'name_taken'),
+    'DELETE /v1/workspaces/w2': {ok: true},
+  });
+  open(server);
+  const sheet = await spaceSettings('Payments');
+  fireEvent.change(within(sheet).getByLabelText('Workspace name'), {target: {value: 'Platform'}});
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Save changes'}));
+  await within(sheet).findByText(/A workspace with that name exists/);
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Cancel'}));
+  const other = await spaceSettings('Platform');
+  fireEvent.click(within(other).getByRole('button', {name: /Delete Platform/}));
+  const confirm = await screen.findByRole('dialog', {name: 'Delete Platform'});
+  fireEvent.change(within(confirm).getByLabelText('Type Platform to confirm'), {target: {value: 'Platform'}});
+  fireEvent.click(within(confirm).getByRole('button', {name: 'Delete Platform'}));
+  await waitFor(() => assert.ok(server.seen.some(item => item.method === 'DELETE' && item.path === '/v1/workspaces/w2')));
+  await waitFor(() => assert.match(document.querySelector('.toasts')?.textContent ?? '', /Platform is deleted/));
+});

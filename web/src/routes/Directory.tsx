@@ -16,6 +16,7 @@ import {NewProject, NewWorkspace, ProjectRow, canAdd, summarize} from './Directo
 import type {Row} from './DirectoryParts';
 import {DeleteOrganization, OrganizationSettings} from './OrganizationSettings';
 import {Start} from './Start';
+import {DeleteWorkspace, WorkspaceSettings} from './WorkspaceSettings';
 
 const remembered = 'envsync-organization';
 const admin = (role: string) => ['owner', 'administrator'].includes(role);
@@ -45,7 +46,7 @@ export function Directory({address, onOrganization}: {address: string | null; on
   const toast = useToast();
   const [loaded, setLoaded] = useState<Loaded>({state: 'loading'});
   const [filter, setFilter] = useState('all');
-  const [sheet, setSheet] = useState<{kind: 'project'; workspaceId: string | null} | {kind: 'workspace'} | {kind: 'settings'} | {kind: 'delete'} | null>(null);
+  const [sheet, setSheet] = useState<{kind: 'project'; workspaceId: string | null} | {kind: 'workspace'} | {kind: 'settings'} | {kind: 'delete'} | {kind: 'space'; workspace: Workspace} | {kind: 'delete-space'; workspace: Workspace} | null>(null);
   const [version, setVersion] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const reload = useCallback(() => setVersion(value => value + 1), []);
@@ -159,6 +160,7 @@ export function Directory({address, onOrganization}: {address: string | null; on
               <h2 id={'w-' + item.workspace.id}>{item.workspace.name}</h2>
               <Tag>{roleName(item.workspace.role)}</Tag>
               {item.workspace.description ? <p>{item.workspace.description}</p> : null}
+              {admin(item.workspace.role) ? <Button small variant="ghost" aria-label={'Settings of ' + item.workspace.name} onClick={() => setSheet({kind: 'space', workspace: item.workspace})}>Settings</Button> : null}
               {canAdd(item.workspace.role) ? <Button small className="right" onClick={() => setSheet({kind: 'project', workspaceId: item.workspace.id})}>Add project</Button> : null}
             </div>
             <div className="plist">
@@ -175,6 +177,10 @@ export function Directory({address, onOrganization}: {address: string | null; on
         }} /> : null}
       {sheet?.kind === 'delete' ? <DeleteOrganization organization={current} onClose={() => setSheet(null)}
         onDone={() => { storage.write(remembered, ''); toast({message: current.name + ' is deleted.'}); navigate('#/'); reload(); }} /> : null}
+      {sheet?.kind === 'space' ? <WorkspaceSettings workspace={sheet.workspace} onClose={() => setSheet(null)} onDelete={() => setSheet({kind: 'delete-space', workspace: sheet.workspace})}
+        onSaved={saved => { setSheet(null); reload(); toast({message: 'Saved ' + saved.name + '.'}); }} /> : null}
+      {sheet?.kind === 'delete-space' ? <DeleteWorkspace workspace={sheet.workspace} onClose={() => setSheet(null)}
+        onDone={() => { setSheet(null); reload(); toast({message: sheet.workspace.name + ' is deleted.'}); }} /> : null}
       <NewProject open={sheet?.kind === 'project'} workspaces={writable} workspaceId={sheet?.kind === 'project' ? sheet.workspaceId : null} onClose={() => setSheet(null)} onDone={() => setSheet(null)} />
       <NewWorkspace open={sheet?.kind === 'workspace'} organizationId={current.id} onClose={() => setSheet(null)}
         onDone={name => { setSheet(null); reload(); toast({message: 'Workspace ' + name + ' added.'}); }} />
