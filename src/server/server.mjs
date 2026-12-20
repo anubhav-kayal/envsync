@@ -165,6 +165,8 @@ export function application({
           if (credentials[name] && timingSafeEqual(tokenDigest, credentials[name])) fileRole = name;
         }
       }
+      // A project deleted from the dashboard stays deleted, whatever its file credentials still say.
+      if (fileRole && directory?.acceptsFileCredentials && !await directory.acceptsFileCredentials(project)) fileRole = null;
       let decision = fileRole ? authorize({kind: 'file_credential', role: fileRole, project}, action, resource) : 'signin';
       /** @type {import('./principal.mjs').Principal | null} */
       let principal = decision === 'allow' ? filePrincipal(/** @type {'reader' | 'writer' | 'maintainer'} */ (fileRole)) : null;

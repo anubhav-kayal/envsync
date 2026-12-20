@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {recordOrganizationEvent} from './activity.mjs';
+import {eraseProjects} from './erase.mjs';
 import {authorize} from './authorize.mjs';
 import {personPrincipal} from './principal.mjs';
 
@@ -195,6 +196,26 @@ export function postgresOrganizations(store) {
       await client.query("UPDATE envsync_members SET role = 'administrator' WHERE organization_id = $1 AND user_id = $2", [id, userId]);
       await client.query("UPDATE envsync_members SET role = 'owner' WHERE organization_id = $1 AND user_id = $2", [id, target]);
       await recordOrganizationEvent(client, id, {actor, action: 'organization.ownership_transferred', subject: {kind: 'organization', id, label: org.name}, detail: {from: userId, to: target}, address: from});
+      return {decision: 'allow'};
+    }),
+
+    /**
+     * Deletes an organization with its people, workspaces, projects and their data (owner only). The row is locked
+     * and the caller's role read again under the lock, so a transfer that has just happened is respected.
+     * The record that it happened is kept, under the organization's id.
+     */
+    remove: (userId, id, from = null) => inOrganization(userId, id, async (client, {role, actor}) => {
+      if (!role) return {decision: 'hide'};
+      const early = decide(role, 'organization.delete');
+      if (early !== 'allow') return {decision: early};
+      const {rows: [org]} = await client.query('SELECT name FROM envsync_organizations WHERE id = $1 FOR UPDATE', [id]);
+      const {rows: [now]} = await client.query('SELECT role FROM envsync_members WHERE organization_id = $1 AND user_id = $2', [id, userId]);
+      const decision = decide(now?.role ?? null, 'organization.delete');
+      if (decision !== 'allow') return {decision};
+      const projects = await eraseProjects(client, id, null);
+      await client.query("SELECT set_config('envsync.project', '', true)");
+      await client.query('DELETE FROM envsync_organizations WHERE id = $1', [id]);
+      await recordOrganizationEvent(client, id, {actor, action: 'organization.deleted', subject: {kind: 'organization', id, label: org.name}, detail: {projects}, address: from});
       return {decision: 'allow'};
     }),
   };

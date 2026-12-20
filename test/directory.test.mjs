@@ -19,6 +19,8 @@ function fakeStore({seeded = [], taken = []} = {}) {
 
 test('organization addresses are the lower-case name', () => {
   assert.equal(addressOf(' Acme-Corp '), 'acme-corp');
+  assert.equal(addressOf('Acme Payments Ltd.'), 'acme-payments-ltd.', 'a name with spaces still makes a valid address');
+  assert.equal(addressOf('!!!'), 'organization');
 });
 
 test('seeding runs under the seed scope and skips a project that was seeded before', async () => {

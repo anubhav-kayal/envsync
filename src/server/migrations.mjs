@@ -41,7 +41,11 @@ export function runtimeGrants({accounts = false} = {}) {
   /** @type {[string, string[]][]} */
   const grants = isolatedTables.map(entry => [entry.table, entry.privileges]);
   for (const entry of unscopedTables) grants.push([entry.table, entry.privileges]);
-  if (accounts) for (const entry of [...accountTables, ...directoryTables]) grants.push([entry.table, entry.privileges]);
+  if (accounts) {
+    for (const entry of [...accountTables, ...directoryTables]) grants.push([entry.table, entry.privileges]);
+    // Deleting a project removes its policy; today's mode never deletes one, so only accounts mode needs this.
+    grants.push(['envsync_policies', ['DELETE']]);
+  }
   grants.push(['envsync_migrations', ['SELECT']]);
   return grants;
 }

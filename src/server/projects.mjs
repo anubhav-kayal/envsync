@@ -1,5 +1,6 @@
 import {randomBytes} from 'node:crypto';
 import {recordOrganizationEvent} from './activity.mjs';
+import {eraseProject} from './erase.mjs';
 import {addressFromName, organizationWork} from './organizations.mjs';
 import {personPrincipal} from './principal.mjs';
 import {workspaceWork} from './workspaces.mjs';
@@ -92,6 +93,13 @@ export function postgresProjects(store, newId = projectIdFrom) {
       await client.query('UPDATE envsync_projects SET name = $2, description = $3 WHERE id = $1', [id, name, description]);
       await recordOrganizationEvent(client, project.organizationId, {actor, action: 'project.updated', subject: subject(id, name), detail: {from: project.name}, address: from});
       return {decision: 'allow', item: shape({...project, name, description}, role)};
+    }),
+
+    /** Deletes a project with all its data (administrators and the owner). */
+    remove: (userId, id, from = null) => inProject(userId, id, 'project.delete', async (client, {project, actor}) => {
+      await eraseProject(client, id);
+      await recordOrganizationEvent(client, project.organizationId, {actor, action: 'project.deleted', subject: subject(id, project.name), detail: {workspace: project.workspaceId}, address: from});
+      return {decision: 'allow'};
     }),
   };
 }

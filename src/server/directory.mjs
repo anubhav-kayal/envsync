@@ -1,11 +1,12 @@
 import {randomUUID} from 'node:crypto';
 import {ConfigError} from './migrations.mjs';
+import {addressFromName, cleanAddress} from './organizations.mjs';
 
 // Arbitrary constant naming the seeding lock, so two servers starting together seed one after the other.
 const lockKey = 7458319002;
 
-/** The address an organization has when it is made from a name in the projects file. */
-export const addressOf = name => name.trim().toLowerCase();
+/** The address an organization has when it is made from a name in the projects file: the name when it is one, else a slug of it. */
+export const addressOf = name => cleanAddress(name) ?? addressFromName(name) ?? 'organization';
 
 /**
  * Copies the projects file into the database, once per project. Each project goes into its organization
@@ -49,6 +50,19 @@ export function seedProjects(store, directory) {
  */
 export function postgresDirectory(store) {
   return {
+    /**
+     * Whether credentials from the projects file may still open this project. They may not once the project was
+     * deleted, so a stale credential cannot reach (or later recreate) it. A project the directory has never heard of
+     * keeps today's behaviour.
+     * @param {string} project
+     */
+    acceptsFileCredentials: project => store.within({'envsync.project': project}, async client => {
+      const {rows: [found]} = await client.query('SELECT accept_file_credentials AS accepted FROM envsync_projects WHERE id = $1', [project]);
+      if (found) return found.accepted;
+      const {rows: [seeded]} = await client.query('SELECT deleted_at AS "deletedAt" FROM envsync_seeded_projects WHERE file_project_id = $1', [project]);
+      return !seeded?.deletedAt;
+    }),
+
     /**
      * The person's role on the project and their name, or null when they cannot see it (or it does not exist).
      * Owners and administrators of its organization see every project; a member has their workspace role, and a

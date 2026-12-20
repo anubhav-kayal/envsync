@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {recordOrganizationEvent} from './activity.mjs';
+import {eraseProjects} from './erase.mjs';
 import {organizationWork} from './organizations.mjs';
 import {personPrincipal} from './principal.mjs';
 
@@ -108,6 +109,14 @@ export function postgresWorkspaces(store) {
         throw nameTaken(error) ? new NameInUse() : error;
       }
     },
+
+    /** Deletes a workspace and every project in it, with their data (administrators and the owner). */
+    remove: (userId, id, from = null) => inWorkspace(userId, id, 'workspace.manage', async (client, {space, actor}) => {
+      const projects = await eraseProjects(client, space.organizationId, id);
+      await client.query('DELETE FROM envsync_workspaces WHERE id = $1', [id]);
+      await recordOrganizationEvent(client, space.organizationId, {actor, ...event(id, space.name, 'workspace.deleted', {projects}), address: from});
+      return {decision: 'allow'};
+    }),
 
     /** Everyone listed in the workspace. Owners and administrators may look. */
     members: (userId, id) => inWorkspace(userId, id, 'workspace.manage', async client => {
