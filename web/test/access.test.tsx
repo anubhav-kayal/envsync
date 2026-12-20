@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitFor, within} from './support';
+import {cleanup, fireEvent, render, screen, waitFor, within} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ToastProvider} from '../src/components/Toast';
@@ -23,6 +23,7 @@ const server = (extra: Record<string, unknown> = {}, listed: unknown[] = []) => 
   'GET /v1/workspaces/w1/members': {items: space},
   'GET /v1/organizations/o1/workspaces': {items: [{id: 'w1', name: 'Payments'}, {id: 'w2', name: 'Platform'}]},
   'GET /v1/projects/billing/people': {items: listed},
+  'GET /v1/projects/billing/keys': {items: []},
   ...extra,
 });
 function show(fake: ReturnType<typeof server>, found: ProjectRecord = project, changed: () => void = () => {}) {
@@ -130,4 +131,23 @@ test('a refused change is said in words, and a change that needs a recent sign-i
 test('a failing list of people is said in words', async () => {
   show(server({'GET /v1/projects/billing/people': problem(403, 'You do not have permission to do this', 'forbidden')}));
   await screen.findByText(/You do not have permission/);
+});
+
+test('service keys sit under the project\'s access for maintainers and above, and a viewer or consumer is shown none and asks for none', async () => {
+  const fake = server();
+  show(fake, {...project, role: 'maintainer'});
+  assert.ok(await screen.findByRole('region', {name: 'Service keys'}));
+  assert.match(document.body.textContent ?? '', /Only administrators see who else has access/);
+  assert.ok(fake.paths().includes('GET /v1/projects/billing/keys'));
+  cleanup();
+  for (const role of ['viewer', 'consumer']) {
+    const quiet = server();
+    show(quiet, {...project, role});
+    await screen.findByText(/Only administrators see who else has access/);
+    assert.equal(screen.queryByRole('region', {name: 'Service keys'}), null, role);
+    assert.equal(quiet.seen.some(item => item.path.endsWith('/keys')), false, role);
+    cleanup();
+  }
+  show(server(), project);
+  assert.ok(await screen.findByRole('region', {name: 'Service keys'}), 'an owner sees them beside the people');
 });

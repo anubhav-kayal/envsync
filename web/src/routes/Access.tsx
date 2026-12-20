@@ -12,6 +12,7 @@ import {useToast} from '../components/Toast';
 import {navigate} from '../router';
 import {useServices} from '../services';
 import type {Member, ProjectRecord, Workspace} from '../types';
+import {Keys} from './Keys';
 import {useAct} from './useAct';
 
 /**
@@ -93,12 +94,17 @@ export function Access({project, onChanged}: {project: ProjectRecord; onChanged:
   const state = project.restricted
     ? <p className="plain"><Tag restricted>Restricted</Tag> Only the owner, administrators and the people listed below reach this project.</p>
     : <p className="plain"><State kind="unk">Open to the workspace</State> Everyone in the workspace reaches this project, as their role in the workspace allows.</p>;
+  const keys = ['owner', 'administrator', 'maintainer'].includes(project.role)
+    ? <Keys project={project.id} title="Service keys" purpose={'A service key belongs to ' + project.name + ', not to a person, so a pipeline keeps working when people come and go. It reaches this project only.'} /> : null;
   if (!admin) {
     return (
-      <section className="card" aria-labelledby="access-title">
-        <h3 id="access-title">Access to {project.name}</h3>
-        <div className="body">{state}<p className="plain">Your role here is <strong>{roleName(project.role)}</strong>. Only administrators see who else has access.</p></div>
-      </section>
+      <div className="stack-page">
+        <section className="card" aria-labelledby="access-title">
+          <h3 id="access-title">Access to {project.name}</h3>
+          <div className="body">{state}<p className="plain">Your role here is <strong>{roleName(project.role)}</strong>. Only administrators see who else has access.</p></div>
+        </section>
+        {keys}
+      </div>
     );
   }
   const chosen = spaces.find(item => item.id === target)?.id ?? spaces[0]?.id ?? '';
@@ -151,6 +157,7 @@ export function Access({project, onChanged}: {project: ProjectRecord; onChanged:
           </div>
         </section>
       ) : null}
+      {keys}
       <SheetForm open={sheet === 'restrict'} title={project.restricted ? 'Lift the restriction' : 'Restrict ' + project.name}
         purpose={project.restricted ? 'Everyone in the workspace will reach it again.' : 'Only the owner, administrators and people you list will reach it.'}
         submit={project.restricted ? 'Lift the restriction' : 'Restrict to listed people'} busy="Saving…" onClose={() => setSheet(null)} onDone={() => setSheet(null)}

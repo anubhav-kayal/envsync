@@ -9,6 +9,7 @@ import {useServices} from '../services';
 import type {Me, SessionItem} from '../types';
 import {Methods} from './AccountMethods';
 import {Sessions} from './AccountSessions';
+import {Keys} from './Keys';
 import {ReauthProvider} from './Reauth';
 
 /** What a provider link attempt said, as it comes back in the address. */
@@ -78,6 +79,7 @@ export function Account({result}: {result?: string | null}) {
             {kind && text ? <Notice kind={kind}>{text}</Notice> : null}
             <Profile key={data.account.name ?? ''} account={data.account} reload={reload} />
             <Methods account={data.account} reload={reload} />
+            <Keys title="Personal access keys" purpose="A key lets a script or a pipeline act as you, with only the permissions you choose. It never reaches more than you do, and it stops when you lose access." />
             <Sessions items={data.sessions} reload={reload} left={() => { void refresh().then(() => navigate('#/')); }} />
           </div>
         </ReauthProvider>

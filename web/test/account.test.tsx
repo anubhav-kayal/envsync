@@ -11,7 +11,7 @@ const other = {id: 'b'.repeat(64), current: false, label: 'Other browser', addre
 
 function setup(state: {account?: Me; sessions?: unknown[]}, routes: Record<string, unknown> = {}, options: {methods?: Methods; result?: string} = {}) {
   const current = {account: state.account ?? ann, sessions: state.sessions ?? [here]};
-  const server = fakeServer({'GET /v1/me': () => current.account, 'GET /v1/me/sessions': () => ({items: current.sessions}), ...routes});
+  const server = fakeServer({'GET /v1/me': () => current.account, 'GET /v1/me/sessions': () => ({items: current.sessions}), 'GET /v1/me/keys': {items: []}, ...routes});
   const assigned: string[] = [];
   let refreshed = 0;
   render(withServices(<ToastProvider><Account result={options.result} /></ToastProvider>, {
@@ -182,4 +182,13 @@ test('a failing server is reported, not mistaken for being signed out', async ()
   const server = fakeServer({'GET /v1/me': problem(500, 'The server could not complete this request.'), 'GET /v1/me/sessions': {items: []}});
   render(withServices(<ToastProvider><Account /></ToastProvider>, {fetch: server.fetch}));
   assert.match((await screen.findByRole('alert')).textContent ?? '', /could not complete this request/);
+});
+
+test('the account page has a card of personal access keys, read from the key route', async () => {
+  const {server} = setup({}, {'GET /v1/me/keys': {items: [{id: 'k1', hint: 'esk1_AbCd', name: 'Pipeline', kind: 'personal', project: null, permissions: ['reports:write'], state: 'active', expiresAt: null, lastUsedAt: null, createdAt: '2026-12-01T09:00:00Z'}]}});
+  await loaded();
+  const keys = await screen.findByRole('region', {name: 'Personal access keys'});
+  await within(keys).findByText('Pipeline');
+  assert.match(keys.textContent ?? '', /never reaches more than you do/);
+  assert.ok(server.paths().includes('GET /v1/me/keys'));
 });
