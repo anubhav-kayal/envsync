@@ -478,6 +478,130 @@ paths:
         '400': {$ref: '#/components/responses/BadOrganizationRequest'}
         '401': {$ref: '#/components/responses/SignInRequired'}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/invitations:
+    get:
+      summary: The latest 200 invitations of an organization
+      description: >
+        Owners and administrators. Each shows who made it, how often it was used and its state (`open`, `used`, `expired`
+        or `revoked`). A code is never listed: only its digest is stored.
+      tags: [Invitations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200':
+          description: Invitations, newest first
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Invitation'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Make an invitation
+      description: >
+        Owners and administrators; only the owner may invite administrators. The code and a link that carries it in the
+        fragment are in this answer and nowhere else. An organization may have 100 open invitations (code `invitation_limit`).
+        A workspace goes with an ordinary member and a workspace role.
+      tags: [Invitations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: {enum: [administrator, member], default: member}
+                maxUses: {type: integer, minimum: 1, maximum: 100, default: 1}
+                expiresInHours: {type: integer, minimum: 1, maximum: 720, default: 168}
+                workspaceId: {type: string}
+                workspaceRole: {enum: [maintainer, consumer, viewer]}
+      responses:
+        '201':
+          description: The invitation, with its code
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Invitation'}
+                  - type: object
+                    properties:
+                      code: {type: string, example: join-ABCD-EFGH-JKMN-PQRS}
+                      link: {type: string}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409':
+          description: Too many invitations are open
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /v1/organizations/{organization}/invitations/{invitation}:
+    delete:
+      summary: Revoke an invitation
+      description: Revoking one that is revoked already changes nothing.
+      tags: [Invitations]
+      security: [{browserSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Organization'
+        - {in: path, name: invitation, required: true, schema: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/invitations/preview:
+    post:
+      summary: See what an invitation offers
+      description: >
+        Needs no account. Answers the organization's name, the role and the workspace. Every code that cannot be used
+        (malformed, unknown, revoked, expired, spent, or its maker no longer has authority) answers the same 404, and wrong
+        codes are counted per address (where trusted proxies are set).
+      tags: [Invitations]
+      security: []
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], properties: {code: {type: string}}}
+      responses:
+        '200':
+          description: What the invitation offers
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationPreview'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /v1/invitations/accept:
+    post:
+      summary: Join an organization with an invitation
+      description: >
+        Needs a signed-in person. A person who is a member already keeps their role and uses nothing up (`joined` is false).
+        Wrong codes are counted per person and per address.
+      tags: [Invitations]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], properties: {code: {type: string}}}
+      responses:
+        '200':
+          description: Joined, or already a member
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  joined: {type: boolean}
+                  organization: {type: object, properties: {id: {type: string}, address: {type: string}, name: {type: string}, role: {type: string}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
   /v1/organizations/{organization}/workspaces:
     get:
       summary: Workspaces you can open
@@ -1016,13 +1140,14 @@ paths:
                 name: {type: string, maxLength: 100}
                 password: {type: string, minLength: 12, maxLength: 256}
                 code: {type: string, description: Setup code}
+                invitation: {type: string, description: An invitation code. Not together with a setup code. The person joins its organization in the same transaction, and the answer then also carries the organization.}
       responses:
         '201':
           $ref: '#/components/responses/SessionStarted'
         '400':
           $ref: '#/components/responses/Invalid'
         '401':
-          description: The code is not valid
+          description: The code or the invitation is not valid (code `code` or `invitation`)
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -1090,9 +1215,14 @@ paths:
   /auth/login:
     get:
       summary: Start a provider sign-in
-      description: Redirects to the configured OpenID Connect provider. Only when a provider is configured.
+      description: >
+        Redirects to the configured OpenID Connect provider. Only when a provider is configured. `return` names a dashboard
+        page (a fragment such as `#/projects/billing`) to come back to; anything else is ignored. It is kept on the server
+        with the flow, never sent to the provider.
       tags: [Sign-in]
       security: []
+      parameters:
+        - {in: query, name: return, schema: {type: string, maxLength: 200}}
       responses:
         '302':
           description: Redirect to the provider
@@ -1110,6 +1240,33 @@ paths:
       responses:
         '302':
           description: Redirect to `/`
+  /auth/oidc/start:
+    post:
+      summary: Start a provider sign-in that carries an invitation and a page to return to
+      description: >
+        Answers the provider address in `url` and sets the short flow cookie. An invitation must be usable now (404, code
+        `invitation`, otherwise; wrong ones are counted per address). With it, an unknown identity may make an account
+        even when sign-up is by invitation only, and whoever signs in joins the organization. The callback then redirects
+        to `/?joined=<organization address>` or `/?invitation=invalid`, followed by the return page.
+      tags: [Sign-in]
+      security: []
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invitation: {type: string}
+                returnTo: {type: string, maxLength: 200}
+      responses:
+        '200':
+          description: Where to send the browser
+          content:
+            application/json:
+              schema: {type: object, properties: {url: {type: string}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
   /auth/oidc/pending:
     get:
       summary: What a provider sign-in that is waiting for a choice contains
@@ -1277,6 +1434,28 @@ components:
         email: {type: [string, 'null']}
         role: {enum: [owner, administrator, member]}
         joinedAt: {type: string, format: date-time}
+    Invitation:
+      type: object
+      properties:
+        id: {type: string}
+        role: {enum: [administrator, member]}
+        workspaceId: {type: [string, 'null']}
+        workspaceRole: {enum: [maintainer, consumer, viewer, null]}
+        uses: {type: integer}
+        maxUses: {type: integer}
+        expiresAt: {type: string, format: date-time}
+        revokedAt: {type: [string, 'null'], format: date-time}
+        createdAt: {type: string, format: date-time}
+        createdByName: {type: [string, 'null']}
+        status: {enum: [open, used, expired, revoked]}
+    InvitationPreview:
+      type: object
+      properties:
+        organization: {type: string}
+        role: {enum: [administrator, member]}
+        workspace: {type: [string, 'null']}
+        workspaceRole: {enum: [maintainer, consumer, viewer, null]}
+        expiresAt: {type: string, format: date-time}
     Report:
       type: object
       required: [version, revision, findings, checks]
