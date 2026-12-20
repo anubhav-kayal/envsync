@@ -60,3 +60,31 @@ test('the newest report and the newest inventory of each scope are found, in the
   assert.deepEqual(latest.map(item => [item.scope, item.keys[0]]), [['prod', 'NEW'], ['stage', 'X']]);
   assert.deepEqual(await store.latestInventories('open-two'), []);
 });
+
+test('the database looks for a name in the newest report only, and sends a report only when it has the name', async () => {
+  const check = key => ({target: 'web/production', scope: 'web-production', key, status: 'present', evidence: [], observedAt: new Date().toISOString(), binding: {kind: 'inventory', key}});
+  await store.insert('closed-one', '66666666-6666-4666-8666-666666666666', {version: 1, revision: 'c'.repeat(40), findings: [], checks: [check('OLD_NAME')]});
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await store.insert('closed-one', '77777777-7777-4777-8777-777777777777', {version: 1, revision: 'd'.repeat(40), findings: [], checks: [check('Stripe_Key'), check('PORT')]});
+  const found = await store.latestScanMentioning('closed-one', 'stripe');
+  assert.equal(found.payload.revision, 'd'.repeat(40));
+  assert.equal(await store.latestScanMentioning('closed-one', 'old_name'), null, 'a name only an older report had is not found');
+  assert.equal(await store.latestScanMentioning('closed-one', 'nothing'), null);
+  assert.equal(await store.latestScanMentioning('open-two', 'stripe'), null, 'no report at all');
+  assert.equal(await store.latestScanMentioning('closed-one', 'e_k') !== null, true, 'an underscore is a letter here, not a wildcard');
+  assert.equal(await store.latestScanMentioning('closed-one', 'e%k'), null, 'and a percent sign matches nothing');
+});
+
+test('the truncation notice is true: exactly fifty organizations is not truncated and fifty-one is', async () => {
+  const sql = (text, args = []) => db.admin.query(text, args);
+  await sql("INSERT INTO envsync_users(id, name, email) VALUES ('many', 'Many Orgs', 'many@example.test')");
+  for (let n = 0; n < 50; n += 1) {
+    const id = 'bulk' + String(n).padStart(2, '0');
+    await sql('INSERT INTO envsync_organizations(id, address, name) VALUES ($1, $1, $1)', [id]);
+    await sql("INSERT INTO envsync_members(organization_id, user_id, role) VALUES ($1, 'many', 'owner')", [id]);
+  }
+  assert.equal((await visible.projects('many')).truncated, false);
+  await sql("INSERT INTO envsync_organizations(id, address, name) VALUES ('bulk99', 'bulk99', 'bulk99')");
+  await sql("INSERT INTO envsync_members(organization_id, user_id, role) VALUES ('bulk99', 'many', 'owner')");
+  assert.equal((await visible.projects('many')).truncated, true);
+});

@@ -34,3 +34,16 @@ test('find lists the matching names of each project with their state in every en
   assert.deepEqual(items[1].matches, [{key: 'STRIPE_KEY', state: 'missing', differs: true, cells: {production: 'present', staging: 'missing'}}]);
   assert.deepEqual(await find.find('user', 'nothing'), {items: [], truncated: true});
 });
+
+test('find asks the store for the name and reads only the reports that have it', async () => {
+  const asked = [];
+  const mentioning = {
+    latestScanMentioning: async (id, needle) => { asked.push([id, needle]); return id === 'visible' ? reports.get('visible') : null; },
+    latestScan: async () => { throw new Error('a whole report was read without being asked for by name'); },
+    latestInventories: async () => [],
+  };
+  const find = createFind({visible: {projects: async () => ({projects: [project('visible', 'Billing'), project('hidden', 'Accounts')], truncated: false})}, store: mentioning});
+  const {items} = await find.find('user', 'STRIPE');
+  assert.deepEqual(items.map(item => item.project.id), ['visible']);
+  assert.deepEqual(asked.sort(), [['hidden', 'stripe'], ['visible', 'stripe']], 'the name is lower-cased once, for the database');
+});
