@@ -82,3 +82,26 @@ test('deleting goes through the routes: a project, a workspace, then the organiz
   assert.equal((await ann.send('DELETE', '/v1/organizations/' + org.id)).status, 200);
   assert.equal((await ann.get('/v1/organizations/' + org.id)).status, 404);
 });
+
+test('restricting and moving go through the routes, and a person not listed sees the project vanish', async () => {
+  const ann = await person('Annr');
+  const bob = await person('Bobr');
+  const bobId = (await (await bob.get('/v1/me')).json()).id;
+  const org = await (await ann.post('/v1/organizations', {name: 'Locks'})).json();
+  await db.admin.query("INSERT INTO envsync_members(organization_id, user_id, role) VALUES ($1, $2, 'member')", [org.id, bobId]);
+  const first = await (await ann.post('/v1/organizations/' + org.id + '/workspaces', {name: 'One'})).json();
+  const second = await (await ann.post('/v1/organizations/' + org.id + '/workspaces', {name: 'Two'})).json();
+  assert.equal((await ann.send('PUT', '/v1/workspaces/' + first.id + '/members/' + bobId, {role: 'viewer'})).status, 200);
+  const project = await (await ann.post('/v1/workspaces/' + first.id + '/projects', {name: 'Vault'})).json();
+  const base = '/v1/projects/' + project.id;
+  assert.equal((await bob.get(base)).status, 200);
+  assert.equal((await bob.send('PUT', base + '/restriction', {restricted: true})).status, 403);
+  assert.equal((await ann.send('PUT', base + '/restriction', {restricted: true})).status, 200);
+  assert.equal((await bob.get(base)).status, 404);
+  assert.equal((await ann.send('PUT', base + '/people/' + bobId)).status, 200);
+  assert.equal((await bob.get(base)).status, 200);
+  assert.deepEqual((await (await ann.get(base + '/people')).json()).items.map(item => item.userId), [bobId]);
+  assert.equal((await ann.post(base + '/move', {workspaceId: second.id})).status, 200);
+  assert.equal((await bob.get(base)).status, 404, 'bob is not in the new workspace');
+  assert.equal((await (await ann.get(base)).json()).workspaceId, second.id);
+});

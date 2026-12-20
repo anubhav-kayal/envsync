@@ -10,13 +10,17 @@ const origin = 'https://envsync.example.invalid';
 const cookie = sessionCookieName + '=' + 'c'.repeat(30);
 
 /** A server over fake project data; `calls` records what reached it. */
-function serve(data = {}) {
+function serve(data = {}, shared = {}) {
   const calls = [];
+  const access = Object.fromEntries(['setRestricted', 'people', 'allow', 'disallow', 'move'].map(name => [name, async (...args) => {
+    calls.push([name, ...args]);
+    return shared[name]?.(...args);
+  }]));
   const fake = Object.fromEntries(['list', 'get', 'create', 'update', 'remove'].map(name => [name, async (...args) => {
     calls.push([name, ...args]);
     return data[name]?.(...args);
   }]));
-  const organizations = createProjectApi({data: /** @type {any} */ (fake), sessions: {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date()} : null}, origin});
+  const organizations = createProjectApi({data: /** @type {any} */ (fake), access: /** @type {any} */ (access), sessions: {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date()} : null}, origin});
   const server = application({projects: new Map(), store: {}, organizations});
   const send = (method, url, {body, headers = {}} = {}) => new Promise(resolve => {
     const request = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {method, url, headers});
@@ -71,4 +75,32 @@ test('deleting a project is a change by the exact origin, and answers 404 or 403
   const answers = [];
   for (const id of ['1', '2', '3']) answers.push((await send('DELETE', url(id), {headers: {cookie, origin}})).status);
   assert.deepEqual(answers, [200, 403, 404]);
+});
+
+test('restricting takes true or false, and only administrators may', async () => {
+  const {change, calls} = serve({}, {setRestricted: async (_user, id, restricted) => id === 'p2' ? {decision: 'forbid'} : {decision: 'allow', item: {id, restricted}}});
+  for (const restricted of ['yes', 1, undefined, null]) assert.equal((await change('PUT', '/v1/projects/p1/restriction', {restricted})).body.code, 'restricted');
+  assert.deepEqual((await change('PUT', '/v1/projects/p1/restriction', {restricted: true})).body, {id: 'p1', restricted: true});
+  assert.equal((await change('PUT', '/v1/projects/p2/restriction', {restricted: false})).status, 403);
+  assert.deepEqual(calls.map(call => call.slice(0, 4)), [['setRestricted', 'u1', 'p1', true], ['setRestricted', 'u1', 'p2', false]]);
+});
+
+test('listing people for a project and moving it answer as the role table says, and a bad person is 400', async () => {
+  const {change, read, send, calls} = serve({}, {
+    people: async (_user, id) => id === 'p1' ? {decision: 'allow', items: [{userId: 'u2'}]} : {decision: 'hide'},
+    allow: async (_user, _id, target) => target === 'bad' ? {problem: 'target'} : {decision: 'allow'},
+    disallow: async () => ({decision: 'forbid'}),
+    move: async (_user, _id, workspace) => workspace === 'same' ? {problem: 'target'} : {decision: 'allow'},
+  });
+  assert.deepEqual((await read('/v1/projects/p1/people')).body, {items: [{userId: 'u2'}]});
+  assert.equal((await read('/v1/projects/p2/people')).status, 404);
+  const headers = {cookie, origin};
+  assert.equal((await send('PUT', '/v1/projects/p1/people/u2', {headers})).status, 200);
+  assert.equal((await send('PUT', '/v1/projects/p1/people/bad', {headers})).body.code, 'target');
+  assert.equal((await send('DELETE', '/v1/projects/p1/people/u2', {headers})).status, 403);
+  assert.equal((await change('POST', '/v1/projects/p1/move', {workspaceId: 5})).body.code, 'target');
+  assert.equal((await change('POST', '/v1/projects/p1/move', {workspaceId: 'a b'})).body.code, 'target');
+  assert.equal((await change('POST', '/v1/projects/p1/move', {workspaceId: 'same'})).body.code, 'target');
+  assert.equal((await change('POST', '/v1/projects/p1/move', {workspaceId: 'w2'})).status, 200);
+  assert.deepEqual(calls.at(-1), ['move', 'u1', 'p1', 'w2', null]);
 });
