@@ -203,6 +203,136 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/me/sessions:
+    get:
+      summary: The signed-in person's live sessions
+      description: Ids are opaque and are not the cookie. At most 100, newest first.
+      tags: [Account]
+      security:
+        - browserSession: []
+      responses:
+        '200':
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        current: {type: boolean, description: True for the session that made this request}
+                        label: {type: string, description: The browser that signed in}
+                        address: {type: [string, 'null']}
+                        createdAt: {type: string, format: date-time}
+                        seenAt: {type: string, format: date-time}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+    delete:
+      summary: End every other session
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: {type: object, properties: {ended: {type: integer}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+  /v1/me/sessions/{id}:
+    delete:
+      summary: End one session
+      description: Ending the current session also clears its cookie.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - {in: path, name: id, required: true, description: An id from the sessions list, schema: {type: string}}
+      responses:
+        '200':
+          description: Ended
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {const: true}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+        '404':
+          description: No such session of yours
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /v1/me/identities/link:
+    post:
+      summary: Start linking a provider identity to this account
+      description: Needs a recent sign-in. Answers the provider address to send the browser to; the link completes at `/auth/callback`.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '200':
+          description: Where to continue
+          content:
+            application/json:
+              schema: {type: object, properties: {url: {type: string}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The sign-in is not recent, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '404':
+          description: Provider sign-in is not set up
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /v1/me/identities/{id}:
+    delete:
+      summary: Remove a linked provider identity
+      description: Needs a recent sign-in. The last way to sign in cannot be removed.
+      tags: [Account]
+      security:
+        - browserSession: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - {in: path, name: id, required: true, description: An id from the account's identities, schema: {type: string}}
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {const: true}}}
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          description: The sign-in is not recent, or the origin is wrong
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '404':
+          description: No such identity of yours
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '409':
+          description: It is the only way left to sign in; add a password or another identity first
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
   /v1/projects/{project}/scans:
     parameters:
       - $ref: '#/components/parameters/Project'
