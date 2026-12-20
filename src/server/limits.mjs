@@ -13,6 +13,10 @@ export const rules = {
   // have landed. Only a failed attempt waits and nothing here is ever checked before a password, so this rule can
   // never refuse the right one: a stranger cannot use it to lock the owner out.
   account: {max: 5, window: 900, block: 2},
+  // Codes for the second step of sign-in. A waiting sign-in gets five wrong codes and then ends, so the password must be
+  // entered again; across every waiting sign-in one person gets twenty wrong codes in 15 minutes.
+  secondStep: {max: 5, window: 900, block: 900},
+  secondStepUser: {max: 20, window: 900, block: 900},
   // A first password costs a hash each time, so a session may try it only a few times an hour, success or not.
   firstPassword: {max: 5, window: 3600, block: 3600},
   // Creating accounts and spending codes, counted per address whether or not they succeed.

@@ -5,6 +5,7 @@ import {codeDigest, normalizeCode} from './operator.mjs';
 import {acceptInvitation, invitationDigest, invitationUsable} from './invitations.mjs';
 import {claimOrganizations} from './organizations.mjs';
 import {checkPassword, PasswordBusy, PasswordRejected} from './passwords.mjs';
+import {FactorsUnavailable} from './factors.mjs';
 import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem, returnRoute, sessionCookie, sessionCookieName} from './sessions.mjs';
 
 /** The address as people type it: trimmed and lower-case. Null when it cannot be an email address. */
@@ -23,6 +24,12 @@ const pendingName = '__Host-envsync-signin';
 const pendingSeconds = 600;
 const pendingCookie = (token, seconds = pendingSeconds) =>
   pendingName + '=' + token + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + seconds;
+
+// The half-signed-in state of a person whose second step is still to come. It is its own cookie, not a session
+// cookie, so nothing that looks for a session can ever see it: the only route that reads it is /auth/second.
+const secondName = '__Host-envsync-second';
+const secondCookie = (token, seconds = pendingSeconds) =>
+  secondName + '=' + token + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + seconds;
 
 const identityKey = (issuer, subject) => issuer + '\n' + subject;
 /** A short, opaque name for one identity, so the account screen can ask to remove it without the subject. */
@@ -307,15 +314,28 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  *     find(token: string | undefined): Promise<{userId: string, digest: string, authenticatedAt: Date | string} | null>,
  *     list(userId: string): Promise<object[]>, endOthers(userId: string, keep?: string | null): Promise<number>, endOne(userId: string, digest: string): Promise<boolean>, reauthenticate(digest: string): Promise<boolean>},
  *   hasher: ReturnType<typeof import('./passwords.mjs').createPasswordHasher>,
+ *   factors?: ReturnType<typeof import('./factors.mjs').postgresFactors>,
  *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>},
  *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
  *   pause?: (seconds: number) => Promise<void>, onSignOut?: (request: object) => void, listed?: (subject: string) => boolean,
  *   oidc?: {startLink(userId: string): {location: string, cookie: string},
  *     startSignIn(options: {returnTo?: string | null, invitation?: string | null}): {location: string, cookie: string}}}} options
  */
-export function createAccounts({people, sessions, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined, pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000))}) {
-  /** Starts a session and answers with its cookie, returning true. Any session this browser already had ends first. */
+export function createAccounts({people, sessions, factors = undefined, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined, pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000))}) {
+  /** Whether this person must pass a second step before a session is made. */
+  const needsSecond = async userId => factors !== undefined && await factors.hasFactor(userId);
+
+  /**
+   * Starts a session and answers with its cookie, returning true. Any session this browser already had ends first.
+   * A person with a second factor gets only the half-signed-in cookie, and the answer says a second step is needed.
+   */
   async function startSession(request, response, userId, status, body, reply, more = [], passwordHash = undefined) {
+    if (await needsSecond(userId)) {
+      const secret = await factors.secondStep.start(userId, {after: body, passwordHash});
+      if (!secret) return false;
+      reply(response, 200, {second_step: true, methods: ['authenticator', 'recovery']}, 'application/json', {'set-cookie': [secondCookie(secret), ...more]});
+      return true;
+    }
     await sessions.end(readCookie(request, sessionCookieName));
     const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies), passwordHash});
     // False when the password changed after it was checked: nothing was started and the caller must refuse.
@@ -326,6 +346,10 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
 
   /** Starts a session for the browser that made the request and says where to send it: the page it asked for, if any. */
   async function begin(request, userId, returnTo = undefined, query = '') {
+    if (await needsSecond(userId)) {
+      const secret = await factors.secondStep.start(userId, {after: {returnTo: returnRoute(returnTo), query}});
+      return {location: '/?second-step=1' + (returnRoute(returnTo) ?? ''), cookies: [secondCookie(secret)]};
+    }
     await sessions.end(readCookie(request, sessionCookieName));
     const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies)});
     return {location: '/' + query + (returnRoute(returnTo) ?? ''), token, cookies: [sessionCookie(token)]};
@@ -579,7 +603,7 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         reply(response, 200, {email: waiting.email, name: waiting.name, verified: waiting.emailVerified});
         return true;
       }
-      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout', '/auth/oidc/continue', '/auth/oidc/link', '/auth/oidc/start'].includes(path)) return false;
+      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout', '/auth/oidc/continue', '/auth/oidc/link', '/auth/oidc/start', '/auth/second'].includes(path)) return false;
       const refuse = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
       const busy = () => refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'});
       const wait = seconds => refuse(429, 'Too many attempts', 'limited', {'retry-after': String(seconds)});
@@ -592,7 +616,7 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
         if (blocked(changeProblem(request, origin, {json: false}))) return true;
         await sessions.end(readCookie(request, sessionCookieName));
         onSignOut?.(request);
-        response.writeHead(303, {location: '/', 'set-cookie': clearedSessionCookie(), 'cache-control': 'no-store'});
+        response.writeHead(303, {location: '/', 'set-cookie': [clearedSessionCookie(), secondCookie('', 0)], 'cache-control': 'no-store'});
         response.end();
         return true;
       }
@@ -656,6 +680,56 @@ export function createAccounts({people, sessions, hasher, limits, origin, truste
           }
         }
         if (!await startSession(request, response, person.id, 200, {ok: true}, reply, [], current)) changed();
+        return true;
+      }
+
+      if (path === '/auth/second') {
+        if (!factors) return refuse(404, 'Second steps are not set up', 'no_second_step'), true;
+        const secret = readCookie(request, secondName);
+        const waiting = secret ? await factors.secondStep.peek(secret) : null;
+        const gone = {'set-cookie': secondCookie('', 0)};
+        if (!secret || !waiting) return refuse(401, 'This sign-in has expired. Sign in again.', 'expired', gone), true;
+        const {userId} = waiting;
+        const tokenKey = bucketKey('second-token', secret);
+        /** @type {[string, {max: number, window: number, block: number}][]} */
+        const buckets = [[tokenKey, rules.secondStep], [bucketKey('second-user', userId), rules.secondStepUser], [bucketKey('second-address', place), rules.address]];
+        let held = 0;
+        for (const [key] of buckets) held = Math.max(held, await limits.check(key));
+        if (held) return wait(held), true;
+        const authenticator = typeof input.code === 'string';
+        if (authenticator === (typeof input.recovery === 'string')) return refuse(400, 'Send an authenticator code or a recovery code', 'code'), true;
+        let good;
+        try {
+          good = authenticator ? await factors.totp.verify(userId, input.code) : await factors.recovery.spend(userId, input.recovery);
+        } catch (error) {
+          if (!(error instanceof FactorsUnavailable)) throw error;
+          return refuse(503, 'Authenticator codes cannot be checked without the key file', 'unavailable'), true;
+        }
+        if (!good) {
+          let after = 0;
+          let spentToken = 0;
+          for (const [key, rule] of buckets) {
+            const seconds = await limits.fail(key, rule);
+            if (key === tokenKey) spentToken = seconds;
+            after = Math.max(after, seconds);
+          }
+          // Five wrong codes end this waiting sign-in: the password has to be entered again.
+          if (spentToken) {
+            await factors.secondStep.spend(secret);
+            return refuse(401, 'Too many wrong codes. Sign in again.', 'expired', gone), true;
+          }
+          if (after) return wait(after), true;
+          return refuse(401, 'That code is not valid', 'code'), true;
+        }
+        // Whoever spends the waiting sign-in first gets the session; a parallel request finds it gone.
+        const done = await factors.secondStep.spend(secret);
+        if (!done || done.userId !== userId) return refuse(401, 'This sign-in has expired. Sign in again.', 'expired', gone), true;
+        await limits.clear(tokenKey);
+        await sessions.end(readCookie(request, sessionCookieName));
+        const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies), secondFactor: true});
+        const {query = '', ...rest} = done.after;
+        const body = {...rest, ok: true, ...(query ? {query} : {}), ...(authenticator ? {} : {recovery: await factors.recovery.remaining(userId)})};
+        reply(response, 200, body, 'application/json', {'set-cookie': [sessionCookie(token), secondCookie('', 0)]});
         return true;
       }
 
