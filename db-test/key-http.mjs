@@ -17,8 +17,8 @@ after(async () => {
   await db.drop();
 });
 
-async function person(name) {
-  const app = await boot(store);
+async function person(name, options = {}) {
+  const app = await boot(store, options);
   assert.equal((await app.post('/auth/register', {email: name.toLowerCase() + '@example.test', name, password: strong})).status, 201);
   return app;
 }
@@ -101,6 +101,18 @@ test('turning off file credentials refuses them for that project only, and keys 
   assert.equal((await withKey(ann, 'GET', '/v1/projects/billing/scans', key.key)).status, 200);
   assert.equal((await ann.send('PUT', '/v1/projects/billing/file-credentials', {accept: true})).status, 200);
   assert.equal((await withKey(ann, 'GET', '/v1/projects/billing/scans', reader)).status, 200);
+});
+
+test('turning off one project\'s file credentials leaves another project\'s working', async () => {
+  const projects = new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}], ['payments', {reader: 'p'.repeat(32), writer: 'q'.repeat(32)}]]);
+  const ann = await person('Annp', {projects});
+  await setup(ann);
+  const other = 'p'.repeat(32);
+  assert.equal((await withKey(ann, 'GET', '/v1/projects/payments/scans', other)).status, 200, 'the second project is in the file and not in the dashboard');
+  assert.equal((await ann.send('PUT', '/v1/projects/billing/file-credentials', {accept: false})).status, 200);
+  assert.equal((await withKey(ann, 'GET', '/v1/projects/billing/scans', 'r'.repeat(32))).status, 401, 'the project that was turned off refuses its own');
+  assert.equal((await withKey(ann, 'GET', '/v1/projects/payments/scans', other)).status, 200, 'the other project keeps working');
+  assert.equal((await withKey(ann, 'GET', '/v1/projects/payments/scans', 'r'.repeat(32))).status, 401, 'and credentials are not shared between projects');
 });
 
 test('making keys is limited per person, and the answer says when to retry', async () => {
