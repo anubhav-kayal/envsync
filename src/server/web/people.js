@@ -1,6 +1,7 @@
 import {api, explain} from './api.js';
 import {roleName} from './directory.js';
 import {dom} from './dom.js';
+import {createInvitations} from './invitations.js';
 import {withRecentSignIn} from './recent.js';
 
 /** Whether someone in `mine` may change or remove a member in `theirs`: the owner anyone else, an administrator only ordinary members. */
@@ -16,6 +17,7 @@ export function createPeople({document, fetch, go}) {
   const ui = dom(document);
   const {byId, h, notice} = ui;
   const call = api(fetch);
+  const invitations = createInvitations({document, fetch});
   const panel = byId('desk');
   const draw = (...nodes) => panel.replaceChildren(...nodes.filter(Boolean));
   const part = (title, id, ...children) => h('section', {className: 'part', 'aria-labelledby': id}, h('h3', {id}, title), ...children);
@@ -103,7 +105,7 @@ export function createPeople({document, fetch, go}) {
         }));
       const title = h('h2', {id: 'desk-title', tabIndex: -1}, 'People · ' + org.name);
       draw(title, h('p', {}, h('a', {href: '#/org/' + org.address}, 'Back to the directory')),
-        part('Members', 'people-members', ...body), slot, part('Your place', 'people-you', leave));
+        part('Members', 'people-members', ...body), slot, admin && await invitations.section(org), part('Your place', 'people-you', leave));
       title.focus();
     },
   };

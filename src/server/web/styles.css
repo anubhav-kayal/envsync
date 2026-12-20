@@ -212,3 +212,4 @@ form.inline { align-items: end; }
 #account-nav a:not(.primary) { color: white; }
 .twice { display: inline-flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 input[type="search"] { width: 100%; }
+main a:not(.primary):not(.action) { color: var(--action); }
