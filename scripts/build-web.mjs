@@ -5,10 +5,13 @@ import {fileURLToPath} from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const source = new URL('web/src/', root);
-const output = new URL('src/server/web/dist/', root);
+const defaultOutput = new URL('src/server/web/dist/', root);
 
-/** Writes the bundle; a smaller, unminified one is kept for a watch run or for debugging. */
-export async function buildWeb({minify = true} = {}) {
+/**
+ * Writes the bundle; a smaller, unminified one is kept for a watch run or for debugging. `output` is another folder
+ * (a URL ending in a slash), so a test can build without touching the one the server reads.
+ */
+export async function buildWeb({minify = true, output = defaultOutput} = {}) {
   await rm(output, {recursive: true, force: true});
   await mkdir(new URL('fonts/', output), {recursive: true});
   const result = await build({
