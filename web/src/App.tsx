@@ -21,7 +21,8 @@ import {Report} from './routes/Report';
 import {SignIn} from './routes/SignIn';
 import type {Joined} from './routes/SignInForms';
 import {ServicesProvider, browserStorage, useServices} from './services';
-import type {FindAnswer, Me, Methods, Organization} from './types';
+import {useProjectCrumbs} from './projectCrumbs';
+import type {FindAnswer, Me, Methods, Organization, ProjectRecord} from './types';
 
 /** A route this page can return to after sign-in: a fragment path, nothing that could leave the page. */
 export const routePattern = /^#\/[\w\-./]*$/;
@@ -46,7 +47,8 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   const {segments, query} = useRoute();
   const toast = useToast();
   const [organization, setOrganization] = useState<string | null>(null);
-  const [named, setNamed] = useState<{id: string; name: string} | null>(null);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [located, setLocated] = useState<ProjectRecord | null>(null);
   /** The page a signed-out visitor asked for, so signing in can return to it. */
   const wanted = useRef<string | null>(null);
   const hash = '#/' + segments.map(encodeURIComponent).join('/');
@@ -67,15 +69,16 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   // Landing straight on a project or page, the breadcrumb still names the organization the person works in.
   const {call, storage} = useServices();
   useEffect(() => {
-    if (!person || organization) return;
+    if (!person || organizations.length) return;
     let current = true;
     call<{items: Organization[]}>('GET', '/v1/organizations').then(({items}) => {
+      if (current) setOrganizations(items);
       const last = storage.read('envsync-organization');
       const chosen = items.find(item => item.address === last) ?? items[0];
-      if (current && chosen) setOrganization(chosen.name);
+      if (current && chosen) setOrganization(previous => previous ?? chosen.name);
     }, () => {});
     return () => { current = false; };
-  }, [person, organization, call, storage]);
+  }, [person, organizations.length, call, storage]);
 
   if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/report') wanted.current = hash;
   const target = wanted.current && routePattern.test(wanted.current) ? wanted.current : null;
@@ -87,6 +90,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     navigate(next);
   };
   const join = matchRoute(segments, 'join', ':code');
+  const here = useProjectCrumbs(located?.id === segments[1] && segments[0] === 'project' ? located : null, organizations);
 
   const lookup = useCallback((text: string) => call<FindAnswer>('GET', '/v1/find?q=' + encodeURIComponent(text)), [call]);
 
@@ -119,7 +123,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   if (matchRoute(segments, 'account')) return frame(crumbsFor('Your account'), <Account result={arrived.link} />);
   if (matchRoute(segments, 'report')) return frame(crumbsFor('Report'), <Report />);
   if (projectId && segments.length <= 4) {
-    return frame(crumbsFor(named?.id === projectId ? named.name : projectId), <Project key={projectId} id={projectId} tab={tab} explicit={Boolean(projectTab)} selected={projectKey ?? null} onName={name => setNamed({id: projectId, name})} />);
+    return frame(here ?? crumbsFor(located?.id === projectId ? located.name : projectId), <Project key={projectId} id={projectId} tab={tab} explicit={Boolean(projectTab)} selected={projectKey ?? null} onRecord={setLocated} />);
   }
   if (org || segments.length === 0 || matchRoute(segments, 'sign-in')) return frame([{label: organization ?? 'Directory'}], <Directory address={org?.address ?? null} onOrganization={setOrganization} />);
   if (segments[0] === 'find') return frame(crumbsFor('Find a variable'), <Find query={query.get('q') ?? ''} />);

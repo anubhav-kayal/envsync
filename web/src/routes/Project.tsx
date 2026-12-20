@@ -35,7 +35,7 @@ type Loaded =
  * Activity and Access. The report comes from the newest scan, or from the one chosen under Releases.
  * A project that is not in the directory (it has file credentials only) opens the plain report at its bare address, as before.
  */
-export function Project({id, tab, explicit = true, selected, onName}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onName?: (name: string) => void}) {
+export function Project({id, tab, explicit = true, selected, onRecord}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onRecord?: (record: ProjectRecord) => void}) {
   const {call} = useServices();
   const [loaded, setLoaded] = useState<Loaded>({state: 'loading'});
   const [scanId, setScanId] = useState<string | null>(null);
@@ -44,8 +44,8 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
   const [row, setRow] = useState(0);
   const [version, setVersion] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
-  const announce = useRef(onName);
-  announce.current = onName;
+  const announce = useRef(onRecord);
+  announce.current = onRecord;
   const reload = useCallback(() => setVersion(value => value + 1), []);
   const base = '/v1/projects/' + encodeURIComponent(id);
 
@@ -64,7 +64,7 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
         const [{items: scans}, {items: audit}] = await Promise.all([
           call<{items: Scan[]}>('GET', base + '/scans'), call<{items: Publication[]}>('GET', base + '/audit-events').catch(() => ({items: []}))]);
         if (!current) return;
-        announce.current?.(record.name);
+        announce.current?.(record);
         setLoaded({state: 'ready', record, scans, audit});
         setScanId(previous => previous && scans.some(scan => scan.id === previous) ? previous : scans[0]?.id ?? null);
       } catch (error) {

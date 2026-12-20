@@ -185,6 +185,33 @@ test('opening an address inside an organization names the organization in the br
   await waitFor(() => assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Acme Sample/));
 });
 
+test('a project\'s breadcrumb names the organization that owns it and its workspace, with a menu of the workspace\'s projects', async () => {
+  start('#/project/refunds');
+  const s = server({person: ann}, {
+    'GET /v1/organizations': {items: [{id: 'o1', address: 'acme', name: 'Acme Sample', role: 'owner'}, {id: 'o2', address: 'other', name: 'Other Synthetic', role: 'owner'}]},
+    'GET /v1/projects/refunds': {id: 'refunds', name: 'Refunds', description: '', restricted: false, organizationId: 'o2', workspaceId: 'w9', role: 'owner'},
+    'GET /v1/projects/refunds/scans': {items: []}, 'GET /v1/projects/refunds/variables': {scan: null, environments: [], olderCli: false, total: 0, items: []},
+    'GET /v1/organizations/o2/workspaces': {items: [{id: 'w9', name: 'Money', description: '', role: 'owner'}]},
+    'GET /v1/workspaces/w9/projects': {items: [{id: 'refunds', name: 'Refunds'}, {id: 'payouts', name: 'Payouts'}]},
+  });
+  render(<App fetch={fetcher(s)} />);
+  await waitFor(() => assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Other Synthetic\s*\/\s*Money\s*\/\s*Refunds/));
+  assert.equal(screen.getByRole('link', {name: 'Other Synthetic'}).getAttribute('href'), '#/org/other');
+  fireEvent.click(screen.getByRole('button', {name: 'Projects in Money'}));
+  assert.equal(screen.getByRole('link', {name: 'Payouts'}).getAttribute('href'), '#/project/payouts');
+});
+
+test('a project whose workspace cannot be read still names its organization and itself', async () => {
+  start('#/project/refunds');
+  const s = server({person: ann}, {
+    'GET /v1/projects/refunds': {id: 'refunds', name: 'Refunds', description: '', restricted: false, organizationId: 'o1', workspaceId: 'w9', role: 'owner'},
+    'GET /v1/projects/refunds/scans': {items: []}, 'GET /v1/projects/refunds/variables': {scan: null, environments: [], olderCli: false, total: 0, items: []},
+  });
+  render(<App fetch={fetcher(s)} />);
+  await waitFor(() => assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Acme Sample\s*\/\s*Refunds/));
+  assert.equal(screen.queryByRole('button', {name: /Projects in/}), null);
+});
+
 test('an address with characters outside a plain route is not returned to, and no provider link carries it', async () => {
   start('#/project/a b');
   const s = server({person: null}, {}, {password: true, oidc: true, signup: 'invite'});
