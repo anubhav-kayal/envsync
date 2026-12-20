@@ -16,10 +16,10 @@ import {postgresWorkspaces} from './workspaces.mjs';
 /**
  * Every route for signed-in people that works on organizations: the organizations, their people, workspaces and projects.
  * Accounts mode only. `store` is the PostgreSQL store.
- * @param {{store: any, sessions: any, origin: string, trustedProxies?: any}} options
+ * @param {{store: any, sessions: any, origin: string, trustedProxies?: any, limits?: any}} options
  */
 export function createSignedInApi({store, sessions, origin, trustedProxies}) {
-  const shared = {sessions, origin, trustedProxies};
+  const shared = {sessions, origin, trustedProxies, limits: store.limits};
   const invitations = postgresInvitations(store);
   return combineRoutes(
     createOrganizationApi({data: postgresOrganizations(store), members: postgresMembers(store), ...shared}),

@@ -19,6 +19,13 @@ export const rules = {
   register: {max: 10, window: 3600, block: 3600},
   // Invitation codes that were wrong, counted per person and per address. A code has about 79 bits, so this only keeps noise down.
   invitation: {max: 20, window: 900, block: 900},
+  // Making things, counted per person for every attempt that gets as far as the work, whether or not it succeeds.
+  // The attempt that reaches `max` is still served; the next is refused until `block` seconds have passed.
+  createOrganization: {max: 5, window: 3600, block: 900},
+  createWorkspace: {max: 30, window: 3600, block: 900},
+  createProject: {max: 30, window: 3600, block: 900},
+  createInvitation: {max: 30, window: 3600, block: 900},
+  createKey: {max: 10, window: 3600, block: 1800},
 };
 
 /** A fixed-length, non-reversible bucket name, so stored rows never hold a credential or address. */

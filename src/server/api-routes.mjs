@@ -1,4 +1,5 @@
 import {clientAddress} from './client-address.mjs';
+import {bucketKey, rules} from './limits.mjs';
 import {changeProblem, readCookie, recentProblem, sessionCookieName} from './sessions.mjs';
 
 /** Segment of a route pattern that captures an identifier. */
@@ -17,14 +18,16 @@ export function answer(outcome, done, fail, problems = {}) {
 /**
  * Serves a list of routes for signed-in people. Every change needs the exact origin first, then a live session;
  * a person who may not see something is told it does not exist, the same as when it does not.
- * Each route is {method, pattern, body (carries JSON), recent (needs a recent sign-in), run}; `run` answers through
+ * Each route is {method, pattern, body (carries JSON), recent (needs a recent sign-in), spend (the name of a rule in
+ * `rules` that counts the person's attempts, for routes that make things), run}; `run` answers through
  * `done(status, body)` or `fail(status, title, code)` and receives the first two captures as `id` and `target`.
- * @param {{routes: {method: string, pattern: RegExp, body: boolean, recent?: boolean,
+ * @param {{routes: {method: string, pattern: RegExp, body: boolean, recent?: boolean, spend?: string,
  *   run(call: {userId: string, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void | unknown>}[],
  *   sessions: {find(token: string | undefined): Promise<{userId: string, authenticatedAt: Date | string} | null>},
- *   origin: string, trustedProxies?: {trusts(address: string): boolean}}} options
+ *   origin: string, trustedProxies?: {trusts(address: string): boolean},
+ *   limits?: {check(key: string): Promise<number>, fail(key: string, rule: {max: number, window: number, block: number}): Promise<number>}}} options
  */
-export function createRouteRunner({routes, sessions, origin, trustedProxies}) {
+export function createRouteRunner({routes, sessions, origin, trustedProxies, limits}) {
   return {
     /** Answers a request one of the routes matches and returns true; returns false for any other request. */
     async route({request, response, url, parseBody, reply, problem}) {
@@ -39,6 +42,18 @@ export function createRouteRunner({routes, sessions, origin, trustedProxies}) {
       if (!session) return fail(401, 'Sign in to continue', 'signin'), true;
       const stale = route.recent ? recentProblem(session) : null;
       if (stale) return fail(stale.status, stale.title, stale.code), true;
+      if (route.spend && limits) {
+        const bucket = bucketKey(route.spend, session.userId);
+        let wait = 0;
+        try {
+          wait = await limits.check(bucket);
+          if (!wait) await limits.fail(bucket, /** @type {Record<string, any>} */ (rules)[route.spend]);
+        } catch {
+          // A limit store outage must not stop people working; the limit resumes with the store.
+          wait = 0;
+        }
+        if (wait) return fail(429, 'Too many attempts. Wait a while before trying again', 'rate_limited', {'retry-after': String(wait)}), true;
+      }
       let input = null;
       if (route.body) {
         try {

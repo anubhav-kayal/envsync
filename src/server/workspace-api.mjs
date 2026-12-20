@@ -7,7 +7,7 @@ const noName = 'Use a name of 1 to 100 characters';
 const noDescription = 'Use a description of up to 500 characters';
 
 /** The workspace routes: workspaces of an organization, and the people listed in each. For signed-in people only. */
-export function createWorkspaceApi({data, sessions, origin, trustedProxies}) {
+export function createWorkspaceApi({data, sessions, origin, trustedProxies, limits}) {
   const inOrganization = new RegExp('^/v1/organizations/' + identifier + '/workspaces$');
   const one = new RegExp('^/v1/workspaces/' + identifier + '$');
   const people = new RegExp('^/v1/workspaces/' + identifier + '/members$');
@@ -24,7 +24,7 @@ export function createWorkspaceApi({data, sessions, origin, trustedProxies}) {
 
   const routes = [
     {method: 'GET', pattern: inOrganization, body: false, run: async ({userId, id, done, fail}) => outcome(done, fail)(await data.list(userId, id))},
-    {method: 'POST', pattern: inOrganization, body: true, async run({userId, id, input, from, done, fail}) {
+    {method: 'POST', pattern: inOrganization, body: true, spend: 'createWorkspace', async run({userId, id, input, from, done, fail}) {
       const name = cleanName(input.name);
       const description = cleanDescription(input.description ?? '');
       if (!name) return fail(400, noName, 'name');
@@ -49,5 +49,5 @@ export function createWorkspaceApi({data, sessions, origin, trustedProxies}) {
     }},
     {method: 'DELETE', pattern: person, body: false, run: async ({userId, id, target, from, done, fail}) => answer(await data.removeMember(userId, id, target, from), done, fail, problems)},
   ];
-  return createRouteRunner({routes, sessions, origin, trustedProxies});
+  return createRouteRunner({routes, sessions, origin, trustedProxies, limits});
 }

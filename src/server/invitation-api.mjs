@@ -34,7 +34,7 @@ export function readInvitation(input) {
  * The routes that make, list and revoke the invitations of an organization, for signed-in people.
  * The code is in the answer to the one request that makes the invitation, with a link that carries it in the fragment.
  */
-export function createInvitationApi({data, sessions, origin, trustedProxies}) {
+export function createInvitationApi({data, sessions, origin, trustedProxies, limits}) {
   const path = '^/v1/organizations/' + identifier + '/invitations';
   const routes = [
     {method: 'GET', pattern: new RegExp(path + '$'), body: false, async run({userId, id, done, fail}) {
@@ -43,7 +43,7 @@ export function createInvitationApi({data, sessions, origin, trustedProxies}) {
       if (outcome.decision === 'forbid') return fail(403, forbidden, 'forbidden');
       done(200, {items: outcome.items});
     }},
-    {method: 'POST', pattern: new RegExp(path + '$'), body: true, async run({userId, id, input, from, done, fail}) {
+    {method: 'POST', pattern: new RegExp(path + '$'), body: true, spend: 'createInvitation', async run({userId, id, input, from, done, fail}) {
       const read = readInvitation(input);
       if ('wrong' in read) return fail(400, /** @type {string} */ (read.title), /** @type {string} */ (read.wrong));
       const outcome = await data.create(userId, id, read, from);
@@ -54,5 +54,5 @@ export function createInvitationApi({data, sessions, origin, trustedProxies}) {
     }},
     {method: 'DELETE', pattern: new RegExp(path + '/' + identifier + '$'), body: false, run: async ({userId, id, target, from, done, fail}) => answer(await data.revoke(userId, id, target, from), done, fail, problems)},
   ];
-  return createRouteRunner({routes, sessions, origin, trustedProxies});
+  return createRouteRunner({routes, sessions, origin, trustedProxies, limits});
 }

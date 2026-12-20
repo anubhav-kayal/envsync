@@ -16,18 +16,18 @@ const problems = {
  * @param {{data: ReturnType<typeof import('./organizations.mjs').postgresOrganizations>,
  *   members: ReturnType<typeof import('./org-members.mjs').postgresMembers>,
  *   sessions: {find(token: string | undefined): Promise<{userId: string, authenticatedAt: Date | string} | null>},
- *   origin: string, trustedProxies?: {trusts(address: string): boolean}}} options
+ *   origin: string, trustedProxies?: {trusts(address: string): boolean}, limits?: any}} options
  */
-export function createOrganizationApi({data, members, sessions, origin, trustedProxies}) {
+export function createOrganizationApi({data, members, sessions, origin, trustedProxies, limits}) {
   /**
    * Each route: method, path pattern, whether it carries a JSON body, whether it needs a recent sign-in, and what it does.
    * `run` answers through `done(status, body)` or `fail(status, title, code)`.
-   * @type {{method: string, pattern: RegExp, body: boolean, recent?: boolean,
+   * @type {{method: string, pattern: RegExp, body: boolean, recent?: boolean, spend?: string,
    *   run(call: {userId: string, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void>}[]}
    */
   const routes = [
     {method: 'GET', pattern: /^\/v1\/organizations$/, body: false, run: async ({userId, done}) => done(200, {items: await data.list(userId)})},
-    {method: 'POST', pattern: /^\/v1\/organizations$/, body: true, async run({userId, input, from, done, fail}) {
+    {method: 'POST', pattern: /^\/v1\/organizations$/, body: true, spend: 'createOrganization', async run({userId, input, from, done, fail}) {
       const name = cleanName(input.name);
       if (!name) return fail(400, 'Use a name of 1 to 100 characters', 'name');
       const address = input.address === undefined ? addressFromName(name) : cleanAddress(input.address);
@@ -103,5 +103,5 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
     }},
   ];
 
-  return createRouteRunner({routes, sessions, origin, trustedProxies});
+  return createRouteRunner({routes, sessions, origin, trustedProxies, limits});
 }

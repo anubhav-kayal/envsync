@@ -6,7 +6,7 @@ const noName = 'Use a name of 1 to 100 characters';
 const noDescription = 'Use a description of up to 500 characters';
 
 /** The routes of the projects made in the dashboard: listing and making them in a workspace, reading and editing one. */
-export function createProjectApi({data, access, sessions, origin, trustedProxies}) {
+export function createProjectApi({data, access, sessions, origin, trustedProxies, limits}) {
   const inWorkspace = new RegExp('^/v1/workspaces/' + identifier + '/projects$');
   const one = new RegExp('^/v1/projects/' + identifier + '$');
   const restriction = new RegExp('^/v1/projects/' + identifier + '/restriction$');
@@ -22,7 +22,7 @@ export function createProjectApi({data, access, sessions, origin, trustedProxies
 
   const routes = [
     {method: 'GET', pattern: inWorkspace, body: false, run: async ({userId, id, done, fail}) => outcome(done, fail)(await data.list(userId, id))},
-    {method: 'POST', pattern: inWorkspace, body: true, async run({userId, id, input, from, done, fail}) {
+    {method: 'POST', pattern: inWorkspace, body: true, spend: 'createProject', async run({userId, id, input, from, done, fail}) {
       const name = cleanName(input.name);
       const description = cleanDescription(input.description ?? '');
       if (!name) return fail(400, noName, 'name');
@@ -50,5 +50,5 @@ export function createProjectApi({data, access, sessions, origin, trustedProxies
       answer(await access.move(userId, id, input.workspaceId, from), done, fail, {target: [400, 'Choose another workspace of this organization', 'target']});
     }},
   ];
-  return createRouteRunner({routes, sessions, origin, trustedProxies});
+  return createRouteRunner({routes, sessions, origin, trustedProxies, limits});
 }
