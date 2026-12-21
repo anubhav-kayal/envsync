@@ -24,3 +24,8 @@ test('a choice inside a field keeps its radio or box beside its words instead of
   const css = await readFile('web/src/styles/screens.css', 'utf8');
   assert.match(css, /\.field \.choice \{[^}]*justify-content: flex-start;/);
 });
+
+test('the name and address of a stored environment line up at the left of their row', async () => {
+  const css = await readFile('web/src/styles/vault.css', 'utf8');
+  assert.match(css, /\.envrow \.who \{[^}]*flex-direction: column;[^}]*align-items: flex-start;/);
+});
