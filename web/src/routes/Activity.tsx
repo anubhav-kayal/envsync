@@ -38,7 +38,7 @@ interface Page {
  * One ledger: filters, the newest entries first, older ones on request, and an export of exactly what the filters select.
  * `base` is the route that lists it; `file` names the download.
  */
-export function Activity({base, file, label, focus}: {base: string; file: string; label: string; focus?: {action: string; revision: string} | null}) {
+export function Activity({base, file, label, focus}: {base: string; file: string; label: string; focus?: {action: string; revision: string; environment?: string} | null}) {
   const {call, download} = useServices();
   const [action, setAction] = useState(focus?.action ?? '');
   const [actor, setActor] = useState('');
@@ -121,7 +121,7 @@ export function Activity({base, file, label, focus}: {base: string; file: string
         <div className="card ledger">
           <Feed label={label} entries={items.map(item => ({
             id: item.id, time: item.occurredAt, who: item.actor.label, action: item.action,
-            mark: focus && item.action === focus.action && (item.detail as {revision?: unknown} | undefined)?.revision === Number(focus.revision) ? 'The save you just made' : undefined,
+            mark: focus && item.action === focus.action && (!focus.environment || item.subject.id === focus.environment) && (item.detail as {revision?: unknown} | undefined)?.revision === Number(focus.revision) ? 'The save you just made' : undefined,
             note: (item.subject.label ?? item.subject.id ?? item.subject.kind) + ' · ' + item.subject.kind + (item.address ? ' · from ' + item.address : ''),
           }))} />
         </div>

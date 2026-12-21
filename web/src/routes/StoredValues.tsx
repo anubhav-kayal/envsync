@@ -139,7 +139,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
         setPending({});
         forget();
         toast({message: 'Stored ' + count + (count === 1 ? ' change' : ' changes') + ' in ' + env.name + '.',
-          link: {label: 'See it in activity', href: hrefFor('project', project, 'activity') + '?action=values.saved&revision=' + saved.revision}});
+          link: {label: 'See it in activity', href: hrefFor('project', project, 'activity') + '?action=values.saved&revision=' + saved.revision + '&environment=' + encodeURIComponent(env.slug)}});
         onSaved?.();
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 412) throw error;

@@ -38,7 +38,7 @@ type Loaded =
  * Activity and Access. The report comes from the newest scan, or from the one chosen under Releases.
  * A project that is not in the directory (it has file credentials only) opens the plain report at its bare address, as before.
  */
-export function Project({id, tab, explicit = true, selected, onRecord, focus}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onRecord?: (record: ProjectRecord) => void; focus?: {action: string; revision: string} | null}) {
+export function Project({id, tab, explicit = true, selected, onRecord, focus}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onRecord?: (record: ProjectRecord) => void; focus?: {action: string; revision: string; environment?: string} | null}) {
   const {call} = useServices();
   const [loaded, setLoaded] = useState<Loaded>({state: 'loading'});
   const [scanId, setScanId] = useState<string | null>(null);

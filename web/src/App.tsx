@@ -134,7 +134,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   if (matchRoute(segments, 'report')) return frame(crumbsFor('Report'), <Report />);
   if (projectId && segments.length <= 4) {
     return frame(here ?? crumbsFor(located?.id === projectId ? located.name : projectId), <Project key={projectId} id={projectId} tab={tab} explicit={Boolean(projectTab)} selected={projectKey ?? null} onRecord={setLocated}
-      focus={query.get('action') && /^\d{1,9}$/.test(query.get('revision') ?? '') ? {action: query.get('action') ?? '', revision: query.get('revision') ?? ''} : null} />);
+      focus={query.get('action') && /^\d{1,9}$/.test(query.get('revision') ?? '') ? {action: query.get('action') ?? '', revision: query.get('revision') ?? '', environment: query.get('environment') ?? undefined} : null} />);
   }
   if (org || segments.length === 0 || matchRoute(segments, 'sign-in')) return frame([{label: organization ?? 'Directory'}], <Directory address={org?.address ?? null} onOrganization={setOrganization} />);
   if (segments[0] === 'find') return frame(crumbsFor('Find a variable'), <Find query={query.get('q') ?? ''} />);
