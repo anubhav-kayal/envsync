@@ -38,7 +38,7 @@ type Loaded =
  * Activity and Access. The report comes from the newest scan, or from the one chosen under Releases.
  * A project that is not in the directory (it has file credentials only) opens the plain report at its bare address, as before.
  */
-export function Project({id, tab, explicit = true, selected, onRecord}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onRecord?: (record: ProjectRecord) => void}) {
+export function Project({id, tab, explicit = true, selected, onRecord, focus}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onRecord?: (record: ProjectRecord) => void; focus?: {action: string; revision: string} | null}) {
   const {call} = useServices();
   const [loaded, setLoaded] = useState<Loaded>({state: 'loading'});
   const [scanId, setScanId] = useState<string | null>(null);
@@ -163,7 +163,7 @@ export function Project({id, tab, explicit = true, selected, onRecord}: {id: str
       {tab === 'values' && !environments && valuesProblem ? <Notice kind="error">{valuesProblem}</Notice> : null}
       {tab === 'values' && !environments && !valuesProblem ? <Notice kind="info">This server keeps no stored values.</Notice> : null}
       {tab === 'releases' && !(problem && !scans.length) ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} report={report} onPick={setScanId} /> : null}
-      {tab === 'activity' ? <Activity base={base + '/activity'} file={'activity-' + record.id + '.csv'} label="Activity in this project, newest first" /> : null}
+      {tab === 'activity' ? <Activity base={base + '/activity'} file={'activity-' + record.id + '.csv'} label="Activity in this project, newest first" focus={focus} /> : null}
       {tab === 'access' ? <Access project={record} onChanged={reload} /> : null}
     </>
   );

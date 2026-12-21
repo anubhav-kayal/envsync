@@ -3,6 +3,7 @@ import type {KeyboardEvent} from 'react';
 import {ApiError, explain} from '../api';
 import {Button} from '../components/Button';
 import {Empty} from '../components/Empty';
+import {hrefFor} from '../router';
 import {Area, Field} from '../components/Field';
 import {Notice} from '../components/Form';
 import {SecretValue} from '../components/SecretValue';
@@ -137,7 +138,8 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
         setRevision(saved.revision);
         setPending({});
         forget();
-        toast({message: 'Stored ' + count + (count === 1 ? ' change' : ' changes') + ' in ' + env.name + '.'});
+        toast({message: 'Stored ' + count + (count === 1 ? ' change' : ' changes') + ' in ' + env.name + '.',
+          link: {label: 'See it in activity', href: hrefFor('project', project, 'activity') + '?action=values.saved&revision=' + saved.revision}});
         onSaved?.();
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 412) throw error;

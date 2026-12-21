@@ -1,5 +1,6 @@
 import type {ReactNode} from 'react';
 import {when} from '../api';
+import {State} from './State';
 
 export interface FeedEntry {
   id: string;
@@ -11,6 +12,8 @@ export interface FeedEntry {
   action: string;
   /** About what, and from where, in small text. */
   note?: ReactNode;
+  /** A word shown beside the action when this is the entry the reader came for. */
+  mark?: string;
 }
 
 /** A list of things that happened, newest first: the time, who did it, what it was and what it was about. */
@@ -21,7 +24,7 @@ export function Feed({entries, label}: {entries: readonly FeedEntry[]; label: st
         <li key={entry.id}>
           <time dateTime={entry.time}>{when(entry.time).slice(5, 16)}</time>
           <span className="avatar av5" aria-hidden="true">{entry.who.slice(0, 1).toUpperCase()}</span>
-          <span className="what"><b>{entry.who}</b> <code>{entry.action}</code>{entry.note ? <small>{entry.note}</small> : null}</span>
+          <span className="what"><b>{entry.who}</b> <code>{entry.action}</code>{entry.mark ? <> <State kind="ok">{entry.mark}</State></> : null}{entry.note ? <small>{entry.note}</small> : null}</span>
         </li>
       ))}
     </ol>

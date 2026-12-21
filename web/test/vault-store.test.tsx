@@ -85,6 +85,7 @@ test('storing sends the changes at the revision the page saw, then clears the ra
   await settle();
   assert.equal(screen.queryByRole('dialog'), null);
   assert.match(document.body.textContent ?? '', /Stored 2 changes in staging\./);
+  assert.equal(within(document.querySelector('.toasts') as HTMLElement).getByRole('link', {name: 'See it in activity'}).getAttribute('href'), '#/project/billing/activity?action=values.saved&revision=5');
   assert.match(screen.getByRole('complementary', {name: 'Pending edits in staging'}).textContent ?? '', /Nothing is waiting/);
   assert.ok(!document.body.innerHTML.includes(typed), 'the stored value is not left in the page');
 });
