@@ -20,9 +20,10 @@ import {postgresWorkspaces} from './workspaces.mjs';
  * Every route for signed-in people that works on organizations: the organizations, their people, workspaces and projects.
  * Accounts mode only. `store` is the PostgreSQL store.
  * `factors` and `people` serve the second-factor routes.
- * @param {{store: any, sessions: any, origin: string, trustedProxies?: any, limits?: any, factors?: any, people?: any}} options
+ * @param {{store: any, sessions: any, origin: string, trustedProxies?: any, limits?: any, factors?: any, people?: any, stored?: any}} options
+ * `stored` reads the names a vault environment holds, so Find sees them; leave it out without the vault.
  */
-export function createSignedInApi({store, sessions, origin, trustedProxies, factors = undefined, people = undefined}) {
+export function createSignedInApi({store, sessions, origin, trustedProxies, factors = undefined, people = undefined, stored = undefined}) {
   const shared = {sessions, origin, trustedProxies, limits: store.limits, factors};
   const invitations = postgresInvitations(store);
   return combineRoutes(
@@ -34,6 +35,6 @@ export function createSignedInApi({store, sessions, origin, trustedProxies, fact
     createSecurityApi({data: postgresSecurityRecord(store), ...shared}),
     createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),
     createProjectApi({data: postgresProjects(store), access: postgresProjectAccess(store), ...shared}),
-    createFindApi({data: createFind({visible: postgresVisibility(store), store}), ...shared}),
+    createFindApi({data: createFind({visible: postgresVisibility(store), store, stored}), ...shared}),
   );
 }

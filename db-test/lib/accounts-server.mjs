@@ -52,7 +52,7 @@ export async function boot(store, options = {}) {
     origin, trustedProxies, signup, onSignOut: request => oidc.endSession(request), listed: subject => oidc.listed(subject), oidc,
   });
   const server = application({metricsToken: options.metricsToken, projects: options.projects ?? new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]), store, oidc, accounts, limits: store.limits, trustedProxies, directory: postgresDirectory(store), keys: postgresKeys(store), vault: options.vault,
-    organizations: createSignedInApi({store, sessions, origin, trustedProxies, factors: options.factors, people})});
+    organizations: createSignedInApi({store, sessions, origin, trustedProxies, factors: options.factors, people, stored: options.vault?.environments.stored})});
   running.push(server);
   await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
   app.base = 'http://127.0.0.1:' + /** @type {import('node:net').AddressInfo} */ (server.address()).port;

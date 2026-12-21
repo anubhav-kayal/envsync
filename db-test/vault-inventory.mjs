@@ -41,3 +41,22 @@ test('the scope defaults to the address, a bad one is refused, and a file reader
   assert.equal((await fixture.as('owner', '/v1/projects/billing/environments/nothing/inventory')).status, 404);
   assert.equal((await fixture.as('owner', path, 'POST', {})).status, 405);
 });
+
+test('the variables view and Find show stored names, from the vault, as a viewer and without any value', async () => {
+  const env = await fixture.make('Shown');
+  const canary = newCanary();
+  await fixture.environments.update('billing', env.slug, {targets: ['web/shown-target']}, {kind: 'person', id: 'maintainer', label: 'maintainer'});
+  assert.equal((await save(env.slug, {set: {STORED_ONLY_NAME: canary, 'dotted.name': canary}}, env.revision)).status, 200);
+  const view = await fixture.as('viewer', '/v1/projects/billing/variables?name=stored_only');
+  assert.equal(view.status, 200);
+  const text = await view.text();
+  assert.equal(text.includes(canary), false);
+  const body = JSON.parse(text);
+  assert.ok(body.environments.includes(env.slug));
+  assert.deepEqual(body.items.map(item => [item.key, item.state, item.cells[env.slug].status, item.cells[env.slug].summary]), [['STORED_ONLY_NAME', 'untracked', 'present', 'Stored']]);
+  assert.equal(JSON.parse(await (await fixture.as('viewer', '/v1/projects/billing/variables?name=dotted')).text()).items.length, 0, 'a dotted name is not a variable of any contract');
+  const found = await (await fixture.as('maintainer', '/v1/find?q=stored_only')).json();
+  assert.deepEqual(found.items.map(item => [item.project.id, item.scan, item.matches.map(match => match.key)]), [['billing', null, ['STORED_ONLY_NAME']]]);
+  assert.equal(JSON.stringify(found).includes(canary), false);
+  assert.deepEqual((await (await fixture.as('maintainer', '/v1/find?q=dotted')).json()).items, []);
+});

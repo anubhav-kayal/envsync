@@ -102,13 +102,14 @@ async function start() {
     origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup,
     onSignOut: request => oidc?.endSession(request), listed: subject => oidc?.listed(subject) ?? false, oidc,
   }) : undefined;
+  const vault = settings.vault && keyring ? {environments: postgresEnvironments(store), values: postgresValues(store, keyring)} : undefined;
   const server = application({
     store, projects, assets, oidc, metricsToken: process.env.ENVSYNC_METRICS_TOKEN || undefined,
     limits: store.limits, trustedProxies, accounts,
     directory: settings.accounts ? postgresDirectory(store) : undefined,
     keys: settings.accounts ? postgresKeys(store) : undefined,
-    vault: settings.vault && keyring ? {environments: postgresEnvironments(store), values: postgresValues(store, keyring)} : undefined,
-    organizations: settings.accounts ? createSignedInApi({store, sessions, origin: /** @type {string} */ (settings.origin), trustedProxies, factors, people}) : undefined,
+    vault,
+    organizations: settings.accounts ? createSignedInApi({store, sessions, origin: /** @type {string} */ (settings.origin), trustedProxies, factors, people, stored: vault?.environments.stored}) : undefined,
   });
   server.on('error', () => {
     console.error('EnvSync could not start listening.');

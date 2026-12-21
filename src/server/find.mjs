@@ -40,6 +40,7 @@ export function postgresVisibility(store) {
   };
 }
 
+const hasName = (names, needle) => names.some(name => name.toLowerCase().includes(needle));
 const mentions = (report, needle) => [...report.checks, ...report.findings].some(item => item.key?.toLowerCase().includes(needle));
 
 /**
@@ -47,9 +48,10 @@ const mentions = (report, needle) => [...report.checks, ...report.findings].some
  * so nothing about any other project can appear. `name` is part of a name; the answer lists each project with the
  * names that match and their state per environment, newest report first of all, and never a value.
  * @param {{visible: {projects(userId: string): Promise<{projects: {id: string, name: string, organizationId: string, workspaceId: string}[], truncated: boolean}>},
- *   store: {latestScan(project: string): Promise<any>, latestScanMentioning?(project: string, needle: string): Promise<any>, latestInventories(project: string): Promise<any[]>}}} options
+ *   store: {latestScan(project: string): Promise<any>, latestScanMentioning?(project: string, needle: string): Promise<any>, latestInventories(project: string): Promise<any[]>},
+ *   stored?: (project: string) => Promise<{slug: string, targets: string[], names: string[]}[]>}} options
  */
-export function createFind({visible, store}) {
+export function createFind({visible, store, stored}) {
   return {
     /** @param {string} userId @param {string} name */
     async find(userId, name) {
@@ -60,13 +62,18 @@ export function createFind({visible, store}) {
       for (let start = 0; start < projects.length; start += together) {
         await Promise.all(projects.slice(start, start + together).map(async project => {
           // The database looks for the name, so only a report that has it is read here at all.
-          const scan = store.latestScanMentioning ? await store.latestScanMentioning(project.id, needle) : await store.latestScan(project.id);
-          if (!scan || !mentions(scan.payload, needle)) return;
-          const matrix = buildMatrix({report: scan.payload, inventories: await store.latestInventories(project.id)});
+          let scan = store.latestScanMentioning ? await store.latestScanMentioning(project.id, needle) : await store.latestScan(project.id);
+          if (scan && !mentions(scan.payload, needle)) scan = null;
+          // With a vault, a name it holds counts even when no report mentions it; the names are read, never a value.
+          const held = stored ? await stored(project.id) : [];
+          const heldMatch = held.some(env => hasName(env.names, needle));
+          if (!scan && !heldMatch) return;
+          if (!scan) scan = await store.latestScan(project.id);
+          const matrix = buildMatrix({report: scan?.payload ?? null, inventories: await store.latestInventories(project.id), stored: held});
           const rows = filterRows(matrix.rows, filter);
           if (!rows.length) return;
           items.push({
-            project, scan: {id: scan.id, receivedAt: scan.receivedAt}, environments: matrix.environments,
+            project, scan: scan && {id: scan.id, receivedAt: scan.receivedAt}, environments: matrix.environments,
             matches: rows.slice(0, maxMatches).map(row => ({
               key: row.key, state: row.state, differs: row.differs,
               cells: Object.fromEntries(Object.entries(row.cells).map(([environment, cell]) => [environment, cell?.status ?? null])),

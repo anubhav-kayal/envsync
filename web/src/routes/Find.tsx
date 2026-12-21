@@ -66,7 +66,7 @@ export function Find({query}: {query: string}) {
         {answer?.truncated ? <Notice kind="info">There are more projects than one search reads, so some were left out. Search for more of the name to narrow it.</Notice> : null}
         {answer?.items.map(item => (
           <section key={item.project.id} className="card" aria-label={item.project.name}>
-            <div className="card-head"><h3><a href={hrefFor('project', item.project.id, 'variables')}>{item.project.name}</a></h3><span className="muted">Last report {ago(item.scan.receivedAt)}</span></div>
+            <div className="card-head"><h3><a href={hrefFor('project', item.project.id, 'variables')}>{item.project.name}</a></h3><span className="muted">{item.scan ? 'Last report ' + ago(item.scan.receivedAt) : 'No report yet'}</span></div>
             <ul className="hits">
               {item.matches.map(match => (
                 <li key={match.key}>

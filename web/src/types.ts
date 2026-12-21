@@ -132,9 +132,9 @@ export interface AccessKey {
   key?: string;
 }
 
-/** One reading of a target in one source: the scan's own check, or the newest inventory of its scope. */
+/** One reading of a target in one source: the scan's own check, the newest inventory of its scope, or what the vault holds. */
 export interface CellSource {
-  source: 'scan' | 'inventory';
+  source: 'scan' | 'inventory' | 'stored';
   status: 'present' | 'missing' | 'unknown';
   reason?: string;
   observedAt?: string;
@@ -183,7 +183,8 @@ export interface VariablesView {
 /** One project with a name that matches, from GET /v1/find. */
 export interface FindItem {
   project: {id: string; name: string; organizationId: string; workspaceId: string};
-  scan: {id: string; receivedAt: string};
+  /** Null when only the vault holds a matching name and no report has been published. */
+  scan: {id: string; receivedAt: string} | null;
   environments: string[];
   matches: {key: string; state: VariableRow['state']; differs: boolean; cells: Record<string, VariableCell | null>}[];
   moreMatches: number;

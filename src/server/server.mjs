@@ -288,8 +288,8 @@ export function application({
       if (variables) {
         const filter = parseVariableQuery(url.searchParams);
         if (!filter) return problem(response, 400, 'Invalid variables filter');
-        const [scan, inventories] = await Promise.all([store.latestScan(project), store.latestInventories(project)]);
-        return reply(response, 200, projectVariables({scan, inventories, filter}));
+        const [scan, inventories, stored] = await Promise.all([store.latestScan(project), store.latestInventories(project), vault?.environments.stored(project)]);
+        return reply(response, 200, projectVariables({scan, inventories, stored, filter}));
       }
       if (audit) return reply(response, 200, {items: await store.audit(project)});
       if (!id) return reply(response, 200, {items: await store.list(project)});

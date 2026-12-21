@@ -28,10 +28,10 @@ export function filterRows(rows, {state, differs, attention, name}) {
 /**
  * The project's variables view: names against environments from the newest scan and the newest inventory of each scope.
  * `total` counts every name before the filters, so a screen can say how many a filter hides.
- * @param {{scan: {id: string, receivedAt: string, payload: any} | null, inventories: any[], filter: NonNullable<ReturnType<typeof parseVariableQuery>>, now?: number}} input
+ * @param {{scan: {id: string, receivedAt: string, payload: any} | null, inventories: any[], stored?: {slug: string, targets: string[], names: string[]}[], filter: NonNullable<ReturnType<typeof parseVariableQuery>>, now?: number}} input
  */
-export function projectVariables({scan, inventories, filter, now}) {
-  const matrix = buildMatrix({report: scan?.payload ?? null, inventories, now});
+export function projectVariables({scan, inventories, stored, filter, now}) {
+  const matrix = buildMatrix({report: scan?.payload ?? null, inventories, stored, now});
   return {
     scan: scan && {id: scan.id, receivedAt: scan.receivedAt, revision: scan.payload.revision},
     environments: matrix.environments, olderCli: matrix.olderCli,

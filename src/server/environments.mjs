@@ -83,6 +83,15 @@ export function postgresEnvironments(store) {
 
     get: (project, slug) => inProject(project, client => find(client, project, slug)),
 
+    /**
+     * What each environment holds, for the matrix and Find: its address, its targets and its portable names (no value is read).
+     * @param {string} project
+     */
+    stored: project => inProject(project, async client => (await client.query(`
+      SELECT e.slug, coalesce((SELECT array_agg(t.target ORDER BY t.target) FROM envsync_environment_targets t WHERE t.environment_id = e.id), '{}') AS targets,
+        coalesce((SELECT array_agg(v.key ORDER BY v.key) FROM envsync_values v WHERE v.environment_id = e.id AND v.key ~ '^[A-Za-z_][A-Za-z0-9_]*$'), '{}') AS names
+      FROM envsync_environments e WHERE e.project = $1 ORDER BY e.position, e.slug`, [project])).rows),
+
     /** The live key list of an environment as an inventory snapshot (see `inventoryOf`), or `{problem: 'missing'}`. Reads names only. */
     inventory: (project, slug, scope = slug, now = Date.now()) => inProject(project, async client => {
       const {rows: [env]} = await client.query('SELECT id FROM envsync_environments WHERE project = $1 AND slug = $2', [project, slug]);
