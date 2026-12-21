@@ -89,3 +89,33 @@ test('pull names a value that Node would read changed, and every error is value-
     assert.equal(refused.status, 2);
   });
 });
+
+test('a write that fails partway removes the partial file and says so', async () => {
+  const {writeNewFile} = await import('../src/vault-client.mjs');
+  const directory = mkdtempSync(join(tmpdir(), 'envsync-partial-'));
+  try {
+    const file = join(directory, '.env');
+    let calls = 0;
+    const failing = (descriptor, bytes, offset) => {
+      if (calls++) throw Object.assign(new Error('ENOSPC'), {code: 'ENOSPC'});
+      return 3;
+    };
+    assert.throws(() => writeNewFile(file, 'KEY="' + canary + '"\n', failing), /completely, so it was removed/);
+    assert.equal(existsSync(file), false);
+    writeNewFile(file, 'A=1\n');
+    assert.equal(readFileSync(file, 'utf8'), 'A=1\n');
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+});
+
+test('pull warns, without a value, when the file holds a backtick that a shell would run', async () => {
+  const hostile = "'x';echo PWNED >&2;'$'" + canary;
+  await withStub({values: {PLAIN: 'ok', HOSTILE: '`id`' + canary, QUOTED: hostile}}, async ({pull}) => {
+    const result = await pull();
+    assert.equal(result.status, 0);
+    assert.match(result.stderr, /backtick/);
+    assert(!result.stderr.includes(canary) && !result.stderr.includes('PWNED'));
+  });
+  await withStub({values: {PLAIN: 'ok'}}, async ({pull}) => assert.doesNotMatch((await pull()).stderr, /backtick/));
+});

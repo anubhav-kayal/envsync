@@ -187,6 +187,7 @@ async function run(command, args) {
     if (values.out) writeNewFile(values.out, text);
     else process.stdout.write(text);
     if (inexact.length) console.error('EnvSync: Node\'s own --env-file would read these differently, because the value holds a carriage return or a quote mix no single form carries: ' + inexact.join(', '));
+    if (text.includes('`')) console.error('EnvSync: a value holds or is written with a backtick. Load this file with a dotenv loader or run --pull; a shell that sources it would run that text as a command.');
     if (values.out) console.error('EnvSync: wrote ' + entries.length + ' variable(s) to ' + JSON.stringify(values.out) + ' (owner-only).');
     return 0;
   }

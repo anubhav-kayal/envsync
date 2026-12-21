@@ -1,6 +1,6 @@
 // The CLI's side of the vault: reads one environment's stored values from an EnvSync server with an access key. A value
 // goes from the response into the caller's hands and nowhere else, and no error here is built from a response body.
-import {readFileSync, statSync, writeFileSync} from 'node:fs';
+import {closeSync, openSync, readFileSync, statSync, unlinkSync, writeSync} from 'node:fs';
 import {parseDotenv} from './dotenv.mjs';
 import {EnvSyncError} from './errors.mjs';
 import {serverFailure, serverRequest, serverUrl} from './provider.mjs';
@@ -80,13 +80,27 @@ export async function readValues(where, request = fetch) {
  * never written through, and nothing is created when the text is not ready.
  * @param {string} file
  * @param {string} text
+ * @param {(descriptor: number, bytes: Buffer, offset: number) => number} [write] the writer, replaceable in tests
  */
-export function writeNewFile(file, text) {
+export function writeNewFile(file, text, write = writeSync) {
+  let descriptor;
   try {
-    writeFileSync(file, text, {flag: 'wx', mode: 0o600});
+    descriptor = openSync(file, 'wx', 0o600);
   } catch (error) {
     if (error?.code === 'EEXIST') throw new EnvSyncError('Refusing to overwrite ' + JSON.stringify(file) + '. Choose a new file name or remove it first.');
     throw new EnvSyncError('Could not create ' + JSON.stringify(file) + '. Check that its folder exists and can be written.');
+  }
+  try {
+    const bytes = Buffer.from(text);
+    for (let done = 0; done < bytes.length;) done += write(descriptor, bytes, done);
+  } catch {
+    // The file is ours (it did not exist), so a partial one is removed rather than left to be loaded later.
+    closeSync(descriptor);
+    descriptor = undefined;
+    try { unlinkSync(file); } catch {}
+    throw new EnvSyncError('Could not write ' + JSON.stringify(file) + ' completely, so it was removed. Check the free space.');
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
   }
 }
 

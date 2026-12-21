@@ -21,7 +21,11 @@ envsync pull --address https://envsync.example.org --project billing --environme
 
 Writes the environment as dotenv, in the order it is stored. With `--out` the file must not exist, and is created readable by its owner only; an existing file or a link is never written through. An environment at its size limit (4 MiB of names and values) is accepted.
 
-The file loads unchanged in Node's `--env-file` and `util.parseEnv` and in the common dotenv loaders. Plain values are double-quoted, with a line break written as `\n`. A value with a backslash, a double quote or a dollar sign is single-quoted, so no loader expands it; if it also has a single quote it is wrapped in backticks. Two kinds of value cannot be written so every loader reads them back exactly: a value with a carriage return, and a value that holds a single quote, a backtick and one of the characters above. They keep an escaped double-quoted form that EnvSync's own reader reads exactly and Node's does not, and `pull` names them (never their values) on standard error.
+The file is for dotenv loaders. It loads unchanged in Node's `--env-file` and `util.parseEnv` and in EnvSync's own reader; it is tested against those only. Other loaders differ: python-dotenv reads `\\` and `\'` inside single quotes as escapes and has no backtick form, so a value with a backslash or a backtick may read back changed there.
+
+**Never source the file in a shell** (`. ./.env`, `set -a; source .env`). A shell runs a backtick as a command, and a stored value can hold one. Use `run --pull`, which passes values without a file. `pull` prints a warning on standard error when a value holds a backtick.
+
+The file loads unchanged in Node's `--env-file` and `util.parseEnv`. Plain values are double-quoted, with a line break written as `\n`. A value with a backslash, a double quote or a dollar sign is single-quoted, so no loader expands it; if it also has a single quote it is wrapped in backticks. Two kinds of value cannot be written so every loader reads them back exactly: a value with a carriage return, and a value that holds a single quote, a backtick and one of the characters above. They keep an escaped double-quoted form that EnvSync's own reader reads exactly and Node's does not, and `pull` names them (never their values) on standard error.
 
 ## push
 
@@ -50,4 +54,4 @@ envsync search database --address https://envsync.example.org --project billing
 envsync inventory --config collector.json
 ```
 
-`search` lists the names that contain the text, with their state in each environment. `collector.json` for the vault is `{"provider": "envsync", "address": "https://envsync.example.org", "project": "billing", "environment": "production", "scope": "production"}`; `scope` is optional. The result is an inventory of live names, without values, for `doctor`, `guard` and `drift`. Names with a dot or hyphen are stored but left out, because no contract can declare them.
+`search` lists the names that contain the text, with their state in each environment. `collector.json` for the vault is `{"provider": "envsync", "address": "https://envsync.example.org", "project": "billing", "environment": "production", "scope": "production"}`; `scope` is optional. The result is an inventory of live names, without values, for `doctor`, `guard` and `drift`. Names with a dot or hyphen are stored but left out, because no contract can declare them; for the same reason `search` finds only names that contain letters, digits and underscores.
