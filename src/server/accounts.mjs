@@ -347,9 +347,9 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
   }
 
   /** Starts a session for the browser that made the request and says where to send it: the page it asked for, if any. */
-  async function begin(request, userId, returnTo = undefined, query = '') {
+  async function begin(request, userId, returnTo = undefined, query = '', waiting = {}) {
     if (await needsSecond(userId)) {
-      const secret = await factors.secondStep.start(userId, {after: {returnTo: returnRoute(returnTo), query}});
+      const secret = await factors.secondStep.start(userId, {after: {returnTo: returnRoute(returnTo), query, ...waiting}});
       return {location: '/?second-step=1' + (returnRoute(returnTo) ?? ''), cookies: [secondCookie(secret)]};
     }
     await sessions.end(readCookie(request, sessionCookieName));
@@ -363,6 +363,8 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
   /** Signs a person in after a provider sign-in, using the invitation the flow carried: where they are sent says how it went. */
   async function beginWithInvitation(request, userId, {returnTo, invitation}) {
     if (!invitation) return begin(request, userId, returnTo);
+    // A person with a second factor joins only once the second step has passed: until then the invitation waits with the sign-in.
+    if (await needsSecond(userId)) return begin(request, userId, returnTo, '', {invitation});
     const used = await people.acceptInvitation(userId, invitation, seenFrom(request));
     return begin(request, userId, returnTo, used.problem ? '?invitation=invalid' : '?joined=' + encodeURIComponent(used.organization.address));
   }
@@ -767,7 +769,13 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
         await limits.clear(tokenKey);
         await sessions.end(readCookie(request, sessionCookieName));
         const token = await sessions.create(userId, {label: clip(request.headers['user-agent'], 200), address: clientAddress(request, trustedProxies), secondFactor: true});
-        const {query = '', ...rest} = done.after;
+        const {query: plain = '', invitation, ...rest} = done.after;
+        let query = plain;
+        // An invitation that came with a provider sign-in is used now that the second step has passed.
+        if (typeof invitation === 'string') {
+          const used = await people.acceptInvitation(userId, invitation, seenFrom(request));
+          query = used.problem ? '?invitation=invalid' : '?joined=' + encodeURIComponent(used.organization.address);
+        }
         const body = {...rest, ok: true, ...(query ? {query} : {}), ...(sent[0] === 'recovery' ? {recovery: await factors.recovery.remaining(userId)} : {})};
         reply(response, 200, body, 'application/json', {'set-cookie': [sessionCookie(token), secondCookie('', 0)]});
         return true;
