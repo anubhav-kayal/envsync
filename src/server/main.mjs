@@ -8,6 +8,7 @@ import {postgresPasskeys} from './passkeys.mjs';
 import {postgresDirectory, seedProjects} from './directory.mjs';
 import {postgresEnvironments} from './environments.mjs';
 import {postgresValues} from './values.mjs';
+import {postgresHandoffs} from './handoffs.mjs';
 import {createSignedInApi} from './signed-in-api.mjs';
 import {createOIDC} from './oidc.mjs';
 import {createPasswordHasher} from './passwords.mjs';
@@ -79,8 +80,9 @@ async function start() {
     const seeded = await seedProjects(store, projectDirectory(projectsText));
     if (seeded.length) console.log('EnvSync added ' + seeded.length + ' project(s) from the projects file to the directory.');
   }
+  const handoffs = settings.accounts ? postgresHandoffs(store) : undefined;
   // One job for every project in the database, not only those in the projects file.
-  const retention = setInterval(() => { void runRetention(store, undefined, {accounts: settings.accounts}); }, 3600000);
+  const retention = setInterval(() => { void runRetention(store, undefined, {accounts: settings.accounts, handoffs}); }, 3600000);
   retention.unref();
   // The dashboard is the built bundle; without it the API still runs and the page is not found.
   const assets = await loadBundle();
@@ -111,7 +113,7 @@ async function start() {
     directory: settings.accounts ? postgresDirectory(store) : undefined,
     keys: settings.accounts ? postgresKeys(store) : undefined,
     vault,
-    organizations: settings.accounts ? createSignedInApi({store, sessions, origin: /** @type {string} */ (settings.origin), trustedProxies, factors, people, stored: vault?.environments.stored}) : undefined,
+    organizations: settings.accounts ? createSignedInApi({store, sessions, origin: /** @type {string} */ (settings.origin), trustedProxies, factors, people, stored: vault?.environments.stored, publicHandoff: settings.publicHandoff}) : undefined,
   });
   server.on('error', () => {
     console.error('EnvSync could not start listening.');

@@ -28,7 +28,7 @@ test('each permission opens its own actions, and values are never opened by a re
   assert.ok(!permittedActions(['reports:read']).has('values.read'));
   assert.ok(permittedActions(['policy:write']).has('policy.write'));
   assert.deepEqual([...permittedActions(['nothing', 'toString'])], []);
-  assert.equal(keyPermissions.length, 5);
+  assert.equal(keyPermissions.length, 6);
 });
 
 test('a key body needs a name and permissions, and an expiry within a year or none', () => {

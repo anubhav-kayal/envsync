@@ -39,6 +39,10 @@ export const rules = {
   // Resetting another person's second factors: far fewer than anything else, because it opens an account to a password alone.
   // Counted in one step (see `reserve`), so the attempt that fills the bucket is the first refused: `max` is one more than the three served.
   memberReset: {max: 4, window: 3600, block: 3600},
+  // Handoffs: a person's own making, a made-without-an-account making per address, and unknown links per address, so a link cannot be guessed.
+  createHandoff: {max: 30, window: 3600, block: 900},
+  publicHandoff: {max: 10, window: 3600, block: 3600},
+  handoffGuess: {max: 30, window: 900, block: 900},
   // A search reads many reports, so each is counted per person, a minute at a time.
   find: {max: 120, window: 60, block: 60},
 };

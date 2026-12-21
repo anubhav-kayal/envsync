@@ -13,6 +13,7 @@ export function metricRoute(pathname) {
   if (/^\/v1\/me\/keys(?:\/[^/]+)?$/.test(pathname) || /^\/v1\/projects\/[^/]+\/keys(?:\/[^/]+)?$/.test(pathname)
     || /^\/v1\/organizations\/[^/]+\/members\/[^/]+\/service-keys$/.test(pathname)) return 'keys';
   if (/^\/v1\/me\/(?:verify(?:\/passkey)?$|factors(?:\/(?:authenticator(?:\/confirm)?|recovery|passkeys(?:\/options|\/[\w-]+)?))?$)/.test(pathname)) return 'factors';
+  if (/^\/v1\/handoffs(?:\/(?:status|open|public))?$/.test(pathname) || /^\/v1\/me\/handoffs(?:\/[^/]+)?$/.test(pathname)) return 'handoffs';
   if (pathname === '/v1/find') return 'find';
   if (pathname === '/v1/invitations/preview' || pathname === '/v1/invitations/accept') return 'join';
   if (/^\/v1\/organizations\/[^/]+\/workspaces$/.test(pathname) || /^\/v1\/workspaces\/[^/]+(?:\/members(?:\/[^/]+)?)?$/.test(pathname)) return 'workspaces';

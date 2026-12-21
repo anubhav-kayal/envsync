@@ -37,7 +37,8 @@ export function parseOrigin(text) {
  * @param {(message: string) => void} [warn] told when a setting that today's mode does not use is ignored
  * The vault (stored values) is a third switch on top of accounts mode, and refuses to start without what protects it:
  * a key file, and a database role that cannot bypass row-level security.
- * @returns {{accounts: boolean, vault: boolean, origin: string | undefined, signup: 'invite' | 'open',
+ * `ENVSYNC_PUBLIC_HANDOFF=true` also lets a handoff be made without an account; it is off unless set.
+ * @returns {{accounts: boolean, vault: boolean, publicHandoff: boolean, origin: string | undefined, signup: 'invite' | 'open',
  *   trustedProxies: {trusts(address: string): boolean} | undefined}}
  */
 export function readSettings(env, warn = message => console.warn(message)) {
@@ -57,7 +58,7 @@ export function readSettings(env, warn = message => console.warn(message)) {
   if (flag !== 'true') {
     if (!vaultValid) warn('ENVSYNC_VAULT is ignored: it must be true or false, and only matters with ENVSYNC_ACCOUNTS=true.');
     if (vault) throw new ConfigError('ENVSYNC_VAULT needs ENVSYNC_ACCOUNTS=true: stored values belong to people and projects in the database.');
-    return {accounts: false, vault: false, origin: undefined, signup: 'invite', trustedProxies};
+    return {accounts: false, vault: false, publicHandoff: false, origin: undefined, signup: 'invite', trustedProxies};
   }
   const origin = parseOrigin(env.ENVSYNC_ORIGIN?.trim());
   if (!trustedProxies) {
@@ -67,7 +68,9 @@ export function readSettings(env, warn = message => console.warn(message)) {
   if (signup !== 'invite' && signup !== 'open') throw new ConfigError('ENVSYNC_SIGNUP must be invite or open.');
   if (vault && !env.ENVSYNC_KEYS_FILE?.trim()) throw new ConfigError('Set ENVSYNC_KEYS_FILE: the vault seals every value with it and cannot run without it.');
   if (vault && env.ENVSYNC_REQUIRE_RLS !== 'true') throw new ConfigError('Set ENVSYNC_REQUIRE_RLS=true: the vault runs only as a database role that cannot bypass row-level security.');
-  return {accounts: true, vault, origin, signup, trustedProxies};
+  const publicFlag = (env.ENVSYNC_PUBLIC_HANDOFF ?? '').trim().toLowerCase();
+  if (!['', 'true', 'false'].includes(publicFlag)) throw new ConfigError('ENVSYNC_PUBLIC_HANDOFF must be true or false.');
+  return {accounts: true, vault, publicHandoff: publicFlag === 'true', origin, signup, trustedProxies};
 }
 
 /**

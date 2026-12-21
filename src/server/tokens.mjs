@@ -14,7 +14,7 @@ export const maxLifetimeDays = 366;
 const keyShape = /^esk1_[A-Za-z0-9_-]{43}$/;
 
 /** What a key may be allowed to do. Each is a switch the creator turns on; none implies another. */
-export const keyPermissions = ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write'];
+export const keyPermissions = ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write', 'handoffs:write'];
 
 // The actions of authorize() each permission opens. A key never gets more than its owner's own access on top of this.
 const opens = {
@@ -23,6 +23,7 @@ const opens = {
   'policy:write': ['policy.read', 'policy.write', 'project_activity.read'],
   'values:read': ['values.read'],
   'values:write': ['values.write'],
+  'handoffs:write': ['handoff.create'],
 };
 
 /** The actions a set of permissions opens. */
