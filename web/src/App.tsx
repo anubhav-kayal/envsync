@@ -11,6 +11,7 @@ import {Account} from './routes/Account';
 import {Find} from './routes/Find';
 import {Directory} from './routes/Directory';
 import {Join} from './routes/Join';
+import {OpenHandoff} from './routes/OpenHandoff';
 import {OrgActivity} from './routes/OrgActivity';
 import {Project, tabs} from './routes/Project';
 import type {Tab} from './routes/Project';
@@ -91,6 +92,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     navigate(next);
   };
   const join = matchRoute(segments, 'join', ':code');
+  const handoff = matchRoute(segments, 'handoff', ':token', ':key');
   const here = useProjectCrumbs(located?.id === segments[1] && segments[0] === 'project' ? located : null, organizations);
 
   const lookup = useCallback((text: string) => call<FindAnswer>('GET', '/v1/find?q=' + encodeURIComponent(text)), [call]);
@@ -108,6 +110,13 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
         navigate(hrefFor('org', org.address));
       }} />));
     return <Join code={code} signedIn={false} returnTo={hash} onSignedIn={signedIn} joined={() => {}} />;
+  }
+  // Anyone with a handoff link may open it, signed in or not.
+  if (segments[0] === 'handoff') {
+    const page = handoff && /^hand-[A-Za-z0-9_-]{22}$/.test(handoff.token ?? '') && /^[A-Za-z0-9_-]{43}$/.test(handoff.key ?? '')
+      ? <OpenHandoff key={handoff.token} token={handoff.token ?? ''} secret={handoff.key ?? ''} />
+      : <Pending title="Handoff" headline="This is not a handoff link">Check that the whole link was copied, including everything after the # sign, or ask the sender for a new one.</Pending>;
+    return person ? frame([{label: 'Handoff'}], page) : <Shell crumbs={[{label: 'Handoff'}]}>{page}</Shell>;
   }
   if (!person) {
     if (hash === '#/report') return frame([{label: 'Sample report'}], <Report />);
