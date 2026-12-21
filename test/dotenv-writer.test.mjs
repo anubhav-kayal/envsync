@@ -12,10 +12,11 @@ test('every awkward value reads back unchanged through the existing dotenv reade
   assert.deepEqual([...values], entries);
 });
 
-test('a line is the name, an equals sign and one double-quoted value, and the file ends in a newline', () => {
+test('a line is the name, an equals sign and one quoted value, and the file ends in a newline', () => {
   assert.equal(formatDotenv([['A', '1'], ['B', 'x\ny']]), 'A="1"\nB="x\\ny"\n');
   assert.equal(formatDotenv([]), '');
-  assert.equal(quoteDotenv('$X'), '"\\$X"');
+  // A value with a dollar sign is single-quoted, because Node's and other loaders' double quotes do not read `\$`.
+  assert.equal(quoteDotenv('$X'), "'$X'");
 });
 
 test('names with dots and hyphens and values with line separators read back unchanged', () => {

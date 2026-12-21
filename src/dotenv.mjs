@@ -2,8 +2,25 @@
 
 const escapes = {'\\': '\\\\', '"': '\\"', $: '\\$', '\n': '\\n', '\r': '\\r', '\t': '\\t'};
 
-/** A value as one double-quoted dotenv string. `$` is escaped so no loader expands it, and line breaks and tabs become escapes. */
-export const quoteDotenv = value => '"' + String(value).replace(/[\\"$\n\r\t]/g, character => escapes[character]) + '"';
+/**
+ * A value as one dotenv string that Node's own `--env-file`, `util.parseEnv`, the common dotenv loaders and `parseDotenv`
+ * all read back the same. The quoting depends on what the value holds:
+ * - ordinary text: double quotes, with a line break written as `\n` (every loader expands that inside double quotes);
+ * - a `\`, `"` or `$` and no `'`: single quotes, raw, because no loader expands anything inside them (a line break stays raw);
+ * - a `\`, `"` or `$` together with a `'`: backticks, raw, which Node and the dotenv loaders read literally;
+ * - what no single form carries: a carriage return (Node drops it from raw text and does not expand `\r`), or a `'` and a
+ *   backtick next to a `\`, `"` or `$`. These keep the escaped double-quoted form, which `parseDotenv` reads back
+ *   exactly and Node does not, so `util.parseEnv` returns them changed.
+ * @param {string} value
+ */
+export function quoteDotenv(value) {
+  const text = String(value);
+  const escaped = () => '"' + text.replace(/[\\"$\n\r\t]/g, character => escapes[character]) + '"';
+  if (text.includes('\r')) return escaped();
+  if (!/[\\"$]/.test(text)) return '"' + text.replace(/\n/g, '\\n') + '"';
+  if (!text.includes("'")) return "'" + text + "'";
+  return text.includes('`') ? escaped() : '`' + text + '`';
+}
 
 /**
  * The text of a dotenv file, one `NAME="value"` line each in the order given, ending in a newline (empty for no entries).
@@ -20,10 +37,12 @@ const interpolation = /\$[{(A-Za-z_]/;
 const unescapes = {'"': '"', '\\': '\\', $: '$', n: '\n', r: '\r', t: '\t'};
 const doubleQuoted = /^"((?:[^"\\]|\\[\s\S])*)"(?:[^\S\n]*#.*)?$/;
 const singleQuoted = /^'([^']*)'(?:[^\S\n]*#.*)?$/;
+const backticked = /^`([^`]*)`(?:[^\S\n]*#.*)?$/;
 
 // Returns undefined for syntax whose value would depend on the shell or loader.
 function dotenvValue(raw) {
   if (raw.startsWith("'")) return singleQuoted.exec(raw)?.[1];
+  if (raw.startsWith('`')) return backticked.exec(raw)?.[1];
   if (raw.startsWith('"')) {
     const quoted = doubleQuoted.exec(raw);
     if (!quoted) return;
@@ -59,7 +78,7 @@ export function parseDotenv(text, {flagHash = false} = {}) {
     const match = /^\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*([\s\S]*)$/.exec(line);
     let raw = match ? (match[2] ?? '').trimEnd() : '';
     const start = index;
-    const structure = raw.startsWith('"') ? doubleQuoted : raw.startsWith("'") ? singleQuoted : undefined;
+    const structure = raw.startsWith('"') ? doubleQuoted : raw.startsWith("'") ? singleQuoted : raw.startsWith('`') ? backticked : undefined;
     if (match && structure && !structure.test(raw)) {
       let joined = match[2] ?? '';
       for (let next = index + 1; next < lines.length; next++) {
