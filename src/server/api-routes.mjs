@@ -1,5 +1,5 @@
 import {clientAddress} from './client-address.mjs';
-import {bucketKey, rules} from './limits.mjs';
+import {bucketKey, reserve, rules} from './limits.mjs';
 import {changeProblem, readCookie, recentProblem, sessionCookieName, verifiedProblem} from './sessions.mjs';
 
 /** Segment of a route pattern that captures an identifier. */
@@ -19,10 +19,11 @@ export function answer(outcome, done, fail, problems = {}) {
  * Serves a list of routes for signed-in people. Every change needs the exact origin first, then a live session;
  * a person who may not see something is told it does not exist, the same as when it does not.
  * Each route is {method, pattern, body (carries JSON), recent (needs a recent sign-in), spend (the name of a rule in
- * `rules` that counts the person's attempts, for routes that make things), verify (a protected action: true, or a
+ * `rules` that counts the person's attempts, for routes that make things; with `atomic` the attempt is counted in one step, so
+ * parallel requests cannot all pass), verify (a protected action: true, or a
  * function of the body that says whether this request is one), run}; `run` answers through
  * `done(status, body)` or `fail(status, title, code)` and receives the first two captures as `id` and `target`.
- * @param {{routes: {method: string, pattern: RegExp, body: boolean, recent?: boolean, verify?: boolean | ((input: any) => boolean), spend?: string,
+ * @param {{routes: {method: string, pattern: RegExp, body: boolean, recent?: boolean, verify?: boolean | ((input: any) => boolean), spend?: string, atomic?: boolean,
  *   run(call: {userId: string, session: any, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void | unknown>}[],
  *   sessions: {find(token: string | undefined): Promise<{userId: string, authenticatedAt: Date | string} | null>},
  *   factors?: {hasFactor(userId: string): Promise<boolean>},
@@ -59,8 +60,13 @@ export function createRouteRunner({routes, sessions, origin, trustedProxies, lim
         const bucket = bucketKey(/** @type {string} */ (route.spend), session.userId);
         let wait = 0;
         try {
-          wait = await limits.check(bucket);
-          if (!wait) await limits.fail(bucket, /** @type {Record<string, any>} */ (rules)[route.spend]);
+          if (route.atomic) {
+            // Counted as it arrives, so parallel requests cannot all see an open bucket: the attempt that fills it is the first refused.
+            [wait] = await reserve(limits, [[bucket, /** @type {Record<string, any>} */ (rules)[route.spend]]]);
+          } else {
+            wait = await limits.check(bucket);
+            if (!wait) await limits.fail(bucket, /** @type {Record<string, any>} */ (rules)[route.spend]);
+          }
         } catch {
           // A limit store outage must not stop people working; the limit resumes with the store.
           wait = 0;

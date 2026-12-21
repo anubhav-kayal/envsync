@@ -24,7 +24,7 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
   /**
    * Each route: method, path pattern, whether it carries a JSON body, whether it needs a recent sign-in, and what it does.
    * `run` answers through `done(status, body)` or `fail(status, title, code)`.
-   * @type {{method: string, pattern: RegExp, body: boolean, recent?: boolean, verify?: boolean, spend?: string,
+   * @type {{method: string, pattern: RegExp, body: boolean, recent?: boolean, verify?: boolean, spend?: string, atomic?: boolean,
    *   run(call: {userId: string, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void>}[]}
    */
   const routes = [
@@ -106,7 +106,7 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
       answer(outcome, done, fail, problems);
     }},
     // A protected action with its own, tighter limit: it leaves an account open to its password alone.
-    {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/members/' + identifier + '/reset-factors$'), body: false, recent: true, verify: true, spend: 'memberReset', async run({userId, id, target, from, done, fail}) {
+    {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/members/' + identifier + '/reset-factors$'), body: false, recent: true, verify: true, spend: 'memberReset', atomic: true, async run({userId, id, target, from, done, fail}) {
       answer(await members.resetFactors(userId, id, target, from), done, fail, problems);
     }},
     {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/leave$'), body: false, async run({userId, id, from, done, fail}) {
