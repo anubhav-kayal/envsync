@@ -68,3 +68,37 @@ test('a name tracked in one environment only differs, and one with no check is u
   assert.equal(row(matrix, 'EXTRA').referenceCount, 1);
   assert.equal(row(matrix, 'EXTRA').attention, true);
 });
+
+const vaultEnv = (slug, targets, names) => ({slug, targets, names});
+
+test('the vault decides the column of a target and what a stored name is, and it wins over older evidence', () => {
+  const checks = [check('web/prod', 'TOKEN', 'absent'), check('api/live', 'TOKEN', 'present')];
+  const matrix = buildMatrix({report: report(checks), stored: [vaultEnv('production', ['web/prod', 'api/live'], ['TOKEN'])], now});
+  assert.deepEqual(matrix.environments, ['production']);
+  const found = row(matrix, 'TOKEN').cells.production;
+  assert.equal(found.status, 'present');
+  assert.equal(found.summary, 'Present in 2 of 2');
+  const web = found.targets.find(item => item.target === 'web/prod');
+  assert.deepEqual(web.sources.map(item => item.source), ['scan', 'stored']);
+  assert.equal(web.disagree, true, 'the scan said missing and the vault says present');
+  assert.equal(matrix.rows.length, 1);
+});
+
+test('a name the vault lacks is missing for a target that needs it, however fresh the scan', () => {
+  const matrix = buildMatrix({report: report([check('web/production', 'TOKEN', 'present')]), stored: [vaultEnv('production', ['web/production'], ['OTHER'])], now});
+  assert.equal(row(matrix, 'TOKEN').cells.production.status, 'missing');
+});
+
+test('a name only the vault holds is a row that nothing tracks, and needs no attention', () => {
+  const matrix = buildMatrix({report: report([]), stored: [vaultEnv('staging', [], ['EXTRA'])], now});
+  assert.deepEqual(matrix.environments, ['staging']);
+  const found = row(matrix, 'EXTRA');
+  assert.deepEqual([found.state, found.declared, found.differs, found.attention], ['untracked', false, false, false]);
+  assert.deepEqual([found.cells.staging.status, found.cells.staging.summary, found.cells.staging.targets], ['present', 'Stored', []]);
+});
+
+test('a target the vault does not list keeps the half after the slash as its column', () => {
+  const matrix = buildMatrix({report: report([check('web/qa', 'TOKEN', 'present')]), stored: [vaultEnv('production', ['web/production'], [])], now});
+  assert.deepEqual(matrix.environments, ['production', 'qa']);
+  assert.equal(row(matrix, 'TOKEN').cells.qa.status, 'present');
+});
