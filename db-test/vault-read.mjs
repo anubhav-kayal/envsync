@@ -52,7 +52,8 @@ test('maintainers and consumers read the values as JSON and as dotenv, in entry 
   }
   const dotenv = await get('consumer', '?format=dotenv');
   assert.match(dotenv.headers.get('content-type') ?? '', /^text\/plain/);
-  assert.equal(await dotenv.text(), 'DATABASE_URL="' + canary + '"\nAPI.KEY="two words \\"quoted\\" \\$HOME"\nMULTI="one\\ntwo"\n');
+  // A value with a quote or a dollar sign is single-quoted, so Node's own loader and the common ones read it unchanged.
+  assert.equal(await dotenv.text(), 'DATABASE_URL="' + canary + '"\nAPI.KEY=\'two words "quoted" $HOME\'\nMULTI="one\\ntwo"\n');
   assert.equal((await get('consumer', '?format=other')).status, 400);
   const held = await fixture.as('consumer', values(env.slug), 'GET');
   const again = await fetch(app.base + values(env.slug), {headers: {cookie: sessionCookieName + '=' + fixture.people.consumer, 'if-none-match': held.headers.get('etag') ?? ''}});
