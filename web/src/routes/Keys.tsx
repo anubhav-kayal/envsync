@@ -22,6 +22,7 @@ export const permissionOptions = [
   {value: 'policy:write', label: 'Edit policy and read the project\'s activity'},
   {value: 'values:read', label: 'Read stored values', note: 'Takes effect when stored values are turned on.'},
   {value: 'values:write', label: 'Write stored values', note: 'Takes effect when stored values are turned on.'},
+  {value: 'handoffs:write', label: 'Make handoffs', note: 'For a personal key. envsync handoff create uses it.'},
 ];
 const wordsOf = (permissions: readonly string[]) => permissions.map(name => permissionOptions.find(option => option.value === name)?.label ?? name).join(', ');
 const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);

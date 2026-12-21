@@ -5,7 +5,7 @@ import {ToastProvider} from '../src/components/Toast';
 import {Account} from '../src/routes/Account';
 import {ann, fakeServer, withServices} from '../test-support/fake';
 
-const base = {'GET /v1/me': ann, 'GET /v1/me/sessions': {items: []}, 'GET /v1/me/keys': {items: []}};
+const base = {'GET /v1/me': ann, 'GET /v1/me/sessions': {items: []}, 'GET /v1/me/keys': {items: []}, 'GET /v1/me/handoffs': {items: []}};
 const event = (id: string, action: string, label: string, actor = 'Ann Example') => ({id, occurredAt: '2026-03-02T10:00:00Z', actor: {kind: 'person', id: 'u1', label: actor}, action, subject: {kind: 'key', id: 'k' + id, label}});
 
 test('the account page shows the person\'s own security record with what happened, who did it and when', async () => {

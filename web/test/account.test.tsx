@@ -11,7 +11,7 @@ const other = {id: 'b'.repeat(64), current: false, label: 'Other browser', addre
 
 function setup(state: {account?: Me; sessions?: unknown[]}, routes: Record<string, unknown> = {}, options: {methods?: Methods; result?: string} = {}) {
   const current = {account: state.account ?? ann, sessions: state.sessions ?? [here]};
-  const server = fakeServer({'GET /v1/me': () => current.account, 'GET /v1/me/sessions': () => ({items: current.sessions}), 'GET /v1/me/keys': {items: []}, ...routes});
+  const server = fakeServer({'GET /v1/me': () => current.account, 'GET /v1/me/sessions': () => ({items: current.sessions}), 'GET /v1/me/keys': {items: []}, 'GET /v1/me/handoffs': {items: []}, ...routes});
   const assigned: string[] = [];
   let refreshed = 0;
   render(withServices(<ToastProvider><Account result={options.result} /></ToastProvider>, {
