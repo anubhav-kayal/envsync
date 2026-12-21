@@ -52,6 +52,8 @@ The [self-hosting preview](docs/self-hosting.md) adds a PostgreSQL-backed report
 
 Use [validated runtime injection](docs/runtime.md) to pass an explicit target's values directly to a child command.
 
+EnvSync stores names and evidence by default. An operator can opt in to the vault (`ENVSYNC_VAULT=true`, with accounts, a key file and row-level security), which also stores the values people save, sealed with a key kept outside the database. Reports, activity, metrics and logs never hold a value; a lost key file loses the values it sealed; and a fully compromised server can read them. See [Vault backup and key loss](docs/vault-backup.md) and [SECURITY.md](SECURITY.md) before storing real values.
+
 See [scanner coverage](docs/scanners.md) for supported source and deployment patterns.
 
 ### Try the CLI

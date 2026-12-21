@@ -1599,6 +1599,25 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/environments/{environment}/inventory:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - {in: path, name: environment, required: true, schema: {type: string}, description: The environment's address}
+    get:
+      summary: The live names of an environment as an inventory snapshot
+      description: Complete, with no value, so doctor, guard and drift can read it. A name with a dot or hyphen is stored but left out, because no contract can name it. Needs only the right to read names.
+      tags: [Vault]
+      parameters:
+        - {in: query, name: scope, required: false, schema: {type: string, pattern: '^[\\w.-]{1,100}$'}, description: The scope the snapshot answers to; defaults to the environment's address}
+      responses:
+        '200':
+          description: An inventory snapshot, in the shape of an inventory publication
+          content:
+            application/json:
+              schema: {type: object, properties: {scope: {type: string}, observedAt: {type: string, format: date-time}, complete: {type: boolean, enum: [true]}, keys: {type: array, items: {type: string}}}}
+        '400': {description: The scope is not valid, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
   /v1/projects/{project}/environments/{environment}/values:
     parameters:
       - $ref: '#/components/parameters/Project'
