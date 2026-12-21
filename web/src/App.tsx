@@ -26,7 +26,7 @@ import {useProjectCrumbs} from './projectCrumbs';
 import type {FindAnswer, Me, Methods, Organization, ProjectRecord} from './types';
 
 /** A route this page can return to after sign-in: a fragment path, nothing that could leave the page. */
-export const routePattern = /^#\/[\w\-./]*$/;
+export const routePattern = /^#\/(?!handoff\/)[\w\-./]*$/;
 /** The code of the invitation an address names, if it is one. */
 const invitationIn = (hash: string): string | null => /^#\/join\/(join-[A-Za-z0-9-]{8,40})$/.exec(hash)?.[1] ?? null;
 
@@ -81,7 +81,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     return () => { current = false; };
   }, [person, organizations.length, call, storage]);
 
-  if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/report') wanted.current = hash;
+  if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/report' && !hash.startsWith('#/handoff/')) wanted.current = hash;
   const target = wanted.current && routePattern.test(wanted.current) ? wanted.current : null;
   const signedIn = async (joined?: Joined) => {
     await refresh();

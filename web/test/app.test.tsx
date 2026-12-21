@@ -238,6 +238,25 @@ test('an address with characters outside a plain route is not returned to, and n
   assert.equal(window.location.hash, '#/');
 });
 
+test('a handoff link opened signed out is never remembered, so its key reaches no provider link or request', async () => {
+  const key = 'K'.repeat(43);
+  start('#/handoff/hand-' + 'T'.repeat(22) + '/' + key);
+  const s = server({person: null}, {'POST /v1/handoffs/status': {state: 'ready', expiresAt: '2026-12-25T10:00:00Z', singleOpen: false}, 'POST /auth/oidc/start': {}}, {password: true, oidc: true, signup: 'invite'});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByText(/Someone shared a text with you/);
+  window.location.hash = '#/sign-in';
+  const button = await screen.findByRole('button', {name: 'Sign in with your provider'}).catch(() => null);
+  const link = button ? null : await screen.findByRole('link', {name: 'Sign in with your provider'});
+  assert.equal(link?.getAttribute('href') ?? '/auth/login', '/auth/login');
+  if (button) {
+    fireEvent.click(button);
+    await waitFor(() => assert.ok(s.seen.some(item => item.path === '/auth/oidc/start')));
+  }
+  const text = JSON.stringify(s.seen.filter(item => item.path !== '/v1/handoffs/status'));
+  assert.equal(text.includes(key), false);
+  assert.equal(document.body.innerHTML.includes(key), false);
+});
+
 const invited = {'POST /v1/invitations/preview': {organization: 'Acme Sample', role: 'member', expiresAt: '2026-12-25T10:00:00Z'}};
 
 test('signing in with a password on an invitation page returns to the invitation, where it can be accepted', async () => {
