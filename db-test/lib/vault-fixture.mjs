@@ -1,4 +1,5 @@
 import {randomBytes} from 'node:crypto';
+import {postgresFactors} from '../../src/server/factors.mjs';
 import {postgresEnvironments} from '../../src/server/environments.mjs';
 import {createKeyring, parseKeyFile} from '../../src/server/keyring.mjs';
 import {migrate} from '../../src/server/migrations.mjs';
@@ -35,7 +36,7 @@ export async function vaultFixture({http = false} = {}) {
     if (workspaceRole) await sql("INSERT INTO envsync_workspace_members(workspace_id, organization_id, user_id, role) VALUES ('w1', 'o1', $1, $2)", [name, workspaceRole]);
     people[name] = await postgresSessions(store).create(name);
   }
-  const app = http ? await boot(store, {vault: {environments, values}, metricsToken, projects: new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]])}) : null;
+  const app = http ? await boot(store, {vault: {environments, values}, factors: postgresFactors(store, keyring), metricsToken, projects: new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]])}) : null;
   return {
     db, store, keyring, values, environments, people, app,
     /** Makes an environment of "billing" and returns it. */

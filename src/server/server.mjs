@@ -10,7 +10,7 @@ import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
 import {keyDigest, permittedActions} from './tokens.mjs';
-import {serveEnvironments, serveValues} from './vault-api.mjs';
+import {readValues, serveEnvironments, serveValues} from './vault-api.mjs';
 import {parseVariableQuery, projectVariables} from './variables.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -165,11 +165,13 @@ export function application({
       const valuesRoute = Boolean(environment) && graphPath === '/values';
       const saveValues = valuesRoute && request.method === 'PATCH';
       const editEnvironment = Boolean(environment) && !valuesRoute && (request.method === 'POST' ? !id : ['PATCH', 'DELETE'].includes(request.method) && Boolean(id));
-      if (!write && !editPolicy && !editEnvironment && !saveValues && (request.method !== 'GET' || valuesRoute)) return problem(response, 405, 'Method not allowed');
+      if (!write && !editPolicy && !editEnvironment && !saveValues && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
+      // Names need only the right to see the project; stored values need the right to read them.
+      const namesOnly = valuesRoute && url.searchParams.get('format') === 'names';
       const credentials = auth.get(project);
       const token = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
       const action = write ? 'report.publish' : editPolicy ? 'policy.write' : policy ? 'policy.read'
-        : saveValues ? 'values.write' : editEnvironment ? 'environment.write' : environment ? 'names.read' : activity ? 'project_activity.read' : 'report.read';
+        : saveValues ? 'values.write' : valuesRoute ? (namesOnly ? 'names.read' : 'values.read') : editEnvironment ? 'environment.write' : environment ? 'names.read' : activity ? 'project_activity.read' : 'report.read';
       const resource = {project};
       // Who is asking, in the order they are tried: a file credential, a signed-in person, an oidc.json member.
       // The first to be allowed wins; a person who cannot see the project is told what a missing one is told.
@@ -235,6 +237,7 @@ export function application({
       }
       if (environment && vault) {
         const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
+        if (valuesRoute && request.method === 'GET') return await readValues({request, response, project, slug: id, format: url.searchParams.get('format'), vault, principal, address, reply, problem});
         if (saveValues) return await serveValues({request, response, project, slug: id, vault, principal, address, reply, problem, parseBody});
         return await serveEnvironments({request, response, project, slug: id, vault, principal, address, reply, problem, parseBody});
       }

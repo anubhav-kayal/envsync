@@ -1,4 +1,4 @@
-import {entryBytes, maxEnvironmentBytes, maxKeys, maxValueLength, nameShape} from '../vault-limits.mjs';
+import {entryBytes, maxEnvironmentBytes, maxKeys, maxValueLength, nameShape, portableName} from '../vault-limits.mjs';
 import {recordProjectEvent} from './activity.mjs';
 
 /** Where a sealed value belongs: its project, environment and name. A ciphertext moved to another row does not open there. */
@@ -59,7 +59,40 @@ export function readValuesInput(input) {
  */
 export function postgresValues(store, keyring) {
   const inProject = (project, work) => store.within({'envsync.project': project}, work);
+  /** The environment row, locked against a save while it is read, so its revision and its values agree. */
+  const shared = (client, project, slug) => client.query('SELECT id, name, revision FROM envsync_environments WHERE project = $1 AND slug = $2 FOR SHARE', [project, slug]).then(result => result.rows[0]);
   return {
+    /**
+     * The names stored in an environment, in entry order, and whether each is portable. No value is opened.
+     * @param {string} project
+     * @param {string} slug
+     */
+    names: (project, slug) => inProject(project, async client => {
+      const env = await shared(client, project, slug);
+      if (!env) return {problem: 'missing'};
+      const {rows} = await client.query('SELECT key FROM envsync_values WHERE environment_id = $1 ORDER BY position', [env.id]);
+      return {revision: env.revision, names: rows.map(row => ({name: row.key, portable: portableName(row.key)}))};
+    }),
+
+    /**
+     * Opens every value of an environment, in entry order. The read is recorded in the same transaction before anything is
+     * returned, so if recording fails the transaction fails and no value leaves. A caller that already holds this revision
+     * (`ifNoneMatch`) is told so, and nothing is opened or recorded.
+     * @param {string} project
+     * @param {string} slug
+     * @param {{format: string, ifNoneMatch: number | null, actor: import('./principal.mjs').Principal, address?: string | null}} options
+     */
+    read: (project, slug, {format, ifNoneMatch, actor, address = null}) => inProject(project, async client => {
+      const env = await shared(client, project, slug);
+      if (!env) return {problem: 'missing'};
+      if (ifNoneMatch === env.revision) return {revision: env.revision, notModified: true};
+      const {rows} = await client.query('SELECT key, sealed FROM envsync_values WHERE environment_id = $1 ORDER BY position', [env.id]);
+      /** @type {[string, string][]} */
+      const entries = rows.map(row => [row.key, keyring.open(row.sealed, sealContext(project, env.id, row.key)).toString('utf8')]);
+      await recordProjectEvent(client, project, {actor, action: 'values.read', subject: {kind: 'environment', id: slug, label: env.name}, detail: {format, revision: env.revision, keys: entries.length}, address});
+      return {revision: env.revision, entries};
+    }),
+
     /**
      * Applies a save to an environment, or changes nothing. `expected` is the revision the caller saw (null saves over
      * any revision). Returns the new revision, key count and size, or `{problem}`: missing, stale (with the current

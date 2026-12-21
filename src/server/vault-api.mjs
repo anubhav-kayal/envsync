@@ -1,3 +1,4 @@
+import {formatDotenv} from '../dotenv.mjs';
 import {maxEnvironmentBytes} from '../vault-limits.mjs';
 import {readEnvironmentInput} from './environments.mjs';
 import {readValuesInput} from './values.mjs';
@@ -90,4 +91,32 @@ export async function serveValues({request, response, project, slug, vault, prin
   if (saved.problem === 'stale') return problem(response, 412, 'This environment changed since you read it', {etag: '"' + saved.revision + '"'}, 'revision_stale');
   const [status, title] = saveProblems[saved.problem];
   return problem(response, status, title, {}, saved.problem);
+}
+
+/**
+ * Serves the stored values of one environment for reading, as `?format=json` (the default), `dotenv` or `names`. Names
+ * need only the right to see the project; values need the right to read them, which the caller has already decided,
+ * and are recorded in activity before they are sent. `ETag` is the revision, and a repeat with `If-None-Match` is a 304.
+ * @param {{request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse, project: string, slug: string, format: string | null,
+ *   vault: {values: ReturnType<typeof import('./values.mjs').postgresValues>}, principal: import('./principal.mjs').Principal,
+ *   address: string | null, reply: Function, problem: Function}} call
+ */
+export async function readValues({request, response, project, slug, format, vault, principal, address, reply, problem}) {
+  const kind = format ?? 'json';
+  if (!['json', 'dotenv', 'names'].includes(kind)) return problem(response, 400, 'Use format json, dotenv or names', {}, 'format');
+  const held = /^"(\d{1,9})"$/.exec(String(request.headers['if-none-match'] ?? ''));
+  const result = kind === 'names' ? await vault.values.names(project, slug)
+    : await vault.values.read(project, slug, {format: kind, ifNoneMatch: held ? Number(held[1]) : null, actor: principal, address});
+  if ('problem' in result) return problem(response, 404, notFound, {}, 'not_found');
+  const etag = '"' + result.revision + '"';
+  if ('notModified' in result) {
+    response.writeHead(304, {etag, 'cache-control': 'no-store'});
+    return response.end();
+  }
+  if ('names' in result) return reply(response, 200, {revision: result.revision, names: result.names}, 'application/json', {etag});
+  if (kind === 'dotenv') {
+    response.writeHead(200, {'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', etag});
+    return response.end(formatDotenv(result.entries));
+  }
+  return reply(response, 200, {revision: result.revision, values: Object.fromEntries(result.entries)}, 'application/json', {etag});
 }
