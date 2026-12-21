@@ -90,3 +90,32 @@ test('a refusal such as the limit is said in the sheet and the sheet stays open'
   assert.ok(screen.getByLabelText('Name'));
   cleanup();
 });
+
+test('targets are chosen from the latest report when making and editing an environment, and a taken one is explained', async () => {
+  const report = {checks: [{key: 'DATABASE_URL', target: 'web/production', scope: 'web', status: 'absent', evidence: []}, {key: 'DATABASE_URL', target: 'worker/production', scope: 'worker', status: 'absent', evidence: []}], findings: []};
+  const server = projectServer({
+    [base]: {items: [{...env('production', 'production', 1), targets: ['web/production']}]},
+    'GET /v1/projects/billing/scans/s2': report,
+    'POST /v1/projects/billing/environments': () => problem(409, 'A target belongs to another environment', 'target_taken'),
+    'PATCH /v1/projects/billing/environments/production': {ok: true},
+  });
+  show(server);
+  assert.match((await screen.findByRole('list')).textContent ?? '', /targets web\/production/);
+  fireEvent.click(await screen.findByRole('button', {name: 'New environment'}));
+  const web = await screen.findByLabelText(/web\/production/);
+  assert.match(document.body.textContent ?? '', /Used by production/);
+  fireEvent.click(web);
+  assert.doesNotMatch(document.body.textContent ?? '', /Different scopes/);
+  fireEvent.click(screen.getByLabelText(/worker\/production/));
+  assert.match(document.body.textContent ?? '', /Different scopes/);
+  fireEvent.change(screen.getByLabelText('Name'), {target: {value: 'eu'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Make environment'}));
+  await waitFor(() => assert.match(document.body.textContent ?? '', /A target belongs to another environment/));
+  assert.deepEqual(server.seen.find(call => call.method === 'POST')?.body, {name: 'eu', targets: ['web/production', 'worker/production']});
+  fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+  await waitFor(() => assert.equal(screen.queryByRole('dialog'), null));
+  fireEvent.click(screen.getByRole('button', {name: 'Targets of production'}));
+  fireEvent.click(await screen.findByLabelText(/worker\/production/));
+  fireEvent.click(screen.getByRole('button', {name: 'Save targets'}));
+  await waitFor(() => assert.deepEqual(server.seen.find(call => call.method === 'PATCH')?.body, {targets: ['web/production', 'worker/production']}));
+});

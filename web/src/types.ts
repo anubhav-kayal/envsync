@@ -59,6 +59,8 @@ export interface Project {
 export interface Check {
   key: string;
   target: string;
+  /** The inventory scope the check was made for, on a report from a newer CLI. */
+  scope?: string;
   status: 'present' | 'absent' | 'unknown';
   evidence: {file: string; line: number}[];
 }
