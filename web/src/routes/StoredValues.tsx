@@ -14,6 +14,7 @@ import {formatDotenv} from '../../../src/dotenv.mjs';
 import {nameShape, maxValueLength} from '../../../src/vault-limits.mjs';
 import {PendingRail} from './PendingRail';
 import {ImportSheet} from './ImportSheet';
+import {LeaveGuard} from './LeaveGuard';
 import {Conflict, ReviewSheet} from './ReviewSheet';
 import type {Pending} from './PendingRail';
 import {useAct} from './useAct';
@@ -216,6 +217,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
           for (const [name, value] of entries) next[name] = {kind: 'set', value, added: !stored?.includes(name) || (current[name]?.kind === 'set' && (current[name] as {added: boolean}).added)};
           return next;
         })} />
+      <LeaveGuard count={Object.keys(pending).length} where={env.name} />
       <ReviewSheet open={reviewing} where={env.name} pending={pending} onClose={() => setReviewing(false)} store={store} />
       {!list && !problem ? <p className="muted" role="status">Loading…</p> : null}
     </section>

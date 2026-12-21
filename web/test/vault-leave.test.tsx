@@ -1,0 +1,68 @@
+import {act, fireEvent, render, screen, waitFor, within} from './support';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {ToastProvider} from '../src/components/Toast';
+import {Project} from '../src/routes/Project';
+import {ReauthProvider} from '../src/routes/Reauth';
+import {withServices} from '../test-support/fake';
+import {projectServer, record} from '../test-support/project';
+
+const env = {slug: 'staging', name: 'staging', position: 1, revision: 4, updatedAt: new Date().toISOString(), updatedBy: 'u1', targets: [], keys: 2};
+const home = '#/project/billing/values/staging';
+
+function show() {
+  window.location.hash = home;
+  const server = projectServer({
+    'GET /v1/projects/billing': {...record, role: 'owner'},
+    'GET /v1/projects/billing/environments': {items: [env]},
+    'GET /v1/projects/billing/environments/staging/values?format=names': {revision: 4, names: [{name: 'TOKEN', portable: true}, {name: 'API_KEY', portable: true}]},
+  });
+  render(withServices(<ToastProvider><ReauthProvider hasPassword><Project id="billing" tab="values" selected="staging" /></ReauthProvider></ToastProvider>, {fetch: server.fetch}));
+}
+const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+const move = async (to: string) => { window.location.hash = to; await settle(); };
+async function wait() {
+  await screen.findByText('TOKEN');
+  await settle();
+  fireEvent.click(screen.getByRole('button', {name: 'Remove TOKEN'}));
+}
+
+test('leaving with pending edits asks first, and Stay keeps the page and the edits', async () => {
+  show();
+  await wait();
+  await move('#/elsewhere');
+  const ask = await screen.findByRole('dialog', {name: 'Leave without storing?'});
+  assert.match(ask.textContent ?? '', /1 edit in staging is not stored yet/);
+  assert.equal(window.location.hash, home, 'the address was put back');
+  fireEvent.click(within(ask).getByRole('button', {name: 'Stay and keep editing'}));
+  await settle();
+  assert.equal(screen.queryByRole('dialog'), null);
+  assert.match(screen.getByRole('complementary', {name: 'Pending edits in staging'}).textContent ?? '', /1 edit in staging/);
+});
+
+test('Leave drops the edits and goes where the person was heading', async () => {
+  show();
+  await wait();
+  await move('#/elsewhere');
+  fireEvent.click(await screen.findByRole('button', {name: 'Leave and drop the edit'}));
+  await waitFor(() => assert.equal(window.location.hash, '#/elsewhere'));
+});
+
+test('with nothing waiting there is no question, and closing the tab is not interrupted', async () => {
+  show();
+  await screen.findByText('TOKEN');
+  await settle();
+  const quiet = new Event('beforeunload', {cancelable: true});
+  window.dispatchEvent(quiet);
+  assert.equal(quiet.defaultPrevented, false);
+  await move('#/elsewhere');
+  assert.equal(screen.queryByRole('dialog'), null);
+});
+
+test('closing the tab with edits waiting asks through the browser', async () => {
+  show();
+  await wait();
+  const closing = new Event('beforeunload', {cancelable: true});
+  window.dispatchEvent(closing);
+  assert.equal(closing.defaultPrevented, true);
+});
