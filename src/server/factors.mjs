@@ -1,4 +1,6 @@
+import {recordAccountEvent} from './activity.mjs';
 import {codeDigest, newCode, normalizeCode} from './operator.mjs';
+import {personPrincipal} from './principal.mjs';
 import {newToken} from './sessions.mjs';
 import {matchStep, newSecret} from './totp.mjs';
 
@@ -36,6 +38,20 @@ export async function keepLastFactor(client, userId) {
   const {rows} = await client.query(`SELECT o.name FROM envsync_organizations o JOIN envsync_members m ON m.organization_id = o.id
     WHERE m.user_id = $1 AND o.require_second_factor ORDER BY o.name`, [userId]);
   if (rows.length) throw new FactorRequired(rows.map(row => row.name));
+}
+
+/**
+ * Writes a change of a person's second factors in their own security record, in the transaction that makes it. The
+ * subject says which factor (never a secret or a code) and the actor is the person.
+ * @param {import('pg').PoolClient} client
+ * @param {string} userId
+ * @param {'factor.added' | 'factor.removed' | 'recovery.renewed'} action
+ * @param {{kind: string, id: string, label?: string}} subject
+ * @param {string | null} [address]
+ */
+export async function recordFactorEvent(client, userId, action, subject, address = null) {
+  const {rows: [user]} = await client.query('SELECT name FROM envsync_users WHERE id = $1', [userId]);
+  await recordAccountEvent(client, userId, {actor: personPrincipal(userId, user?.name), action, subject, address});
 }
 
 /** Whether the person now has any second factor, kept on their row so the sign-in step need not look further. */
@@ -91,7 +107,7 @@ export function postgresFactors(store, keyring, now = Date.now, passkeys = undef
        * Finishes setup with the first code from the app. 'done', 'wrong' or 'none' when no setup is waiting.
        * Two requests with the same code cannot both finish it, and the code cannot be used again to sign in.
        */
-      confirm(userId, code) {
+      confirm(userId, code, address = null) {
         const ring = need();
         return store.within(mine(userId), async client => {
           await client.query('SELECT 1 FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
@@ -102,6 +118,7 @@ export function postgresFactors(store, keyring, now = Date.now, passkeys = undef
           await client.query('UPDATE envsync_totp SET secret = $2, pending = NULL, last_step = $3 WHERE user_id = $1',
             [userId, ring.seal(ring.open(row.pending, context(userId, 'pending')), context(userId, 'secret')), step]);
           await refreshHasFactor(client, userId);
+          await recordFactorEvent(client, userId, 'factor.added', {kind: 'factor', id: 'authenticator', label: 'Authenticator app'}, address);
           return 'done';
         });
       },
@@ -123,13 +140,15 @@ export function postgresFactors(store, keyring, now = Date.now, passkeys = undef
       },
 
       /** Removes the authenticator and any setup waiting. True when there was one. */
-      remove: userId => store.within(mine(userId), async client => {
+      remove: (userId, address = null) => store.within(mine(userId), async client => {
         // Removals of one person's factors run one after the other, so each sees what the last one left.
         await client.query('SELECT 1 FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
-        const {rowCount} = await client.query('DELETE FROM envsync_totp WHERE user_id = $1', [userId]);
+        const {rows: [gone]} = await client.query('DELETE FROM envsync_totp WHERE user_id = $1 RETURNING secret IS NOT NULL AS confirmed', [userId]);
         await refreshHasFactor(client, userId);
         await keepLastFactor(client, userId);
-        return rowCount === 1;
+        // A setup that was never confirmed was not a factor, so removing it is not recorded.
+        if (gone?.confirmed) await recordFactorEvent(client, userId, 'factor.removed', {kind: 'factor', id: 'authenticator', label: 'Authenticator app'}, address);
+        return Boolean(gone);
       }),
     },
     /** What the person can answer a second step with, in the order to offer them. Recovery codes only back up another factor. */
@@ -179,12 +198,13 @@ export function postgresFactors(store, keyring, now = Date.now, passkeys = undef
        * Replaces every recovery code with eight new ones and returns them, once: only digests are kept. Null when
        * the person has no second factor, because codes without one would be a way in on their own.
        */
-      regenerate: userId => store.within(mine(userId), async client => {
+      regenerate: (userId, address = null) => store.within(mine(userId), async client => {
         const {rows: [user]} = await client.query('SELECT has_factor FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
         if (!user?.has_factor) return null;
         const codes = Array.from({length: recoveryCount}, newCode);
         await client.query('DELETE FROM envsync_recovery_codes WHERE user_id = $1', [userId]);
         for (const code of codes) await client.query('INSERT INTO envsync_recovery_codes(digest, user_id) VALUES ($1, $2)', [recoveryDigest(normalizeCode(code)), userId]);
+        await recordFactorEvent(client, userId, 'recovery.renewed', {kind: 'factor', id: 'recovery', label: 'Recovery codes'}, address);
         return codes;
       }),
 

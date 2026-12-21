@@ -134,3 +134,16 @@ test('removing the last two factors at the same time leaves no factor and no rec
     assert.deepEqual(left, {has_factor: false, codes: 0}, 'round ' + round);
   }
 });
+
+test('adding and removing a passkey are in the person\'s security record, by name and never with key material', async () => {
+  const id = await person();
+  const {key} = await enrol(id, 'Desk key');
+  const stranger = await person();
+  assert.equal(await passkeys.remove(stranger, key.id), false);
+  assert.equal(await passkeys.remove(id, key.id), true);
+  const {rows} = await db.admin.query("SELECT action, subject_id, subject_label, actor_label, detail::text AS detail FROM envsync_activity WHERE user_id = $1 AND organization_id IS NULL ORDER BY id", [id]);
+  assert.deepEqual(rows.map(row => [row.action, row.subject_id, row.subject_label, row.actor_label]), [
+    ['factor.added', 'passkey', 'Desk key', 'Ola Owner'], ['factor.removed', 'passkey', 'Desk key', 'Ola Owner']]);
+  assert.equal(JSON.stringify(rows).includes(key.id), false);
+  assert.deepEqual((await db.admin.query('SELECT 1 FROM envsync_activity WHERE user_id = $1', [stranger])).rows, [], 'a refused removal records nothing');
+});

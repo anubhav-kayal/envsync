@@ -1,6 +1,6 @@
 import {generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse} from '@simplewebauthn/server';
 import {codeDigest} from './operator.mjs';
-import {keepLastFactor, refreshHasFactor} from './factors.mjs';
+import {keepLastFactor, recordFactorEvent, refreshHasFactor} from './factors.mjs';
 
 /** A person may keep at most this many passkeys. */
 export const passkeyLimit = 10;
@@ -67,7 +67,7 @@ export function postgresPasskeys(store, {origin, name = 'EnvSync'}) {
      * Finishes registration with what the browser made. 'added', 'wrong' (no challenge, a response that does not check, or
      * one for another site), 'exists' (that passkey is already someone's) or 'limit'.
      */
-    async finishRegistration(userId, response, label) {
+    async finishRegistration(userId, response, label, address = null) {
       const challenge = await spend(userId, 'register:' + userId);
       if (!challenge) return {result: 'wrong'};
       let verified;
@@ -84,23 +84,26 @@ export function postgresPasskeys(store, {origin, name = 'EnvSync'}) {
         const {rows: [{n}]} = await client.query('SELECT count(*)::int AS n FROM envsync_passkeys WHERE user_id = $1', [userId]);
         if (n >= passkeyLimit) return {result: 'limit'};
         const {rows: [first]} = await client.query('SELECT NOT has_factor AS first FROM envsync_users WHERE id = $1', [userId]);
+        const name = passkeyName(label) || 'Passkey ' + (n + 1);
         const {rowCount} = await client.query(`INSERT INTO envsync_passkeys(id, user_id, public_key, counter, transports, name, device_type, backed_up)
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`,
-        [credential.id, userId, Buffer.from(credential.publicKey), credential.counter, credential.transports ?? [], passkeyName(label) || 'Passkey ' + (n + 1), credentialDeviceType, credentialBackedUp]);
+        [credential.id, userId, Buffer.from(credential.publicKey), credential.counter, credential.transports ?? [], name, credentialDeviceType, credentialBackedUp]);
         if (!rowCount) return {result: 'exists'};
         await refreshHasFactor(client, userId);
+        await recordFactorEvent(client, userId, 'factor.added', {kind: 'factor', id: 'passkey', label: name}, address);
         return {result: 'added', first: first?.first === true};
       });
     },
 
     /** Removes one passkey. True when it was the person's. */
-    remove: (userId, id) => store.within(mine(userId), async client => {
+    remove: (userId, id, address = null) => store.within(mine(userId), async client => {
       // Removals of one person's factors run one after the other, so each sees what the last one left.
       await client.query('SELECT 1 FROM envsync_users WHERE id = $1 FOR UPDATE', [userId]);
-      const {rowCount} = await client.query('DELETE FROM envsync_passkeys WHERE id = $1 AND user_id = $2', [String(id).slice(0, 1024), userId]);
+      const {rows: [gone]} = await client.query('DELETE FROM envsync_passkeys WHERE id = $1 AND user_id = $2 RETURNING name', [String(id).slice(0, 1024), userId]);
       await refreshHasFactor(client, userId);
       await keepLastFactor(client, userId);
-      return rowCount === 1;
+      if (gone) await recordFactorEvent(client, userId, 'factor.removed', {kind: 'factor', id: 'passkey', label: gone.name}, address);
+      return Boolean(gone);
     }),
 
     /**

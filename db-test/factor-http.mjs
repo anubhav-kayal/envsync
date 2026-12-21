@@ -156,3 +156,27 @@ test('parallel wrong Verify codes on one session are counted before they are che
   assert.ok(seen.checks <= 5, seen.checks + ' codes were checked');
   assert.equal((await app.post('/v1/me/verify', {code: person.code(1)})).status, 429);
 });
+
+test('adding and removing a factor and renewing recovery codes are in the person\'s security record, never with a secret or a code', async () => {
+  const app = await bootServer(store, {factors});
+  const person = await enrolled(app);
+  assert.equal((await app.post('/v1/me/verify', {code: person.code(1)})).status, 200);
+  const renewed = await app.post('/v1/me/factors/recovery');
+  assert.equal(renewed.status, 200);
+  const codes = (await renewed.json()).recovery;
+  assert.equal((await app.send('DELETE', '/v1/me/factors/authenticator')).status, 200);
+  const record = await (await app.get('/v1/me/security')).json();
+  const text = JSON.stringify(record);
+  assert.deepEqual(record.items.map(item => [item.action, item.subject.id]).reverse(), [
+    ['factor.added', 'authenticator'], ['recovery.renewed', 'recovery'], ['recovery.renewed', 'recovery'], ['factor.removed', 'authenticator']]);
+  assert.ok(record.items.every(item => item.actor.label === 'Ola Owner'));
+  for (const secret of [person.begun.secret, ...person.recovery, ...codes]) assert.equal(text.includes(secret), false);
+});
+
+test('removing a setup that was never confirmed leaves no record', async () => {
+  const app = await bootServer(store, {factors});
+  await app.post('/auth/register', {email: 'owner@example.test', name: 'Ola Owner', password: strong});
+  await app.post('/v1/me/factors/authenticator');
+  assert.equal((await app.send('DELETE', '/v1/me/factors/authenticator')).status, 200);
+  assert.deepEqual((await (await app.get('/v1/me/security')).json()).items, []);
+});
