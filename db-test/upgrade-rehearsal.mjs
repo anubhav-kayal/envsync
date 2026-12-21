@@ -1,34 +1,31 @@
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {rmSync} from 'node:fs';
 import {after, before, test} from 'node:test';
-import {pathToFileURL} from 'node:url';
 import {grantStatements, migrate, migrations} from '../src/server/migrations.mjs';
 import {isolatedTables, postgresStore as currentStore} from '../src/server/store.mjs';
 import {requireIsolation, startupProblems} from '../src/server/startup.mjs';
 import {freshDatabase} from './lib/database.mjs';
+import {absent, checkout, deployed, hasCommit, preProject} from './lib/old-version.mjs';
 
-// The rehearsal of an upgrade from today's main, and of going back. Main's own storage module is read from git (a repository
-// without a `main` branch skips it), so the schema and the queries are exactly main's, not a copy of ours.
-const root = new URL('..', import.meta.url).pathname;
-let mainSource = '';
-try {
-  mainSource = execFileSync('git', ['-C', root, 'show', 'main:src/server/store.mjs'], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
-} catch {}
-const skip = mainSource ? false : 'there is no main branch to read the old schema from';
+// The rehearsal of an upgrade from the version before projects, and of going back. The old version is the whole src tree of a
+// pinned commit (db-test/lib/old-version.mjs), so its schema and queries are exactly what ran there. Where the commit is missing
+// the tests are skipped, except in CI, where a missing commit fails.
+test('the commits the rehearsals upgrade from are present in CI', {skip: !process.env.CI && 'only checked in CI'}, () => {
+  for (const ref of [preProject, deployed]) assert.ok(hasCommit(ref), ref + ' is missing: fetch the full history');
+});
+const skip = absent(preProject);
 
 let directory;
 let main;
+let old;
 let db;
 let scanId;
 const synthetic = {version: 1, revision: 'a'.repeat(40), findings: [], checks: []};
 before(async () => {
   if (skip) return;
-  directory = mkdtempSync(join(tmpdir(), 'envsync-main-'));
-  writeFileSync(join(directory, 'store.mjs'), mainSource);
-  main = await import(pathToFileURL(join(directory, 'store.mjs')).href);
+  old = await checkout(preProject);
+  directory = old.folder;
+  main = old.store;
   db = await freshDatabase({role: true});
 });
 after(async () => {
@@ -36,14 +33,14 @@ after(async () => {
   await db?.drop();
 });
 
-/** The tables of the database that main did not make. */
+/** The tables of the database that the pre-project version did not make. */
 const addedTables = async () => (await db.admin.query(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'envsync_%' AND tablename <> 'envsync_migrations'`)).rows
-  .map(row => row.tablename).filter(name => !mainTables.has(name));
-const mainTables = new Set(['envsync_scans', 'envsync_audit_events', 'envsync_policies', 'envsync_inventory', 'envsync_deployments']);
+  .map(row => row.tablename).filter(name => !oldTables.has(name));
+const oldTables = new Set(['envsync_scans', 'envsync_audit_events', 'envsync_policies', 'envsync_inventory', 'envsync_deployments']);
 
-test('a database made by main takes migrations 1 to 21, keeps what it held, and passes the accounts and vault checks', {skip}, async () => {
+test('a database made by the pre-project version takes migrations 1 to 21, keeps what it held, and passes the accounts and vault checks', {skip}, async () => {
   await db.admin.query(main.schema + main.isolation);
-  for (const entry of isolatedTables.filter(item => mainTables.has(item.table))) await db.admin.query(`GRANT ${entry.privileges.join(', ')} ON ${entry.table} TO "${db.roleName}"`);
+  for (const entry of isolatedTables.filter(item => oldTables.has(item.table))) await db.admin.query(`GRANT ${entry.privileges.join(', ')} ON ${entry.table} TO "${db.roleName}"`);
   await db.admin.query(`GRANT USAGE ON SCHEMA public TO "${db.roleName}"`);
   scanId = '24a5fb33-3666-4d73-8dd1-81f5e46e30e8';
   const oldStore = main.postgresStore(db.runtime());
@@ -58,7 +55,7 @@ test('a database made by main takes migrations 1 to 21, keeps what it held, and 
   await requireIsolation(db.runtime(), {accounts: true, vault: true});
 });
 
-test('main\'s own code still reads and writes the upgraded database, so going back to it loses nothing', {skip}, async () => {
+test('the pre-project code still reads and writes the upgraded database, so going back to it loses nothing', {skip}, async () => {
   const oldStore = main.postgresStore(db.runtime());
   assert.deepEqual((await oldStore.list('billing')).map(item => item.id), [scanId]);
   assert.deepEqual(await oldStore.get('billing', scanId), synthetic);
