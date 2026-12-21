@@ -1695,6 +1695,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
         '409': {description: 'The address is taken (slug_taken), a target belongs to another environment (target_taken) or the project has 20 (environment_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {description: 'Too many requests (rate_limited). Retry-After says how many seconds to wait', headers: {Retry-After: {schema: {type: integer}}}, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
   /v1/projects/{project}/environments/{environment}:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -1797,6 +1798,7 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {description: Your role does not read values, or the session owes a second factor (`factor_required`) or Verify (`verify_required`), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '404': {$ref: '#/components/responses/Hidden'}
+        '429': {description: 'Too many requests (rate_limited). Retry-After says how many seconds to wait', headers: {Retry-After: {schema: {type: integer}}}, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
     patch:
       summary: Save values
       description: >
@@ -1838,6 +1840,7 @@ paths:
         '412': {description: The revision is stale (`revision_stale`). Read again and re-apply, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '413': {description: 'The body or the environment would be over 4 MiB (too_large)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '428': {description: If-Match is missing, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {description: 'Too many requests (rate_limited). Retry-After says how many seconds to wait', headers: {Retry-After: {schema: {type: integer}}}, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
   /v1/projects/{project}/variables:
     parameters:
       - $ref: '#/components/parameters/Project'

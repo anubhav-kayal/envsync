@@ -43,6 +43,11 @@ export const rules = {
   createHandoff: {max: 30, window: 3600, block: 900},
   publicHandoff: {max: 10, window: 3600, block: 3600},
   handoffGuess: {max: 30, window: 900, block: 900},
+  // Stored values and environments, counted per person or key for every request that is allowed to get as far as the work.
+  // Reads are many (a pipeline pulls on every run), saves fewer, and a new environment is rare.
+  readValue: {max: 120, window: 60, block: 60},
+  saveValue: {max: 60, window: 60, block: 60},
+  createEnvironment: {max: 30, window: 3600, block: 900},
   // A search reads many reports, so each is counted per person, a minute at a time.
   find: {max: 120, window: 60, block: 60},
 };
