@@ -47,4 +47,8 @@ test('a key body needs a name and permissions, and an expiry within a year or no
   assert.equal(wrong({name: 'CI', permissions: ['reports:read'], expiresAt: '2028-01-05'}), 'expires');
   assert.equal(wrong({name: 'CI', permissions: ['reports:read'], expiresAt: 'tomorrow'}), 'expires');
   assert.equal(wrong({name: 'CI', permissions: ['reports:read'], expiresAt: 5}), 'expires');
+  // A service key cannot make handoffs, so it is not given that permission; a personal key can.
+  assert.deepEqual(readKeyInput({name: 'CI', permissions: ['handoffs:write']}, now).permissions, ['handoffs:write']);
+  assert.equal(readKeyInput({name: 'CI', permissions: ['handoffs:write']}, now, {service: true}).wrong, 'permissions');
+  assert.ok(readKeyInput({name: 'CI', permissions: ['reports:read']}, now, {service: true}).permissions);
 });

@@ -43,13 +43,14 @@ export const keyHint = key => key.slice(0, keyPrefix.length + 4);
  * year from now. Returns the input, or the code and title of what is wrong.
  * @param {any} input
  * @param {number} [now] milliseconds, for tests
+ * @param {{service?: boolean}} [options] service: a project service key, which cannot make handoffs, so that permission is refused
  */
-export function readKeyInput(input, now = Date.now()) {
+export function readKeyInput(input, now = Date.now(), {service = false} = {}) {
   const name = cleanName(input.name);
   if (!name) return {wrong: 'name', title: 'Use a name of 1 to 100 characters'};
   const list = input.permissions;
-  if (!Array.isArray(list) || !list.length || new Set(list).size !== list.length || !list.every(item => keyPermissions.includes(item))) {
-    return {wrong: 'permissions', title: 'Choose at least one permission, each once: ' + keyPermissions.join(', ')};
+  if (!Array.isArray(list) || !list.length || new Set(list).size !== list.length || !list.every(item => keyPermissions.includes(item)) || service && list.includes('handoffs:write')) {
+    return {wrong: 'permissions', title: 'Choose at least one permission, each once: ' + (service ? keyPermissions.filter(item => item !== 'handoffs:write') : keyPermissions).join(', ')};
   }
   let expiresAt = null;
   if (input.expiresAt !== undefined && input.expiresAt !== null) {
