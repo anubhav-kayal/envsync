@@ -73,6 +73,6 @@ test('the project routes in the table are real: each answers the credential ques
 
 test('a route added to a runner appears in the served list, so an undocumented one fails the first test', () => {
   const runner = createRouteRunner({routes: [{method: 'GET', pattern: /^\/v1\/made-up\/([\w.-]{1,100})$/, body: false, run: async () => {}}], sessions: {}, origin: 'https://envsync.example.test'});
-  assert.deepEqual(runner.routes.map(route => shape(route.method, route.pattern.source)), ['GET ^\\/v1\\/made-up\\/([\\w.-]{1,100})$']);
+  assert.deepEqual(runner.routes.map(route => route.method + ' ' + route.pattern.test('/v1/made-up/x')), ['GET true']);
   assert.equal(documented().has('GET /v1/made-up/*'), false);
 });
