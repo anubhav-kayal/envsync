@@ -92,7 +92,7 @@ export function SecondStep({onDone, onExpired}: {onDone: (joined?: Joined) => Pr
           <Button type="submit" variant="primary" disabled={waiting || digits.length < 6}>{waiting ? 'Checking…' : 'Verify and sign in'}</Button>
         </form>
       )}
-      {authenticator || recovery ? passkeyButton : null}
+      {(authenticator || recovery) && passkeyButton ? <div className="stack-form passkey-alt">{passkeyButton}</div> : null}
       <Alternatives>
         <LinkButton onClick={() => { setRecovery(!recovery); setError(null); setDigits(''); setTyped(''); }}>
           {recovery ? (authenticator ? 'Use my authenticator app instead' : 'Use my passkey instead') : authenticator ? 'I lost my authenticator: use a recovery code' : 'I lost my passkey: use a recovery code'}

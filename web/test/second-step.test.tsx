@@ -139,3 +139,11 @@ test('a browser without passkeys says so and keeps the other ways in', async () 
   assert.equal(screen.queryByRole('button', {name: 'Use a passkey'}), null);
   assert.ok(screen.getByRole('group', {name: 'Six-digit code'}));
 });
+
+test('the passkey button under the code form sits in its own row with a gap, not flush under the primary button', async () => {
+  setupPasskeys({'GET /v1/auth/second': {methods: ['authenticator', 'passkey', 'recovery']}});
+  const button = await screen.findByRole('button', {name: 'Use a passkey'});
+  assert.match(button.parentElement?.className ?? '', /\bpasskey-alt\b/);
+  const css = await (await import('node:fs/promises')).readFile('web/src/styles/pages.css', 'utf8');
+  assert.match(css, /\.passkey-alt \{[^}]*margin-top: 14px;/);
+});
