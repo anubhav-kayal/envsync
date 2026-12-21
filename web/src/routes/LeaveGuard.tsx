@@ -1,31 +1,27 @@
 import {useEffect, useRef, useState} from 'react';
 import {Button} from '../components/Button';
 import {Sheet} from '../components/Sheet';
+import {blockNavigation} from '../router';
 
 /**
  * Stops leaving a page with edits that are not stored. While `count` is above zero, a move to another address in the
- * dashboard is put back and a sheet asks first (Stay, or Leave and drop the edits), and closing or reloading the tab
+ * dashboard is held (the address is put back before any route changes) and a sheet asks first (Stay, or Leave and drop the edits), and closing or reloading the tab
  * asks through the browser's own prompt. With nothing waiting it does nothing at all.
  */
 export function LeaveGuard({count, where}: {count: number; where: string}) {
-  const here = useRef(window.location.hash);
   const allowed = useRef(false);
   const [target, setTarget] = useState<string | null>(null);
   useEffect(() => {
     if (!count) return;
-    here.current = window.location.hash;
-    const moved = () => {
-      const to = window.location.hash;
-      if (allowed.current) { allowed.current = false; here.current = to; return; }
-      if (to === here.current) return;
-      // The address is put back before anything reads it, so the page the person is on stays as it is.
-      window.history.replaceState(window.history.state, '', here.current || '#');
+    // The router asks before it changes route, so this page is still on screen, with its edits, whatever is clicked.
+    const release = blockNavigation(to => {
+      if (allowed.current) { allowed.current = false; return false; }
       setTarget(to);
-    };
+      return true;
+    });
     const closing = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
-    window.addEventListener('hashchange', moved);
     window.addEventListener('beforeunload', closing);
-    return () => { window.removeEventListener('hashchange', moved); window.removeEventListener('beforeunload', closing); };
+    return () => { release(); window.removeEventListener('beforeunload', closing); };
   }, [count]);
   const stay = () => setTarget(null);
   function leave() {

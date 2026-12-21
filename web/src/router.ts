@@ -39,9 +39,44 @@ export function matchRoute(segments: readonly string[], ...pattern: string[]): R
   return found;
 }
 
+const listeners = new Set<() => void>();
+let blocker: ((to: string) => boolean) | null = null;
+let accepted = '';
+
+// One listener for the whole page, so a guard can answer before any component sees the new address.
+function changed(): void {
+  const to = window.location.hash;
+  if (blocker && to !== accepted && blocker(to)) {
+    window.history.replaceState(window.history.state, '', accepted || '#');
+    return;
+  }
+  accepted = to;
+  for (const listener of [...listeners]) listener();
+}
+
+let listening = false;
+function listen(): void {
+  if (listening) return;
+  listening = true;
+  accepted = window.location.hash;
+  window.addEventListener('hashchange', changed);
+}
+
 function subscribe(listener: () => void): () => void {
-  window.addEventListener('hashchange', listener);
-  return () => window.removeEventListener('hashchange', listener);
+  listen();
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/**
+ * Lets a page hold the address while it has something to lose. The blocker gets the address being moved to and answers
+ * true to keep the person where they are (the address is put back and no route changes). Returns the way to stop blocking.
+ */
+export function blockNavigation(blocks: (to: string) => boolean): () => void {
+  listen();
+  accepted = window.location.hash;
+  blocker = blocks;
+  return () => { if (blocker === blocks) blocker = null; };
 }
 
 /** The current route; the component re-renders when the fragment changes. */

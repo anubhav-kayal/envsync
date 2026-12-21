@@ -2,6 +2,8 @@ import {act, fireEvent, render, screen, waitFor, within} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ToastProvider} from '../src/components/Toast';
+import {useRoute} from '../src/router';
+import {LeaveGuard} from '../src/routes/LeaveGuard';
 import {Project} from '../src/routes/Project';
 import {ReauthProvider} from '../src/routes/Reauth';
 import {withServices} from '../test-support/fake';
@@ -65,4 +67,15 @@ test('closing the tab with edits waiting asks through the browser', async () => 
   const closing = new Event('beforeunload', {cancelable: true});
   window.dispatchEvent(closing);
   assert.equal(closing.defaultPrevented, true);
+});
+
+test('a router that listens to the address never shows the new page while the question is open', async () => {
+  function Probe() { return <><p data-testid="route">{useRoute().segments.join('/')}</p><LeaveGuard count={2} where="staging" /></>; }
+  window.location.hash = '#/here';
+  render(<Probe />);
+  await move('#/there');
+  assert.equal(screen.getByTestId('route').textContent, 'here');
+  assert.equal(window.location.hash, '#/here');
+  fireEvent.click(await screen.findByRole('button', {name: 'Leave and drop 2 edits'}));
+  await waitFor(() => assert.equal(screen.getByTestId('route').textContent, 'there'));
 });
