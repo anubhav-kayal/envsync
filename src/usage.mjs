@@ -14,6 +14,7 @@ const commands = {
   snapshots: ['--address URL --project NAME [--id UUID]', 'List or retrieve project inventory snapshots.'],
   inventory: ['--config FILE', 'Collect metadata from a supported provider, including an EnvSync vault environment (provider "envsync").'],
   search: ['NAME --address URL --project NAME [--json]', 'Find variable names that contain NAME in a project, with their state in each environment. Needs ENVSYNC_ACCESS_KEY.'],
+  handoff: ['(create [--file FILE] [--lifetime 5m..24h] [--single-open] --address URL | open [--out FILE] [--address URL])', 'Share a short text through a temporary link. It is sealed here and the server never sees the key. create reads the text from --file or standard input and needs a personal key with handoffs:write in ENVSYNC_ACCESS_KEY; open reads the link from standard input or ENVSYNC_HANDOFF_LINK and prints the text or writes it to a new owner-only file.'],
   pull: ['--address URL --project NAME --environment SLUG [--out FILE]', 'Write an environment\'s stored values as dotenv to standard output or a new owner-only file. Needs ENVSYNC_ACCESS_KEY.'],
   push: ['--address URL --project NAME --environment SLUG --file DOTENV [--apply] [--json]', 'Show which names a dotenv file would add or overwrite in an environment, and store them only with --apply. Needs ENVSYNC_ACCESS_KEY.'],
   policy: ['--address URL --project NAME [--patch FILE --if-version N]', 'Read or edit the shared project policy.'],

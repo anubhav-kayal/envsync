@@ -26,7 +26,7 @@ export function environmentUrl({address, project, environment, key}, route = '/v
 }
 
 /** Reads a JSON answer of at most `limit` bytes. A body that is not JSON is named, never quoted. */
-async function readJson(response, limit) {
+export async function readJson(response, limit) {
   const chunks = [];
   let size = 0;
   try {

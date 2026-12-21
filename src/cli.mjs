@@ -13,6 +13,7 @@ import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolic
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {environmentFromInput, runtimeEnvironment, runChild} from './runtime.mjs';
 import {formatDotenv, readsBackInNode} from './dotenv.mjs';
+import {createHandoffLink, openHandoffLink, readLifetime} from './handoff-client.mjs';
 import {envsyncInventory, pushEntries, pushPlan, readDotenvFile, readNames, readValues, saveValues, searchNames, writeNewFile} from './vault-client.mjs';
 import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
@@ -66,6 +67,7 @@ async function run(command, args) {
     history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
     search: {address: {type: 'string'}, project: {type: 'string'}},
+    handoff: {address: {type: 'string'}, file: {type: 'string'}, lifetime: {type: 'string'}, 'single-open': {type: 'boolean'}, out: {type: 'string'}},
     pull: {address: {type: 'string'}, project: {type: 'string'}, environment: {type: 'string'}, out: {type: 'string'}},
     push: {address: {type: 'string'}, project: {type: 'string'}, environment: {type: 'string'}, file: {type: 'string'}, apply: {type: 'boolean'}},
     deployments: {address: {type: 'string'}, project: {type: 'string'}},
@@ -89,7 +91,7 @@ async function run(command, args) {
   const childArgs = separator < 0 ? [] : args.slice(separator + 1);
   if (command === 'run' && !childArgs.length) throw new EnvSyncError('Expected a command after --.');
   const parsedArgs = parseArgs({
-    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access', 'search'].includes(command),
+    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access', 'search', 'handoff'].includes(command),
   });
   // The option set depends on the command, so the parser cannot infer a type for the values.
   const values = /** @type {Record<string, any>} */ (parsedArgs.values);
@@ -189,6 +191,24 @@ async function run(command, args) {
     if (inexact.length) console.error('EnvSync: Node\'s own --env-file would read these differently, because the value holds a carriage return or a quote mix no single form carries: ' + inexact.join(', '));
     if (text.includes('`')) console.error('EnvSync: a value holds or is written with a backtick. Load this file with a dotenv loader or run --pull; a shell that sources it would run that text as a command.');
     if (values.out) console.error('EnvSync: wrote ' + entries.length + ' variable(s) to ' + JSON.stringify(values.out) + ' (owner-only).');
+    return 0;
+  }
+
+  if (command === 'handoff') {
+    const action = positionals[0];
+    if (positionals.length !== 1 || !['create', 'open'].includes(action)) throw new EnvSyncError('Use handoff create or handoff open.');
+    // Text and links come from a file, standard input or the environment, never from an option, so they are not in a process list.
+    if (action === 'create') {
+      const text = values.file ? input(values.file) : inputStdin();
+      const made = await createHandoffLink({address: values.address, key: process.env.ENVSYNC_ACCESS_KEY ?? '', text, lifetime: readLifetime(values.lifetime), singleOpen: values['single-open'] === true});
+      console.log(made.link);
+      console.error('EnvSync: the link works until ' + made.expiresAt + (values['single-open'] ? ' and opens once' : '') + '. Send it only to the person who should read it.');
+      return 0;
+    }
+    const link = (process.env.ENVSYNC_HANDOFF_LINK ?? inputStdin()).trim();
+    const text = await openHandoffLink({link, address: values.address});
+    if (values.out) writeNewFile(values.out, text);
+    else process.stdout.write(text);
     return 0;
   }
 
