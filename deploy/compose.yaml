@@ -39,6 +39,7 @@ services:
       ENVSYNC_ACCOUNTS: ${ENVSYNC_ACCOUNTS:-}
       ENVSYNC_ORIGIN: ${ENVSYNC_ORIGIN:-}
       ENVSYNC_SIGNUP: ${ENVSYNC_SIGNUP:-}
+      ENVSYNC_PUBLIC_HANDOFF: ${ENVSYNC_PUBLIC_HANDOFF:-}
       ENVSYNC_PROJECTS_FILE: /config/projects.json
     volumes: *credentials
     ports:

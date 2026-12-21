@@ -13,6 +13,7 @@ EnvSync is a CLI-first configuration review tool. The optional PostgreSQL servic
 | Drift and history | Scoped inventories, expiring drift approvals, contract diffs, deployment event correlation and shared ingestion from protected jobs | Live hosted deployment checks and continuous provider-event ingestion |
 | Shared dashboard | Project-scoped reports, snapshots, policies, OIDC project roles, CLI membership grants and revocations, organization/workspace labels, restricted PostgreSQL role | Dynamic membership administration and fuller audit activity |
 | Diagnosis and production readiness | Deterministic redacted recipes, live restore drill, deployment templates, build provenance workflow | Broader diagnostic recipes, running Kubernetes and IdP checks, independent review |
+| Accounts, vault and sharing | Organizations, workspaces and projects with five roles, invitations, second factors and passkeys, access keys, the stored-values vault with `pull`, `push`, `run --pull` and `search`, handoffs (temporary sealed links), full activity record, rate limits, an API description checked against the served routes, and an upgrade from main rehearsed with a way back | Live multi-instance and load evidence, independent review of the sealing and row isolation, a browser pass at 375 pixels with a screen reader on the new screens |
 | Distribution | CLI tarball, checksum, clean-install test, SBOM, attestation workflow | Trusted hosted provenance run, public release, registry ownership, maintainer-approved licensing |
 
 ## Verification boundaries
@@ -43,6 +44,8 @@ Update this table as evidence arrives. Record the source revision, provider conf
 - [Release workflow](releasing.md)
 - [Self-hosting](self-hosting.md)
 - [Access keys](access-keys.md)
+- [The vault from the command line](vault-cli.md)
+- [Handoffs](handoffs.md)
 - [Recovery procedure](recovery.md)
 
 A readiness report gives evidence for one input and target at a point in time. Deployment behavior requires separate verification.

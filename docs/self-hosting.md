@@ -62,6 +62,7 @@ By default EnvSync behaves as before: project credentials from the projects file
 | `ENVSYNC_ORIGIN` | accounts mode | The address people use, such as `https://envsync.example.org`. Scheme, host and optional port only. It must be `https`, or `http` on `localhost` or a loopback address for development |
 | `ENVSYNC_TRUSTED_PROXIES` | accounts mode | As above: a list of proxy addresses or CIDR ranges, or `none`. Accounts mode refuses to start without it, because sign-in limits need the caller's address |
 | `ENVSYNC_SIGNUP` | optional | `invite` (default) or `open`; who may create an account |
+| `ENVSYNC_PUBLIC_HANDOFF` | optional | `true` lets a handoff be made without an account (ten an hour for one address); off by default. See [handoffs](handoffs.md) |
 | `ENVSYNC_VAULT` | to switch on | `true` or `false` (empty means `false`). Stores values, sealed with the key file. Needs accounts mode, `ENVSYNC_KEYS_FILE` and `ENVSYNC_REQUIRE_RLS=true`, and refuses to start without them or when the database role can bypass row-level security. Run `migrate` with it set too. `deploy/compose.vault.yaml` is the Compose overlay |
 | `ENVSYNC_KEYS_FILE` | optional | Path to the key file, `{"active": "k1", "keys": {"k1": "<32 random bytes in base64>"}}`. It seals authenticator secrets; without it accounts mode starts with authenticator setup off |
 
