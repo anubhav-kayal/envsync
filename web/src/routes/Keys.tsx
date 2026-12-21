@@ -92,7 +92,7 @@ export function Keys({project, title, purpose}: {project?: string; title: string
           toast({message: 'The key is made. Copy it now.'});
         })}>
         <Field label="Name" name="name" maxLength={100} autoComplete="off" value={name} onChange={event => setName(event.target.value)} hint="What it is used for, such as the pipeline that publishes." />
-        <Choices legend="What it may do" options={permissionOptions} chosen={chosen} onChange={setChosen}
+        <Choices legend="What it may do" options={project ? permissionOptions.filter(option => option.value !== 'handoffs:write') : permissionOptions} chosen={chosen} onChange={setChosen}
           hint={project ? 'A service key reaches this project only.' : 'A personal key never reaches more than you do, whatever you choose here.'} />
         <Field label="Expires on" name="expires" type="date" min={day(1)} max={day(365)} value={expires} onChange={event => setExpires(event.target.value)} hint="Optional. Up to one year ahead. Leave empty for no expiry." />
       </SheetForm>
