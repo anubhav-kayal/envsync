@@ -4,6 +4,7 @@ import {readFileSync, statSync, writeFileSync} from 'node:fs';
 import {parseDotenv} from './dotenv.mjs';
 import {EnvSyncError} from './errors.mjs';
 import {serverFailure, serverRequest, serverUrl} from './provider.mjs';
+import {keyPattern} from './scan.mjs';
 import {entryBytes, maxDotenvBytes, maxEnvironmentBytes, maxKeys, maxResponseBytes, maxValueLength, nameShape} from './vault-limits.mjs';
 
 const projectShape = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -187,4 +188,53 @@ export async function saveValues(where, revision, entries, request = fetch) {
   const body = await readJson(response, 64 * 1024);
   if (!isObject(body) || !Number.isSafeInteger(body.revision) || !Number.isSafeInteger(body.keys)) throw new EnvSyncError('The EnvSync server sent an answer this version does not read.');
   return {revision: body.revision, keys: body.keys};
+}
+
+/**
+ * The live key list of a vault environment as an inventory snapshot, for doctor, guard and drift: names only, no value is
+ * read. Names a contract cannot declare (dots, hyphens) never come back from the server, and any that did would make the
+ * snapshot incomplete here.
+ * @param {{address: string, project: string, environment: string, scope?: string}} config
+ * @param {string} key
+ * @param {typeof fetch} [request]
+ */
+export async function envsyncInventory(config, key, request = fetch) {
+  const scope = config.scope === undefined ? '' : '?scope=' + encodeURIComponent(config.scope);
+  const response = await serverRequest(request, environmentUrl({...config, key}, '/inventory' + scope), {
+    headers: {authorization: 'Bearer ' + key, accept: 'application/json'}, redirect: 'error', signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) await serverFailure(response, 'Could not read the environment\'s names.');
+  const body = await readJson(response, maxResponseBytes);
+  if (!isObject(body) || typeof body.scope !== 'string' || !Array.isArray(body.keys) || body.keys.some(name => typeof name !== 'string')
+    || typeof body.observedAt !== 'string' || !Number.isFinite(Date.parse(body.observedAt))) throw new EnvSyncError('The EnvSync server sent an inventory this version does not read.');
+  const keys = [...new Set(body.keys.filter(name => keyPattern.test(name)))].sort();
+  return {scope: body.scope, observedAt: new Date(body.observedAt).toISOString(), complete: body.complete === true && keys.length === body.keys.length, keys};
+}
+
+/**
+ * Searches the variable names of one project for part of a name (letters, digits and underscores, any case), with the
+ * state of each in every environment. The answer is the project's variables view, which never holds a value.
+ * @param {{address: string, project: string, key: string}} where
+ * @param {string} name
+ * @param {typeof fetch} [request]
+ */
+export async function searchNames({address, project, key}, name, request = fetch) {
+  if (typeof name !== 'string' || !/^[A-Za-z0-9_]{1,100}$/.test(name)) throw new EnvSyncError('Search for 1 to 100 letters, digits or underscores.');
+  if (!key) throw new EnvSyncError('Set ENVSYNC_ACCESS_KEY to an access key.');
+  if (typeof project !== 'string' || !projectShape.test(project) || ['.', '..'].includes(project)) throw new EnvSyncError('Select a project with --project.');
+  const url = serverUrl(address, '/v1/projects/' + project + '/variables');
+  url.searchParams.set('name', name);
+  const response = await serverRequest(request, url, {
+    headers: {authorization: 'Bearer ' + key, accept: 'application/json'}, redirect: 'error', signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) await serverFailure(response, 'The search failed.');
+  const body = await readJson(response, maxResponseBytes);
+  if (!isObject(body) || !Array.isArray(body.items) || !Array.isArray(body.environments) || !Number.isSafeInteger(body.total)) throw new EnvSyncError('The EnvSync server sent a search answer this version does not read.');
+  return {
+    environments: body.environments.map(String), total: body.total,
+    items: body.items.map(item => ({
+      key: String(item.key), state: String(item.state),
+      cells: Object.fromEntries(Object.entries(item.cells ?? {}).map(([environment, cell]) => [environment, cell?.status ?? null])),
+    })),
+  };
 }

@@ -13,7 +13,7 @@ import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolic
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {environmentFromInput, runtimeEnvironment, runChild} from './runtime.mjs';
 import {formatDotenv, readsBackInNode} from './dotenv.mjs';
-import {pushEntries, pushPlan, readDotenvFile, readNames, readValues, saveValues, writeNewFile} from './vault-client.mjs';
+import {envsyncInventory, pushEntries, pushPlan, readDotenvFile, readNames, readValues, saveValues, searchNames, writeNewFile} from './vault-client.mjs';
 import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import {EnvSyncError, parseJson} from './errors.mjs';
@@ -65,6 +65,7 @@ async function run(command, args) {
     diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
     history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
+    search: {address: {type: 'string'}, project: {type: 'string'}},
     pull: {address: {type: 'string'}, project: {type: 'string'}, environment: {type: 'string'}, out: {type: 'string'}},
     push: {address: {type: 'string'}, project: {type: 'string'}, environment: {type: 'string'}, file: {type: 'string'}, apply: {type: 'boolean'}},
     deployments: {address: {type: 'string'}, project: {type: 'string'}},
@@ -88,7 +89,7 @@ async function run(command, args) {
   const childArgs = separator < 0 ? [] : args.slice(separator + 1);
   if (command === 'run' && !childArgs.length) throw new EnvSyncError('Expected a command after --.');
   const parsedArgs = parseArgs({
-    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access'].includes(command),
+    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access', 'search'].includes(command),
   });
   // The option set depends on the command, so the parser cannot infer a type for the values.
   const values = /** @type {Record<string, any>} */ (parsedArgs.values);
@@ -190,6 +191,19 @@ async function run(command, args) {
     return 0;
   }
 
+  if (command === 'search') {
+    if (positionals.length !== 1) throw new EnvSyncError('Search for one name, or part of one.');
+    const found = await searchNames({address: values.address, project: values.project, key: process.env.ENVSYNC_ACCESS_KEY ?? ''}, positionals[0] ?? '');
+    if (values.json) console.log(JSON.stringify({version: 1, ...found}, null, 2));
+    else {
+      for (const item of found.items) {
+        console.log(item.key.padEnd(32) + item.state.padEnd(10) + Object.entries(item.cells).map(([environment, status]) => environment + ': ' + (status ?? 'not tracked')).join('  '));
+      }
+      console.log(found.items.length + ' of ' + found.total + ' name(s) in ' + values.project + ' match.');
+    }
+    return 0;
+  }
+
   if (command === 'push') {
     const where = {address: values.address, project: values.project, environment: values.environment, key: process.env.ENVSYNC_ACCESS_KEY ?? ''};
     // The file is read and checked first, so a file that is wrong never reaches the server.
@@ -214,6 +228,7 @@ async function run(command, args) {
     let result;
     if (provider === 'aws-secrets-manager') result = awsInventory(config);
     else if (['gcp-secret-manager', 'azure-key-vault'].includes(provider)) result = cloudInventory(config);
+    else if (provider === 'envsync') result = await envsyncInventory(config, process.env.ENVSYNC_ACCESS_KEY ?? '');
     else if (['openbao', 'vault'].includes(provider)) result = await openBaoInventory(config, process.env.ENVSYNC_PROVIDER_TOKEN);
     else throw new EnvSyncError('Unknown inventory provider.');
     console.log(JSON.stringify(result, null, 2));
