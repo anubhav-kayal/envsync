@@ -6,7 +6,7 @@ import {acceptInvitation, invitationDigest, invitationUsable} from './invitation
 import {claimOrganizations} from './organizations.mjs';
 import {checkPassword, PasswordBusy, PasswordRejected} from './passwords.mjs';
 import {FactorsUnavailable} from './factors.mjs';
-import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem, returnRoute, sessionCookie, sessionCookieName} from './sessions.mjs';
+import {changeProblem, clearedSessionCookie, newToken, readCookie, recentProblem, returnRoute, sessionCookie, sessionCookieName, verifiedProblem} from './sessions.mjs';
 
 /** The address as people type it: trimmed and lower-case. Null when it cannot be an email address. */
 export function normalizeEmail(text) {
@@ -545,6 +545,19 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
     signup,
     /** The origin every cookie-authenticated change must come from. */
     origin,
+    /**
+     * What this session still owes before it may read stored values: null when nothing, or the answer to give. Everyone
+     * reading values must have a second factor and have passed it (Verify) on this session within ten minutes.
+     * An access key is not a session and never comes here.
+     */
+    async valuesProblem(request) {
+      const session = await sessions.find(readCookie(request, sessionCookieName));
+      if (!session) return {status: 401, code: 'signin', title: 'Sign in to continue'};
+      if (!factors || !await factors.hasFactor(session.userId)) {
+        return {status: 403, code: 'factor_required', title: 'Set up a second factor to read stored values'};
+      }
+      return verifiedProblem(/** @type {{verifiedUntil?: Date | string | null}} */ (session));
+    },
     /** The signed-in person's id for a request's session cookie, or null. */
     async userOf(request) {
       const session = await sessions.find(readCookie(request, sessionCookieName));

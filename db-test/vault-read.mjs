@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
-import {sessionCookieName, tokenDigest} from '../src/server/sessions.mjs';
+import {postgresSessions, sessionCookieName, tokenDigest} from '../src/server/sessions.mjs';
 import {stopAll} from './lib/accounts-server.mjs';
 import {inDatabase, inLogs, newCanary} from './lib/canary.mjs';
 import {metricsToken, vaultFixture} from './lib/vault-fixture.mjs';
@@ -105,6 +105,55 @@ test('an access key needs values:read and never reaches further than its owner, 
   assert.equal((await withKey(reports)).status, 403);
   assert.equal((await withKey(reports, '?format=names')).status, 200, 'names need only reports:read');
   assert.equal((await withKey(viewers)).status, 403, 'a viewer\'s key cannot read what a viewer cannot');
+});
+
+test('a person reads values only with a second factor that passed Verify on this session in the last ten minutes', async () => {
+  await fixture.db.admin.query("UPDATE envsync_sessions SET verified_until = NULL");
+  await fixture.db.admin.query("UPDATE envsync_users SET has_factor = false");
+  const none = await get('maintainer');
+  assert.equal(none.status, 403);
+  assert.equal((await none.json()).code, 'factor_required');
+  await fixture.db.admin.query("UPDATE envsync_users SET has_factor = true WHERE id = 'maintainer'");
+  const unverified = await get('maintainer');
+  assert.equal(unverified.status, 403);
+  assert.equal((await unverified.json()).code, 'verify_required');
+  await verify('maintainer');
+  assert.equal((await get('maintainer')).status, 200);
+  const other = await postgresSessions(fixture.store).create('maintainer');
+  app.jar.clear();
+  app.jar.set(sessionCookieName, other);
+  assert.equal((await app.get(values(env.slug))).status, 403, 'verifying one session leaves another locked');
+  await verify('maintainer', "now() - interval '1 second'");
+  assert.equal((await get('maintainer')).status, 403, 'a check that has run out');
+  assert.equal((await get('maintainer', '?format=names')).status, 200, 'names never need Verify');
+  await verify('maintainer');
+});
+
+test('a failed activity write returns no values', async () => {
+  const role = '"' + fixture.db.roleName + '"';
+  await fixture.db.admin.query(`REVOKE INSERT ON envsync_activity FROM ${role}`);
+  let answer = new Response(null);
+  const logged = await inLogs(canary, async () => { answer = await get('maintainer'); });
+  await fixture.db.admin.query(`GRANT INSERT ON envsync_activity TO ${role}`);
+  assert.equal(answer.status, 500);
+  const text = await answer.text();
+  assert.equal(text.includes(canary), false);
+  assert.equal(text.includes('DATABASE_URL'), false);
+  assert.equal(logged, false);
+  assert.equal((await get('maintainer')).status, 200, 'and works again once recording does');
+});
+
+test('a ciphertext moved to another row fails to open, and nothing is sent', async () => {
+  const other = await fixture.make('Staging');
+  await fixture.values.save('billing', other.slug, /** @type {any} */ ({sets: [['DATABASE_URL', 'staging-value']], renames: [], removes: []}), null, {kind: 'person', id: 'maintainer', label: 'maintainer'});
+  const [moved] = await fixture.rows(other.slug);
+  const original = (await fixture.rows(env.slug))[0];
+  await fixture.db.admin.query('UPDATE envsync_values SET sealed = $1 WHERE environment_id = $2 AND key = $3', [moved.sealed, original.environment_id, original.key]);
+  const answer = await get('maintainer');
+  await fixture.db.admin.query('UPDATE envsync_values SET sealed = $1 WHERE environment_id = $2 AND key = $3', [original.sealed, original.environment_id, original.key]);
+  assert.equal(answer.status, 500);
+  assert.equal((await answer.text()).includes('staging-value'), false);
+  assert.equal((await get('maintainer')).status, 200);
 });
 
 test('a stored value appears nowhere but in the answer to a permitted read', async () => {

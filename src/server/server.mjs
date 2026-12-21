@@ -184,6 +184,8 @@ export function application({
       }
       // A project deleted from the dashboard stays deleted, whatever its file credentials still say.
       if (fileRole && directory?.acceptsFileCredentials && !await directory.acceptsFileCredentials(project)) fileRole = null;
+      // A person's session, as opposed to a key, owes a second factor before it reads stored values.
+      let viaSession = false;
       let decision = fileRole ? authorize({kind: 'file_credential', role: fileRole, project}, action, resource) : 'signin';
       /** @type {import('./principal.mjs').Principal | null} */
       let principal = decision === 'allow' ? filePrincipal(/** @type {'reader' | 'writer' | 'maintainer'} */ (fileRole)) : null;
@@ -211,7 +213,10 @@ export function application({
           const found = await directory.roleOf(userId, project);
           const verdict = authorize({kind: 'person', role: found?.role ?? null}, action, resource);
           decision = verdict;
-          if (verdict === 'allow') principal = personPrincipal(userId, found?.name);
+          if (verdict === 'allow') {
+            principal = personPrincipal(userId, found?.name);
+            viaSession = true;
+          }
         }
       }
       if (decision !== 'allow') {
@@ -234,6 +239,10 @@ export function application({
       if (policy) {
         const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
         return await servePolicy({request, response, project, store, reply, problem, parseBody, principal, address});
+      }
+      if (viaSession && action === 'values.read' && accounts) {
+        const owed = await accounts.valuesProblem(request);
+        if (owed) return problem(response, owed.status, owed.title, {}, owed.code);
       }
       if (environment && vault) {
         const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
