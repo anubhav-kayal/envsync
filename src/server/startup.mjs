@@ -1,4 +1,5 @@
-import {grantStatements, migrations, quoteRole, runtimeGrants} from './migrations.mjs';
+import {ConfigError, grantStatements, migrations, quoteRole, runtimeGrants} from './migrations.mjs';
+import {verifyRestrictedRole} from './store.mjs';
 
 /**
  * Checks what the server needs from its database role and returns plain
@@ -41,4 +42,19 @@ export async function startupProblems(pool, steps = migrations, {accounts = fals
     if (pending.length) problems.push('Database migrations ' + pending.join(', ') + ' have not been applied. ' + withRole + '.');
   }
   return problems;
+}
+
+/**
+ * Checks that the database role cannot bypass row-level security. The vault requires it, so there a role that can
+ * stops startup with a message the operator can act on; otherwise the plain failure of verifyRestrictedRole stands.
+ * @param {Parameters<typeof verifyRestrictedRole>[0]} pool
+ * @param {{accounts?: boolean, vault?: boolean}} options
+ */
+export async function requireIsolation(pool, {accounts = false, vault = false} = {}) {
+  try {
+    await verifyRestrictedRole(pool, {accounts});
+  } catch (error) {
+    if (!vault) throw error;
+    throw new ConfigError('The vault will not start: the database role can bypass row-level security. Run the server as a login role that owns nothing and is neither a superuser nor BYPASSRLS (see deploy/accounts-role.sql).');
+  }
 }

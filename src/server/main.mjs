@@ -17,9 +17,9 @@ import {prepareKeys} from './key-checks.mjs';
 import {ConfigError, migrate} from './migrations.mjs';
 import {OperatorError, runOperator} from './operator.mjs';
 import {checkOidcOrigin, readSettings} from './settings.mjs';
-import {startupProblems} from './startup.mjs';
+import {requireIsolation, startupProblems} from './startup.mjs';
 import {bundleMissingMessage, loadBundle} from './web-assets.mjs';
-import {postgresStore, verifyRestrictedRole} from './store.mjs';
+import {postgresStore} from './store.mjs';
 
 async function start() {
   const {DATABASE_URL, ADMIN_DATABASE_URL, ENVSYNC_REQUIRE_RLS, ENVSYNC_RUNTIME_ROLE, ENVSYNC_PROJECTS_FILE, HOST = '127.0.0.1', PORT = '8080'} = process.env;
@@ -64,11 +64,11 @@ async function start() {
     for (const line of problems) console.error('EnvSync: ' + line);
     process.exit(1);
   }
-  if (ENVSYNC_REQUIRE_RLS === 'true') await verifyRestrictedRole(pool, {accounts: settings.accounts});
+  if (ENVSYNC_REQUIRE_RLS === 'true' || settings.vault) await requireIsolation(pool, {accounts: settings.accounts, vault: settings.vault});
   const {trustedProxies} = settings;
   const store = postgresStore(pool);
   // The key file seals authenticator secrets. Without one, accounts mode runs with authenticator setup off.
-  const keyring = settings.accounts ? await prepareKeys(store, {path: process.env.ENVSYNC_KEYS_FILE ?? ''}) : null;
+  const keyring = settings.accounts ? await prepareKeys(store, {path: process.env.ENVSYNC_KEYS_FILE ?? '', vault: settings.vault}) : null;
   if (settings.accounts && !keyring) console.log('EnvSync has no key file, so authenticator setup is off. Set ENVSYNC_KEYS_FILE to turn it on.');
   // Projects in the file become projects in the database once, without credentials; see seedProjects.
   if (settings.accounts && projectsText) {

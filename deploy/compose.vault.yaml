@@ -1,0 +1,21 @@
+# The vault (stored values) on top of compose.yaml and compose.accounts.yaml:
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.accounts.yaml -f deploy/compose.vault.yaml up --build
+#
+# Needs ENVSYNC_KEYS_PATH, the path of the key file on this host. Make the key file with two lines of work: 32 random bytes
+# per key in base64 (`openssl rand -base64 32`), in {"active": "k1", "keys": {"k1": "<key>"}}. Keep it out of the database
+# backup and out of Git: the vault cannot open without it, and losing it loses every stored value.
+# The file must be readable by the user the container runs as, and by nobody else.
+services:
+  migrate:
+    environment:
+      ENVSYNC_VAULT: "true"
+  app:
+    environment:
+      ENVSYNC_VAULT: "true"
+      ENVSYNC_KEYS_FILE: /run/secrets/envsync_keys
+    secrets:
+      - envsync_keys
+secrets:
+  envsync_keys:
+    file: ${ENVSYNC_KEYS_PATH:?set ENVSYNC_KEYS_PATH to the key file on this host}

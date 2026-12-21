@@ -1,6 +1,6 @@
 # Self-hosted metadata preview
 
-The service stores scan results and serves a configuration dashboard. It accepts only structured metadata. Secret values, provider credentials, and application source remain with the producer.
+The service stores scan results and serves a configuration dashboard. It stores names and evidence. If the operator turns on the vault (`ENVSYNC_VAULT=true`, see below), it also stores values that people put there, encrypted with a key kept outside the database; reports, activity, metrics and logs never contain values. Provider credentials and application source remain with the producer.
 
 ## Start the preview
 
@@ -62,6 +62,7 @@ By default EnvSync behaves as before: project credentials from the projects file
 | `ENVSYNC_ORIGIN` | accounts mode | The address people use, such as `https://envsync.example.org`. Scheme, host and optional port only. It must be `https`, or `http` on `localhost` or a loopback address for development |
 | `ENVSYNC_TRUSTED_PROXIES` | accounts mode | As above: a list of proxy addresses or CIDR ranges, or `none`. Accounts mode refuses to start without it, because sign-in limits need the caller's address |
 | `ENVSYNC_SIGNUP` | optional | `invite` (default) or `open`; who may create an account |
+| `ENVSYNC_VAULT` | to switch on | `true` or `false` (empty means `false`). Stores values, sealed with the key file. Needs accounts mode, `ENVSYNC_KEYS_FILE` and `ENVSYNC_REQUIRE_RLS=true`, and refuses to start without them or when the database role can bypass row-level security. Run `migrate` with it set too. `deploy/compose.vault.yaml` is the Compose overlay |
 | `ENVSYNC_KEYS_FILE` | optional | Path to the key file, `{"active": "k1", "keys": {"k1": "<32 random bytes in base64>"}}`. It seals authenticator secrets; without it accounts mode starts with authenticator setup off |
 
 In accounts mode the projects file is optional. A missing or invalid setting stops startup with a message naming it.

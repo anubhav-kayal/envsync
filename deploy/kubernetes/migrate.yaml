@@ -30,6 +30,9 @@ spec:
             # gets access to the people and session tables.
             - name: ENVSYNC_ACCOUNTS
               value: ""
+            # Set to "true" together with the Deployment's ENVSYNC_VAULT so the runtime role also gets the vault tables.
+            - name: ENVSYNC_VAULT
+              value: ""
             - name: ENVSYNC_PROJECTS_FILE
               value: /config/projects.json
           securityContext:

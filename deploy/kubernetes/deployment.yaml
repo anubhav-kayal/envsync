@@ -52,6 +52,10 @@ spec:
             # (mount a Secret there). Empty keeps authenticator setup off.
             - name: ENVSYNC_KEYS_FILE
               value: ""
+            # The vault (stored values): "true" needs accounts mode, the key file above and ENVSYNC_REQUIRE_RLS.
+            # Set it on the migrate Job too, so the runtime role gets the vault tables.
+            - name: ENVSYNC_VAULT
+              value: ""
           volumeMounts:
             - mountPath: /config
               name: project-credentials
