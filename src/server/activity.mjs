@@ -104,3 +104,20 @@ export function recordAccountEvent(client, userId, event) {
     VALUES (NULL, NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
   [userId, actor.kind, actor.id, actor.label, action, subject.kind, subject.id, subject.label ?? null, detail, address]);
 }
+
+/**
+ * Records an event of a project (a stored value read, an environment made) in the transaction that makes the change.
+ * `client` must have the project scope set. The row also names the project's organization, so the organization's
+ * ledger shows it. Never put a value in `detail`.
+ * @param {import('pg').PoolClient} client
+ * @param {string} project
+ * @param {ActivityEvent} event
+ */
+export function recordProjectEvent(client, project, event) {
+  const {actor, action, subject, detail = {}, address = null} = event;
+  return client.query(`INSERT INTO envsync_activity(organization_id, project, user_id, actor_kind, actor_id, actor_label, action,
+      subject_kind, subject_id, subject_label, detail, address)
+    SELECT (SELECT organization_id FROM envsync_projects WHERE id = $1), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11`,
+  [project, actor.kind === 'person' ? actor.id : null, actor.kind, actor.id, actor.label, action,
+    subject.kind, subject.id, subject.label ?? null, detail, address]);
+}
