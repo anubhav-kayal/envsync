@@ -12,7 +12,7 @@ import {useServices} from '../services';
 import type {StoredEnvironment} from '../types';
 import {nameShape, maxValueLength} from '../../../src/vault-limits.mjs';
 import {PendingRail} from './PendingRail';
-import {ReviewSheet} from './ReviewSheet';
+import {Conflict, ReviewSheet} from './ReviewSheet';
 import type {Pending} from './PendingRail';
 import {useAct} from './useAct';
 
@@ -40,19 +40,22 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
   const [draft, setDraft] = useState('');
   const [label, setLabel] = useState('');
   const [revision, setRevision] = useState(env.revision);
+  const [stamps, setStamps] = useState<Record<string, string>>({});
   const [reviewing, setReviewing] = useState(false);
 
+  /** Reads the names again with when each was stored, and keeps them as what this page has seen. */
+  const readNames = useCallback(async () => {
+    const data = await call<{revision?: number; names: (string | {name: string; updatedAt?: string})[]}>('GET', path + '?format=names');
+    const listed = data.names.map(item => typeof item === 'string' ? {name: item} : item);
+    return {names: listed.map(item => item.name).sort(), revision: data.revision ?? env.revision,
+      stamps: Object.fromEntries(listed.flatMap(item => item.updatedAt ? [[item.name, item.updatedAt]] : []))};
+  }, [call, path, env.revision]);
+  const adopt = useCallback((seen: Awaited<ReturnType<typeof readNames>>) => { setNames(seen.names); setRevision(seen.revision); setStamps(seen.stamps); }, []);
   useEffect(() => {
     let current = true;
-    call<{revision?: number; names: (string | {name: string})[]}>('GET', path + '?format=names').then(
-      data => {
-        if (!current) return;
-        setNames(data.names.map(item => typeof item === 'string' ? item : item.name).sort());
-        setRevision(data.revision ?? env.revision);
-      },
-      error => { if (current) setProblem(explain(error)); });
+    readNames().then(seen => { if (current) adopt(seen); }, error => { if (current) setProblem(explain(error)); });
     return () => { current = false; };
-  }, [call, path, env.revision]);
+  }, [readNames, adopt]);
 
   const forget = useCallback(() => { setValues(null); setShown([]); }, []);
   useEffect(() => {
@@ -81,21 +84,41 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
       setProblem(explain(error));
     }
   }
-  /** Stores every waiting change at the revision this page last saw. The server writes nothing if it moved. */
-  async function store() {
+  /**
+   * Stores the waiting changes except `dropped`, whose names keep what is stored, at the revision this page last saw.
+   * The server writes nothing if it moved; then the names are read again and the Conflict names the waiting changes whose
+   * names someone else stored since this page read them. Nothing here reads a value.
+   */
+  async function store(dropped: string[]) {
+    const kept = Object.entries(pending).filter(([name]) => !dropped.includes(name));
     const set: Record<string, string> = {};
     const remove: string[] = [];
-    for (const [name, change] of Object.entries(pending)) {
+    for (const [name, change] of kept) {
       if (change.kind === 'set') set[name] = change.value; else remove.push(name);
     }
-    const count = Object.keys(pending).length;
+    const count = kept.length;
     await act(async () => {
-      const saved = await call<{revision: number}>('PATCH', path, {...(Object.keys(set).length && {set}), ...(remove.length && {remove})}, {'If-Match': '"' + revision + '"'});
-      setRevision(saved.revision);
-      setPending({});
-      forget();
-      toast({message: 'Stored ' + count + (count === 1 ? ' change' : ' changes') + ' in ' + env.name + '.'});
-      onSaved?.();
+      if (dropped.length) setPending(Object.fromEntries(kept));
+      if (!count) {
+        setPending({});
+        toast({message: 'Nothing changed. ' + env.name + ' keeps what is stored.'});
+        return;
+      }
+      try {
+        const saved = await call<{revision: number}>('PATCH', path, {...(Object.keys(set).length && {set}), ...(remove.length && {remove})}, {'If-Match': '"' + revision + '"'});
+        setRevision(saved.revision);
+        setPending({});
+        forget();
+        toast({message: 'Stored ' + count + (count === 1 ? ' change' : ' changes') + ' in ' + env.name + '.'});
+        onSaved?.();
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 412) throw error;
+        const now = await readNames();
+        const moved = kept.map(([name]) => name).filter(name => stamps[name] !== now.stamps[name]).sort();
+        forget();
+        adopt(now);
+        throw new Conflict(now.revision, moved);
+      }
     });
   }
   const stored = values ? Object.keys(values).sort() : names;
