@@ -91,7 +91,9 @@ test('the security record is read by its person only', async () => {
       client.release(true);
     }
   };
-  assert.deepEqual(await read('dev'), ['factors.reset']);
+  // The person's own record now also holds the factor they added and the recovery codes made with it (the plan changes
+  // what the record holds here); what matters is that only they can read it.
+  assert.deepEqual((await read('dev')).toSorted(), ['factor.added', 'factors.reset', 'recovery.renewed']);
   assert.deepEqual(await read('owner'), []);
   await pool.end();
 });
