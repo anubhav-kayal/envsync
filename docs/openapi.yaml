@@ -1599,6 +1599,83 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/environments/{environment}/values:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - {in: path, name: environment, required: true, schema: {type: string}, description: The environment's address}
+    get:
+      summary: Read the stored values of an environment, or only its names
+      description: >
+        Only with the vault on. `format=names` needs only the right to see the project (a file credential with the reader role
+        may too) and returns names and whether each is portable. JSON (the default) and `dotenv` need the consumer role or above:
+        a viewer gets 403, a file credential or an `oidc.json` member gets 401, and an access key needs `values:read` and an owner
+        who could read them. A signed-in person must have a second factor and have passed Verify on this session within ten minutes
+        (403 `factor_required`, `verify_required`); an access key is not asked. Every read is recorded in the project's activity
+        before anything is sent, and if recording fails nothing is sent. The answer is never cached. `ETag` is the revision; a repeat
+        with `If-None-Match` answers 304 and opens nothing. Dotenv values are double-quoted with `$` escaped, in the order they were entered.
+      tags: [Vault]
+      parameters:
+        - {in: query, name: format, schema: {type: string, enum: [json, dotenv, names], default: json}}
+        - {in: header, name: If-None-Match, schema: {type: string, example: '"3"'}}
+      responses:
+        '200':
+          description: The values
+          headers:
+            ETag: {description: The revision in quotes, schema: {type: string}}
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {type: object, properties: {revision: {type: integer}, values: {type: object, additionalProperties: {type: string}}}}
+                  - {type: object, properties: {revision: {type: integer}, names: {type: array, items: {type: object, properties: {name: {type: string}, portable: {type: boolean}}}}}}
+            text/plain:
+              schema: {type: string, description: One NAME="value" line per variable}
+        '304': {description: The caller already has this revision}
+        '400': {description: The format is not json, dotenv or names, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {description: Your role does not read values, or the session owes a second factor (`factor_required`) or Verify (`verify_required`), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Save values
+      description: >
+        Maintainers and above, or an access key with `values:write`. `If-Match` carries the revision the caller read, in quotes;
+        a stale one answers 412 with the current revision in `ETag` and writes nothing. `set` gives names and their new values,
+        `rename` moves a value to a new name without sending it, `remove` deletes names. A name may appear once in a save.
+        Names are 1 to 128 characters: a letter or underscore, then letters, digits, underscore, dot and hyphen. A value is up to
+        32,768 characters. An environment holds 1,000 variables and 4 MiB of names and values as JSON, checked under a lock so
+        parallel saves cannot exceed it. Every name set is recorded in activity, without saying whether its value changed, and no value is.
+        The answer carries counts only.
+      tags: [Vault]
+      security: [{browserSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {in: header, name: If-Match, required: true, schema: {type: string, example: '"3"'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                set: {type: object, additionalProperties: {type: string, maxLength: 32768}}
+                rename: {type: object, additionalProperties: {type: string}, description: Old name to new name}
+                remove: {type: array, items: {type: string}}
+      responses:
+        '200':
+          description: Saved
+          headers:
+            ETag: {description: The new revision in quotes, schema: {type: string}}
+          content:
+            application/json:
+              schema: {type: object, properties: {revision: {type: integer, description: The environment's revision after the save}, keys: {type: integer}, size: {type: integer, description: Bytes counted against the 4 MiB limit}}}
+        '400': {description: 'A field is not valid; the code names it (name, value, overlap, body, if_match)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: 'A name to rename is not stored (key_missing) or the new name is (name_taken), or the environment would hold more than 1,000 variables (too_many)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '412': {description: The revision is stale (`revision_stale`). Read again and re-apply, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '413': {description: 'The body or the environment would be over 4 MiB (too_large)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '428': {description: If-Match is missing, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
   /v1/projects/{project}/variables:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -2186,7 +2263,7 @@ components:
           items: {enum: ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write']}
           description: >
             reports:read opens reports, readiness, names and policy; reports:write publishes; policy:write edits policy and reads
-            the project's activity. The values permissions open nothing until stored values exist.
+            the project's activity. The values permissions open the value routes when the server runs with the vault, and nothing otherwise.
         expiresAt: {type: [string, 'null'], description: A date or time in the future and within a year, or none}
     Invitation:
       type: object
