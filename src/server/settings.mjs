@@ -34,12 +34,13 @@ export function parseOrigin(text) {
  * Accounts mode needs ENVSYNC_ORIGIN and ENVSYNC_TRUSTED_PROXIES; without ENVSYNC_ACCOUNTS=true
  * every account setting is ignored and nothing changes.
  * @param {Record<string, string | undefined>} env
+ * @param {(message: string) => void} [warn] told when a setting that today's mode does not use is ignored
  * The vault (stored values) is a third switch on top of accounts mode, and refuses to start without what protects it:
  * a key file, and a database role that cannot bypass row-level security.
  * @returns {{accounts: boolean, vault: boolean, origin: string | undefined, signup: 'invite' | 'open',
  *   trustedProxies: {trusts(address: string): boolean} | undefined}}
  */
-export function readSettings(env) {
+export function readSettings(env, warn = message => console.warn(message)) {
   const flag = (env.ENVSYNC_ACCOUNTS ?? '').trim().toLowerCase();
   if (!['', 'true', 'false'].includes(flag)) throw new ConfigError('ENVSYNC_ACCOUNTS must be true or false.');
   let trustedProxies;
@@ -49,9 +50,12 @@ export function readSettings(env) {
     throw error instanceof ProxyConfigError ? new ConfigError(error.message) : error;
   }
   const vaultFlag = (env.ENVSYNC_VAULT ?? '').trim().toLowerCase();
-  if (!['', 'true', 'false'].includes(vaultFlag)) throw new ConfigError('ENVSYNC_VAULT must be true or false.');
+  const vaultValid = ['', 'true', 'false'].includes(vaultFlag);
+  // Today's mode has never read this setting, so a stray value there is ignored with a warning rather than stopping startup.
+  if (!vaultValid && flag === 'true') throw new ConfigError('ENVSYNC_VAULT must be true or false.');
   const vault = vaultFlag === 'true';
   if (flag !== 'true') {
+    if (!vaultValid) warn('ENVSYNC_VAULT is ignored: it must be true or false, and only matters with ENVSYNC_ACCOUNTS=true.');
     if (vault) throw new ConfigError('ENVSYNC_VAULT needs ENVSYNC_ACCOUNTS=true: stored values belong to people and projects in the database.');
     return {accounts: false, vault: false, origin: undefined, signup: 'invite', trustedProxies};
   }

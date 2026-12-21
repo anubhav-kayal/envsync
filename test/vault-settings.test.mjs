@@ -21,6 +21,18 @@ test('the vault needs accounts mode, the key file and row-level security, and ea
   assert.throws(() => readSettings({...vault, ENVSYNC_VAULT: 'yes'}), /ENVSYNC_VAULT must be true or false/);
 });
 
+test('in today\'s mode a stray ENVSYNC_VAULT value is ignored with a warning, and still stops accounts mode', () => {
+  const warnings = [];
+  const warn = message => warnings.push(message);
+  assert.equal(readSettings({ENVSYNC_VAULT: 'yes'}, warn).vault, false);
+  assert.equal(readSettings({ENVSYNC_ACCOUNTS: 'false', ENVSYNC_VAULT: '1'}, warn).accounts, false);
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /ENVSYNC_VAULT is ignored/);
+  readSettings({ENVSYNC_VAULT: 'false'}, warn);
+  assert.equal(warnings.length, 2);
+  assert.throws(() => readSettings({...accounts, ENVSYNC_VAULT: 'yes'}, warn), /must be true or false/);
+});
+
 function poolFor({isolated, bypass}) {
   return {async query(/** @type {string} */ sql) {
     return {rows: [sql.includes('current_user AS role') ? {role: 'app', isolated} : {bypass}]};
