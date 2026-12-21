@@ -132,4 +132,5 @@
 .choice { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; font-size: 13.5px; cursor: pointer; }
 .choice input { flex: none; width: auto; margin-top: 3px; accent-color: var(--accent); }
 .choice small { display: block; color: var(--muted); font-size: 12.5px; }
+.field .choice { justify-content: flex-start; font-weight: 450; margin-bottom: 0; }
 .steps { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 6px; }

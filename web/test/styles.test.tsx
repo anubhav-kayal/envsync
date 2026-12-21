@@ -19,3 +19,8 @@ test('a long key name wraps inside its row instead of widening the page at 375px
   const css = await readFile('web/src/styles/pages.css', 'utf8');
   assert.match(css, /\.arows \.who2 b \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
 });
+
+test('a choice inside a field keeps its radio or box beside its words instead of spreading to both edges', async () => {
+  const css = await readFile('web/src/styles/screens.css', 'utf8');
+  assert.match(css, /\.field \.choice \{[^}]*justify-content: flex-start;/);
+});
