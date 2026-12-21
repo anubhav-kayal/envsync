@@ -17,7 +17,8 @@ import {runRetention} from './retention.mjs';
 import {readProjects} from './report.mjs';
 import {prepareKeys} from './key-checks.mjs';
 import {ConfigError, migrate} from './migrations.mjs';
-import {OperatorError, runOperator} from './operator.mjs';
+import {loadKeyring} from './keyring.mjs';
+import {OperatorError, operatorCommands, runOperator} from './operator.mjs';
 import {checkOidcOrigin, readSettings} from './settings.mjs';
 import {requireIsolation, startupProblems} from './startup.mjs';
 import {bundleMissingMessage, loadBundle} from './web-assets.mjs';
@@ -26,14 +27,15 @@ import {postgresStore} from './store.mjs';
 async function start() {
   const {DATABASE_URL, ADMIN_DATABASE_URL, ENVSYNC_REQUIRE_RLS, ENVSYNC_RUNTIME_ROLE, ENVSYNC_PROJECTS_FILE, HOST = '127.0.0.1', PORT = '8080'} = process.env;
   const migrating = process.argv[2] === 'migrate';
-  const operating = ['setup', 'recover', 'reset-factors'].includes(process.argv[2]);
+  const operating = operatorCommands.includes(process.argv[2]);
   const databaseUrl = migrating || operating ? (ADMIN_DATABASE_URL || DATABASE_URL) : DATABASE_URL;
   if (!databaseUrl) throw new ConfigError(migrating || operating ? 'Set ADMIN_DATABASE_URL (or DATABASE_URL) to run ' + process.argv[2] + '.' : 'Set DATABASE_URL.');
   const pool = new pg.Pool({connectionString: databaseUrl, max: 10, statement_timeout: 5000});
   if (operating) {
     // Operator commands run with the owner role, never inside the server.
     try {
-      await runOperator(process.argv.slice(2), pool);
+      const keyring = process.argv[2] === 'rekey' && process.env.ENVSYNC_KEYS_FILE ? await loadKeyring(process.env.ENVSYNC_KEYS_FILE) : null;
+      await runOperator(process.argv.slice(2), pool, undefined, {keyring});
     } catch (error) {
       if (error?.code === '42P01') throw new ConfigError('Run migrate with ENVSYNC_ACCOUNTS=true first.');
       throw error;

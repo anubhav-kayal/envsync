@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {normalizeEmail} from '../src/server/accounts.mjs';
-import {codeDigest, newCode, normalizeCode, OperatorError, organizationNames, runOperator} from '../src/server/operator.mjs';
+import {codeDigest, newCode, normalizeCode, OperatorError, operatorCommands, organizationNames, runOperator} from '../src/server/operator.mjs';
 
 test('a code is four groups of four from an alphabet without look-alikes, and differs each time', () => {
   const seen = new Set();
@@ -89,4 +89,19 @@ test('reset-factors removes everything in one transaction on one connection, rec
   await assert.rejects(runOperator(['reset-factors', 'none@example.test'], admin, () => {}), /no second factor/);
   await assert.rejects(runOperator(['reset-factors'], admin, () => {}), /Usage/);
   assert.equal(queries.length, 9, 'the refusals changed nothing');
+});
+
+test('the server entry point reads the operator command list instead of keeping its own', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const main = await readFile(new URL('../src/server/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /operatorCommands\.includes\(process\.argv\[2\]\)/);
+  assert.equal(/\[\s*'setup'/.test(main), false, 'no second list of commands');
+  assert.deepEqual(operatorCommands, ['setup', 'recover', 'reset-factors', 'rekey']);
+  const source = await readFile(new URL('../src/server/operator.mjs', import.meta.url), 'utf8');
+  for (const command of operatorCommands) assert.match(source, new RegExp("command === '" + command + "'"), command + ' is handled');
+});
+
+test('rekey needs the key file and takes no arguments', async () => {
+  await assert.rejects(runOperator(['rekey'], {query: async () => ({rows: []})}, () => {}), /ENVSYNC_KEYS_FILE/);
+  await assert.rejects(runOperator(['rekey', 'now'], {query: async () => ({rows: []})}, () => {}), /Usage: rekey/);
 });
