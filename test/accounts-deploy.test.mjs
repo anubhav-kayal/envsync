@@ -39,3 +39,21 @@ test('the role script creates a login role that cannot own, escalate or bypass r
   assert.ok(overlay.role.command.includes('ON_ERROR_STOP=1'));
   assert.ok(overlay.role.command.some(part => part.startsWith('password=')));
 });
+
+test('the key file is optional in both deployments, so a server without one still starts', () => {
+  assert.equal(overlay.app.environment.ENVSYNC_KEYS_FILE, '${ENVSYNC_KEYS_FILE:-}');
+  const job = parse(read('kubernetes/deployment.yaml')).spec.template.spec.containers[0].env;
+  assert.equal(job.find(/** @type {any} */ entry => entry.name === 'ENVSYNC_KEYS_FILE')?.value, '');
+});
+
+test('the vault overlay turns the vault on for the server and migrate, with the key file as a secret that has no default', () => {
+  const vault = parse(read('compose.vault.yaml'));
+  assert.equal(vault.services.app.environment.ENVSYNC_VAULT, 'true');
+  assert.equal(vault.services.migrate.environment.ENVSYNC_VAULT, 'true');
+  assert.equal(vault.services.app.environment.ENVSYNC_KEYS_FILE, '/run/secrets/envsync_keys');
+  assert.match(vault.secrets.envsync_keys.file, /:\?set ENVSYNC_KEYS_PATH/);
+  for (const name of ['deployment.yaml', 'migrate.yaml']) {
+    const env = parse(read('kubernetes/' + name)).spec.template.spec.containers[0].env;
+    assert.equal(env.find(/** @type {any} */ entry => entry.name === 'ENVSYNC_VAULT')?.value, '', name + ' leaves the vault off until chosen');
+  }
+});

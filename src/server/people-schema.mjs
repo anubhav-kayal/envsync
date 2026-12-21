@@ -18,7 +18,7 @@ const identity = "current_setting('envsync.identity', true)";
 const credential = "current_setting('envsync.credential', true)";
 const maintenance = "current_setting('envsync.maintenance', true) = 'on'";
 
-const policies = (table, list) => `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;\n` + list.map(([name, command, using, check]) => `
+export const policies = (table, list) => `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;\n` + list.map(([name, command, using, check]) => `
 DROP POLICY IF EXISTS ${table}_${name} ON ${table};
 CREATE POLICY ${table}_${name} ON ${table} FOR ${command}${using ? ' USING (' + using + ')' : ''}${check ? ' WITH CHECK (' + check + ')' : ''};`).join('') + '\n';
 

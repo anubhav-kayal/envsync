@@ -70,3 +70,12 @@ body.sheet-open { overflow: hidden; }
   @media (max-width: 900px) { .sheet.docked { animation-name: rise-in; } @keyframes rise-in { from { transform: translateY(32px); opacity: 0; } } }
 }
 .crumb { display: contents; }
+
+/* the matches under the top bar's search field */
+.find { position: relative; }
+.suggest { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 6; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.suggest li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 6px; cursor: pointer; min-width: 0; }
+.suggest li b { font-weight: 550; overflow-wrap: anywhere; min-width: 0; }
+.suggest li.group { color: var(--muted); font: 600 11.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; cursor: default; padding: 10px 10px 4px; }
+.suggest li.group:hover { background: none; }
+.suggest li[aria-selected="true"], .suggest li[role="option"]:hover { background: var(--accent-soft); }

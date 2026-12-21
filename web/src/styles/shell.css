@@ -41,3 +41,11 @@ kbd { font: 500 11px/1 var(--mono); padding: 3px 5px; border: 1px solid var(--li
 .tag { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 550; background: var(--sunken); color: var(--ink-2); }
 .tag.restricted { background: var(--stored-bg); color: var(--stored-ink); }
 
+
+/* the current breadcrumb's menu of its neighbours */
+.crumb-menu { position: relative; display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.iconbtn.sm { width: 24px; height: 24px; border-radius: 6px; }
+.switcher { position: absolute; left: 0; top: 32px; z-index: 12; min-width: 220px; max-width: 320px; max-height: 60vh; overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 12px 30px -8px rgba(14, 19, 28, .25); }
+.switcher a { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 6px; color: var(--ink); overflow-wrap: anywhere; }
+.switcher a:hover, .switcher a:focus-visible { background: var(--sunken); }
+.switcher a[aria-current="page"] { font-weight: 600; }

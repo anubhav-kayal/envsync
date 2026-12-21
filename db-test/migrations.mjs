@@ -20,8 +20,8 @@ test('a fresh database gets every table and a second run applies nothing', async
   // plus 17 for the people and session tables of migration 6 (users 3, identities 3, credentials 4, sessions 4, challenges 3)
   // and 27 for migration 8 (six directory tables with four each, and three for seeded projects).
   // and two for the organizations the projects file made (migration 12), after three for invitations (11),
-  // and three for access keys (migration 13: read, add, change).
-  assert.equal(rows[0].n, 66);
+  // and three for access keys (migration 13: read, add, change), and four for authenticator secrets (migration 15) and four for recovery codes (16) and four for passkeys (18), and twelve for the three tables of the vault (20).
+  assert.equal(rows[0].n, 90);
   assert.deepEqual(await migrate(db.admin), []);
 });
 

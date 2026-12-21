@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {normalizeEmail} from '../src/server/accounts.mjs';
-import {codeDigest, newCode, normalizeCode, OperatorError, organizationNames, runOperator} from '../src/server/operator.mjs';
+import {codeDigest, newCode, normalizeCode, OperatorError, operatorCommands, organizationNames, runOperator} from '../src/server/operator.mjs';
 
 test('a code is four groups of four from an alphabet without look-alikes, and differs each time', () => {
   const seen = new Set();
@@ -69,4 +69,39 @@ test('an email address is trimmed, lower-cased and must look like one', () => {
   for (const bad of [undefined, 5, '', 'ann', 'ann@', '@example.test', 'ann@example', 'a b@example.test', 'ann@@example.test', 'a@b..c', 'x'.repeat(250) + '@example.test']) {
     assert.equal(normalizeEmail(bad), null, String(bad));
   }
+});
+
+test('reset-factors removes everything in one transaction on one connection, records it, and refuses unknown, doubled or factorless accounts', async () => {
+  const queries = [];
+  let released = 0;
+  const client = {async query(sql) { queries.push(sql.trim().split(/\s+/).slice(0, 3).join(' ')); return {rows: []}; }, release() { released += 1; }};
+  const accounts = {'ann@example.test': [{id: 'u1', name: 'Ann Example', has_factor: true}], 'none@example.test': [{id: 'u2', name: 'No Factor', has_factor: false}],
+    'both@example.test': [{id: 'u3'}, {id: 'u4'}]};
+  const admin = {async query(sql, args) { return {rows: accounts[args[0]] ?? []}; }, connect: async () => client};
+  const lines = [];
+  await runOperator(['reset-factors', ' Ann@Example.test '], admin, line => lines.push(line));
+  assert.deepEqual(queries, ['BEGIN', 'DELETE FROM envsync_totp', 'DELETE FROM envsync_passkeys', 'DELETE FROM envsync_recovery_codes', 'DELETE FROM envsync_challenges',
+    'DELETE FROM envsync_sessions', 'UPDATE envsync_users SET', 'INSERT INTO envsync_activity(organization_id,', 'COMMIT']);
+  assert.equal(released, 1);
+  assert.match(lines.join(' '), /security record/);
+  await assert.rejects(runOperator(['reset-factors', 'ghost@example.test'], admin, () => {}), /No account uses/);
+  await assert.rejects(runOperator(['reset-factors', 'both@example.test'], admin, () => {}), /More than one/);
+  await assert.rejects(runOperator(['reset-factors', 'none@example.test'], admin, () => {}), /no second factor/);
+  await assert.rejects(runOperator(['reset-factors'], admin, () => {}), /Usage/);
+  assert.equal(queries.length, 9, 'the refusals changed nothing');
+});
+
+test('the server entry point reads the operator command list instead of keeping its own', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const main = await readFile(new URL('../src/server/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /operatorCommands\.includes\(process\.argv\[2\]\)/);
+  assert.equal(/\[\s*'setup'/.test(main), false, 'no second list of commands');
+  assert.deepEqual(operatorCommands, ['setup', 'recover', 'reset-factors', 'rekey']);
+  const source = await readFile(new URL('../src/server/operator.mjs', import.meta.url), 'utf8');
+  for (const command of operatorCommands) assert.match(source, new RegExp("command === '" + command + "'"), command + ' is handled');
+});
+
+test('rekey needs the key file and takes no arguments', async () => {
+  await assert.rejects(runOperator(['rekey'], {query: async () => ({rows: []})}, () => {}), /ENVSYNC_KEYS_FILE/);
+  await assert.rejects(runOperator(['rekey', 'now'], {query: async () => ({rows: []})}, () => {}), /Usage: rekey/);
 });

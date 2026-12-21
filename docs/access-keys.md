@@ -26,7 +26,8 @@ Each key carries the permissions its maker chose. A key can never do more than i
 | `reports:read` | reports, readiness, variable names, policy |
 | `reports:write` | publishing scans, inventories and deployment events |
 | `policy:write` | reading and editing policy, and the project's activity |
-| `values:read`, `values:write` | nothing yet: they take effect when stored values exist |
+| `values:read` | with the vault on: read the stored values of an environment (`GET .../environments/{slug}/values`), if the key's owner is a consumer or above on the project. No Verify is asked of a key |
+| `values:write` | with the vault on: save values (`PATCH .../environments/{slug}/values`), if the key's owner is a maintainer or above. Without the vault these two open nothing |
 
 A key that lacks a permission, or whose owner lacks the role, gets 403 on a project it can see and 404 on one it cannot. A key that is unknown, revoked or expired gets 401 like any wrong credential, and counts toward the failed-credential limit.
 

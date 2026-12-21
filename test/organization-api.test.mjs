@@ -19,7 +19,8 @@ function serve(data = {}, people = {}) {
   const organizations = createOrganizationApi({
     data: /** @type {any} */ ({list: record('list'), get: record('get'), create: record('create'), update: record('update'), transfer: record('transfer'), remove: record('remove')}),
     members: /** @type {any} */ ({list: async (...args) => { calls.push(['members', ...args]); return people.list?.(...args); }, setRole: async (...args) => { calls.push(['setRole', ...args]); return people.setRole?.(...args); },
-      remove: async (...args) => { calls.push(['remove', ...args]); return people.remove?.(...args); }, leave: async (...args) => { calls.push(['leave', ...args]); return people.leave?.(...args); }}),
+      remove: async (...args) => { calls.push(['remove', ...args]); return people.remove?.(...args); }, leave: async (...args) => { calls.push(['leave', ...args]); return people.leave?.(...args); },
+      resetFactors: async (...args) => { calls.push(['reset', ...args]); return people.resetFactors?.(...args); }}),
     sessions: {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date()}
       : token === 'o'.repeat(30) ? {userId: 'u1', authenticatedAt: new Date(Date.now() - 3600000)} : null},
     origin,
@@ -157,4 +158,32 @@ test('deleting an organization needs a recent sign-in and the owner role, and an
   assert.equal((await send('DELETE', '/v1/organizations/o2', {headers: {cookie, origin}})).status, 403);
   assert.equal((await send('DELETE', '/v1/organizations/o3', {headers: {cookie, origin}})).status, 404);
   assert.deepEqual(calls.map(call => call[0]), ['remove', 'remove', 'remove']);
+});
+
+test('the second-factor rule is changed by PATCH with a true or false, and an owner without a factor is told to set one up first', async () => {
+  const {change, calls} = serve({update: async (_user, id) => id === 'o1' ? {decision: 'allow'} : id === 'o2' ? {decision: 'forbid'} : {problem: 'owner_factor'}, get: async (_user, id) => ({id, requireSecondFactor: true})});
+  const allowed = await change('PATCH', '/v1/organizations/o1', {requireSecondFactor: true});
+  assert.deepEqual([allowed.status, allowed.body.requireSecondFactor], [200, true]);
+  assert.deepEqual(calls[0], ['update', 'u1', 'o1', {requireSecondFactor: true}, null]);
+  assert.equal((await change('PATCH', '/v1/organizations/o2', {requireSecondFactor: false})).status, 403);
+  const early = await change('PATCH', '/v1/organizations/o3', {requireSecondFactor: true});
+  assert.deepEqual([early.status, early.body.code], [409, 'owner_needs_factor']);
+  const before = calls.length;
+  assert.equal((await change('PATCH', '/v1/organizations/o1', {requireSecondFactor: 'yes'})).body.code, 'rule');
+  assert.equal(calls.length, before);
+});
+
+test('resetting a member\'s factors answers by what the data says, in words, and counts against its own tight limit', async () => {
+  const results = {ok: {decision: 'allow'}, other: {problem: 'elsewhere'}, none: {problem: 'none'}, self: {problem: 'self'}, stranger: {decision: 'hide'}, admin: {decision: 'forbid'}};
+  const {change, calls} = serve({}, {resetFactors: async (_user, _org, target) => results[target]});
+  const reset = target => change('POST', '/v1/organizations/o1/members/' + target + '/reset-factors');
+  assert.deepEqual((await reset('ok')).body, {ok: true});
+  assert.deepEqual(calls.at(-1), ['reset', 'u1', 'o1', 'ok', null]);
+  const other = await reset('other');
+  assert.deepEqual([other.status, other.body.code], [409, 'elsewhere']);
+  assert.match(other.body.title, /only an operator/);
+  assert.equal((await reset('none')).body.code, 'no_factor');
+  assert.equal((await reset('self')).body.code, 'self');
+  assert.equal((await reset('stranger')).status, 404);
+  assert.equal((await reset('admin')).status, 403);
 });

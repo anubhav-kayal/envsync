@@ -8,8 +8,8 @@ const writer = 'w'.repeat(32);
 const origin = 'https://envsync.example.invalid';
 const published = [];
 
-/** A server with fake keys: `table` maps a key to what lookup returns, and `roles` maps a person to their role on billing. */
-function serve({table = new Map(), roles = {}} = {}) {
+/** A server with fake keys: `table` maps a key to what lookup returns, `roles` maps a person to their role on billing, and `lacking` names people whose organization requires a second factor they do not have. */
+function serve({table = new Map(), roles = {}, lacking = new Set()} = {}) {
   const server = application({
     projects: new Map([['billing', {reader: 'r'.repeat(32), writer}]]),
     store: {
@@ -17,7 +17,7 @@ function serve({table = new Map(), roles = {}} = {}) {
       insert: async (project, id, report, event) => { published.push(event); return {id, receivedAt: 'now'}; },
     },
     accounts: {route: async () => false, origin, userOf: async () => null},
-    directory: {roleOf: async (user, project) => roles[user] && project === 'billing' ? {role: roles[user], name: 'Ann'} : null},
+    directory: {roleOf: async (user, project) => roles[user] && project === 'billing' ? {role: roles[user], name: 'Ann'} : null, lacksRequiredFactor: async user => lacking.has(user)},
     keys: {find: async key => table.get(keyDigest(key)) ?? null},
   });
   return (method, url, headers = {}, body = '') => new Promise(resolve => {
@@ -100,7 +100,7 @@ test('turning off file credentials refuses them for that project only, and keys 
     projects: new Map([['billing', {reader: 'r'.repeat(32), writer}], ['other', {reader: 'q'.repeat(32), writer}]]),
     store: {list: async () => [], getPolicy: async () => null},
     accounts: {route: async () => false, origin, userOf: async () => null},
-    directory: {acceptsFileCredentials: async project => project !== 'billing', roleOf: async () => ({role: 'viewer', name: 'Ann'})},
+    directory: {acceptsFileCredentials: async project => project !== 'billing', roleOf: async () => ({role: 'viewer', name: 'Ann'}), lacksRequiredFactor: async () => false},
     keys: {find: async presented => presented === key ? personal(['reports:read']) : null},
   });
   const status = (url, token) => new Promise(resolve => server.emit('request', Object.assign(Readable.from([]), {method: 'GET', url, headers: {authorization: 'Bearer ' + token}}),
@@ -108,4 +108,17 @@ test('turning off file credentials refuses them for that project only, and keys 
   assert.equal(await status('/v1/projects/billing/scans', 'r'.repeat(32)), 401, 'refused as a wrong credential');
   assert.equal(await status('/v1/projects/other/scans', 'q'.repeat(32)), 200);
   assert.equal(await status('/v1/projects/billing/scans', key), 200);
+});
+
+test('a personal key stops working while its owner lacks the second factor their organization requires, and a service key is not stopped', async () => {
+  const key = newKey();
+  const table = new Map([[keyDigest(key), personal(['reports:read'])]]);
+  const blocked = await serve({table, roles: {ann: 'maintainer'}, lacking: new Set(['ann'])})('GET', '/v1/projects/billing/scans', bearer(key));
+  assert.equal(blocked.status, 403);
+  assert.equal(JSON.parse(blocked.body).code, 'factor_required');
+  assert.equal(blocked.body.includes(key), false);
+  assert.equal((await serve({table, roles: {ann: 'maintainer'}})('GET', '/v1/projects/billing/scans', bearer(key))).status, 200, 'it works again once they have one');
+  const serviceKey = newKey();
+  const open = serve({table: new Map([[keyDigest(serviceKey), service(['reports:read'])]]), lacking: new Set(['ann'])});
+  assert.equal((await open('GET', '/v1/projects/billing/scans', bearer(serviceKey))).status, 200);
 });

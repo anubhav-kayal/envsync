@@ -50,6 +50,26 @@ test('each publication kind reaches the store with the writer credential as acto
   assert.equal(JSON.stringify(events).includes(writer), false, 'the token is never recorded');
 });
 
+test('a file credential that publishes is recorded as the writer, for scans, inventories and deployments alike', async () => {
+  const events = [];
+  const keep = async (_project, id, _report, event) => { events.push(event); return {id}; };
+  const server = application({
+    projects: new Map([['billing', {reader: 'r'.repeat(32), writer}]]),
+    store: {insert: keep, insertInventory: keep, insertDeployment: keep},
+  });
+  const scan = {version: 1, revision: 'a'.repeat(40), findings: [], checks: []};
+  const inventory = {scope: 'production', observedAt: '2026-12-10T00:00:00Z', complete: true, keys: ['PORT'], coveredKeys: ['PORT']};
+  const deployment = {version: 1, deploymentId: 'ci-1', revision: 'a'.repeat(40), target: 'billing/production', status: 'succeeded', occurredAt: '2026-12-10T10:00:00Z'};
+  for (const [path, body] of [['scans', scan], ['inventory-snapshots', inventory], ['deployments', deployment]]) {
+    assert.equal(await post(server, '/v1/projects/billing/' + path, body), 201, path);
+  }
+  assert.deepEqual(events.map(event => [event.action, event.actor.kind, event.actor.id, event.actor.label]), [
+    ['scan.published', 'file_credential', 'writer', 'writer credential'],
+    ['inventory.published', 'file_credential', 'writer', 'writer credential'],
+    ['deployment.published', 'file_credential', 'writer', 'writer credential'],
+  ]);
+});
+
 test('the recorded address follows the trusted proxy rules, so a forged header is ignored', async () => {
   const events = [];
   const store = {insert: async (_p, id, _r, event) => { events.push(event); return {id}; }};

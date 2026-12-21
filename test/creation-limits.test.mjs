@@ -65,3 +65,19 @@ test('a limit store that fails does not stop people working', async () => {
   const broken = {check: async () => { throw new Error('down'); }, fail: async () => { throw new Error('down'); }};
   assert.equal((await serve(/** @type {any} */ (broken))('POST', '/v1/me/keys', {name: 'CI', permissions: ['reports:read']})).status, 201);
 });
+
+test('a member reset is counted as it arrives, so parallel requests cannot all pass the limit', async () => {
+  const inner = memoryLimits();
+  // A store whose answers take a moment: requests that check first and count afterwards would all see an open bucket.
+  const slow = {
+    check: async key => { await new Promise(resolve => setTimeout(resolve, 5)); return inner.check(key); },
+    fail: async (key, rule) => { await new Promise(resolve => setTimeout(resolve, 5)); return inner.fail(key, rule); },
+  };
+  const send = serve(/** @type {any} */ (slow));
+  const answers = await Promise.all(Array.from({length: 12}, () => send('POST', '/v1/organizations/o1/members/u2/reset-factors')));
+  assert.equal(answers.filter(answer => answer.status < 400).length, 3, 'three resets an hour are served');
+  assert.equal(answers.filter(answer => answer.status === 429).length, 9);
+  const refused = answers.find(answer => answer.status === 429);
+  assert.ok(Number(refused?.head['retry-after']) > 0);
+  assert.notEqual((await send('POST', '/v1/organizations/o1/members/u2/reset-factors', undefined, 'c2')).status, 429, 'another person is not blocked');
+});

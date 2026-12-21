@@ -8,6 +8,8 @@ const problems = {
   target: [404, 'That person is not a member of this organization', 'target'],
   owner: [400, 'The owner changes only by a transfer', 'owner'],
   self: [400, 'Use leave to leave an organization', 'self'],
+  elsewhere: [409, 'This person belongs to other organizations too, so only an operator can reset their second factors', 'elsewhere'],
+  none: [409, 'This person has no second factor to reset', 'no_factor'],
 };
 
 /**
@@ -16,13 +18,13 @@ const problems = {
  * @param {{data: ReturnType<typeof import('./organizations.mjs').postgresOrganizations>,
  *   members: ReturnType<typeof import('./org-members.mjs').postgresMembers>,
  *   sessions: {find(token: string | undefined): Promise<{userId: string, authenticatedAt: Date | string} | null>},
- *   origin: string, trustedProxies?: {trusts(address: string): boolean}, limits?: any}} options
+ *   origin: string, trustedProxies?: {trusts(address: string): boolean}, limits?: any, factors?: any}} options
  */
-export function createOrganizationApi({data, members, sessions, origin, trustedProxies, limits}) {
+export function createOrganizationApi({data, members, sessions, origin, trustedProxies, limits, factors = undefined}) {
   /**
    * Each route: method, path pattern, whether it carries a JSON body, whether it needs a recent sign-in, and what it does.
    * `run` answers through `done(status, body)` or `fail(status, title, code)`.
-   * @type {{method: string, pattern: RegExp, body: boolean, recent?: boolean, spend?: string,
+   * @type {{method: string, pattern: RegExp, body: boolean, recent?: boolean, verify?: boolean, spend?: string, atomic?: boolean,
    *   run(call: {userId: string, id: string, target: string, input: any, query: URLSearchParams, from: string | null, done(status: number, body: unknown): void, fail(status: number, title: string, code: string): void}): Promise<void>}[]}
    */
   const routes = [
@@ -54,9 +56,14 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
         changes.address = cleanAddress(input.address);
         if (!changes.address) return fail(400, 'Use an address of lower-case letters, digits, dots, hyphens and underscores', 'address');
       }
-      if (!Object.keys(changes).length) return fail(400, 'Send a name or an address', 'body');
+      if (input.requireSecondFactor !== undefined) {
+        if (typeof input.requireSecondFactor !== 'boolean') return fail(400, 'Send true or false for requireSecondFactor', 'rule');
+        changes.requireSecondFactor = input.requireSecondFactor;
+      }
+      if (!Object.keys(changes).length) return fail(400, 'Send a name, an address or requireSecondFactor', 'body');
       try {
         const outcome = await data.update(userId, id, changes, from);
+        if (outcome.problem === 'owner_factor') return fail(409, 'Set up a second factor for your own account before you require one of everyone', 'owner_needs_factor');
         if (outcome.decision === 'hide') return fail(404, 'Resource not found', 'not_found');
         if (outcome.decision === 'forbid') return fail(403, forbidden, 'forbidden');
         done(200, await data.get(userId, id));
@@ -73,8 +80,8 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
       if (outcome.decision === 'forbid') return fail(403, forbidden, 'forbidden');
       done(200, {items: outcome.items.map(activityItem), next: outcome.next});
     }},
-    {method: 'DELETE', pattern: new RegExp('^/v1/organizations/' + identifier + '$'), body: false, recent: true, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
-    {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/transfer$'), body: true, recent: true, async run({userId, id, input, from, done, fail}) {
+    {method: 'DELETE', pattern: new RegExp('^/v1/organizations/' + identifier + '$'), body: false, recent: true, verify: true, run: async ({userId, id, from, done, fail}) => answer(await data.remove(userId, id, from), done, fail)},
+    {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/transfer$'), body: true, recent: true, verify: true, async run({userId, id, input, from, done, fail}) {
       if (typeof input.userId !== 'string' || !input.userId || input.userId.length > 200) return fail(400, 'Choose a member of this organization', 'target');
       const outcome = await data.transfer(userId, id, input.userId, from);
       if (outcome.decision === 'hide') return fail(404, 'Resource not found', 'not_found');
@@ -98,10 +105,14 @@ export function createOrganizationApi({data, members, sessions, origin, trustedP
       if (outcome.decision === 'allow' && outcome.revoked !== undefined) return done(200, {ok: true, revokedKeys: outcome.revoked});
       answer(outcome, done, fail, problems);
     }},
+    // A protected action with its own, tighter limit: it leaves an account open to its password alone.
+    {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/members/' + identifier + '/reset-factors$'), body: false, recent: true, verify: true, spend: 'memberReset', atomic: true, async run({userId, id, target, from, done, fail}) {
+      answer(await members.resetFactors(userId, id, target, from), done, fail, problems);
+    }},
     {method: 'POST', pattern: new RegExp('^/v1/organizations/' + identifier + '/leave$'), body: false, async run({userId, id, from, done, fail}) {
       answer(await members.leave(userId, id, from), done, fail, problems);
     }},
   ];
 
-  return createRouteRunner({routes, sessions, origin, trustedProxies, limits});
+  return createRouteRunner({routes, sessions, origin, trustedProxies, limits, factors});
 }

@@ -96,6 +96,19 @@ test('a provider refusal in the address is explained once and the query is remov
   assert.equal(window.location.search, '');
 });
 
+test('a provider sign-in that waits for its second step opens on it, then lands signed in with a note about recovery codes', async () => {
+  start('', '?second-step=1');
+  const state = {person: null as typeof ann | null};
+  const s = server(state, {'POST /auth/second': () => { state.person = ann; return {ok: true, recovery: {left: 1, low: true}}; }});
+  render(<App fetch={fetcher(s)} />);
+  await screen.findByRole('heading', {level: 2, name: 'Check it is you'});
+  assert.equal(window.location.search, '');
+  fireEvent.click(screen.getByRole('button', {name: /use a recovery code/}));
+  fireEvent.change(screen.getByLabelText('Recovery code'), {target: {value: 'abcd-1234'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Use recovery code'}));
+  assert.match((await screen.findByText(/1 recovery code is left/)).textContent ?? '', /signed in with a recovery code/);
+});
+
 test('an invitation address shows the offer to a signed-out visitor and keeps the invitation for the sign-in', async () => {
   const code = 'join-abcd-efgh-ijkl-mnop';
   start('#/join/' + code);
@@ -141,10 +154,13 @@ test('a signed-out visitor can still open the sample report from its address', a
   await screen.findByRole('heading', {level: 1, name: 'Configuration review'});
 });
 
-test('Find says it arrives with the variables release, and an unknown address says nothing lives there', async () => {
-  start('#/find');
-  render(<App fetch={fetcher(server({person: ann}))} />);
-  assert.ok(await screen.findByText('Find a variable is not here yet'));
+test('Find opens from its address and searches the name in it, and an unknown address says nothing lives there', async () => {
+  start('#/find?q=DATABASE');
+  const s = server({person: ann}, {'GET /v1/find?q=DATABASE': {items: [], truncated: false}});
+  render(<App fetch={fetcher(s)} />);
+  assert.ok(await screen.findByText('No project has a name like DATABASE'));
+  assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Find a variable/);
+  cleanup();
   cleanup();
   start('#/nowhere/at/all');
   render(<App fetch={fetcher(server({person: ann}))} />);
@@ -180,6 +196,33 @@ test('opening an address inside an organization names the organization in the br
   start('#/org/acme/people');
   render(<App fetch={fetcher(server({person: ann}))} />);
   await waitFor(() => assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Acme Sample/));
+});
+
+test('a project\'s breadcrumb names the organization that owns it and its workspace, with a menu of the workspace\'s projects', async () => {
+  start('#/project/refunds');
+  const s = server({person: ann}, {
+    'GET /v1/organizations': {items: [{id: 'o1', address: 'acme', name: 'Acme Sample', role: 'owner'}, {id: 'o2', address: 'other', name: 'Other Synthetic', role: 'owner'}]},
+    'GET /v1/projects/refunds': {id: 'refunds', name: 'Refunds', description: '', restricted: false, organizationId: 'o2', workspaceId: 'w9', role: 'owner'},
+    'GET /v1/projects/refunds/scans': {items: []}, 'GET /v1/projects/refunds/variables': {scan: null, environments: [], olderCli: false, total: 0, items: []},
+    'GET /v1/organizations/o2/workspaces': {items: [{id: 'w9', name: 'Money', description: '', role: 'owner'}]},
+    'GET /v1/workspaces/w9/projects': {items: [{id: 'refunds', name: 'Refunds'}, {id: 'payouts', name: 'Payouts'}]},
+  });
+  render(<App fetch={fetcher(s)} />);
+  await waitFor(() => assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Other Synthetic\s*\/\s*Money\s*\/\s*Refunds/));
+  assert.equal(screen.getByRole('link', {name: 'Other Synthetic'}).getAttribute('href'), '#/org/other');
+  fireEvent.click(screen.getByRole('button', {name: 'Projects in Money'}));
+  assert.equal(screen.getByRole('link', {name: 'Payouts'}).getAttribute('href'), '#/project/payouts');
+});
+
+test('a project whose workspace cannot be read still names its organization and itself', async () => {
+  start('#/project/refunds');
+  const s = server({person: ann}, {
+    'GET /v1/projects/refunds': {id: 'refunds', name: 'Refunds', description: '', restricted: false, organizationId: 'o1', workspaceId: 'w9', role: 'owner'},
+    'GET /v1/projects/refunds/scans': {items: []}, 'GET /v1/projects/refunds/variables': {scan: null, environments: [], olderCli: false, total: 0, items: []},
+  });
+  render(<App fetch={fetcher(s)} />);
+  await waitFor(() => assert.match(document.querySelector('.crumbs')?.textContent ?? '', /Acme Sample\s*\/\s*Refunds/));
+  assert.equal(screen.queryByRole('button', {name: /Projects in/}), null);
 });
 
 test('an address with characters outside a plain route is not returned to, and no provider link carries it', async () => {

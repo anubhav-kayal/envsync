@@ -40,6 +40,9 @@ services:
       ENVSYNC_ACCOUNTS: "true"
       ENVSYNC_ORIGIN: ${ENVSYNC_ORIGIN:?set ENVSYNC_ORIGIN}
       ENVSYNC_TRUSTED_PROXIES: ${ENVSYNC_TRUSTED_PROXIES:?set ENVSYNC_TRUSTED_PROXIES to your proxy addresses, or none}
+      # Optional: the key file that seals authenticator secrets, a path inside the container. Mount the file there
+      # yourself (for example with a Compose secret); without it authenticator setup stays off.
+      ENVSYNC_KEYS_FILE: ${ENVSYNC_KEYS_FILE:-}
       # In accounts mode projects live in the database, so the credentials file is not needed.
       ENVSYNC_PROJECTS_FILE: !reset null
     volumes: !reset []

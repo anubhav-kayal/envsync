@@ -89,3 +89,35 @@ export function recordOrganizationEvent(client, organizationId, event) {
   [organizationId, actor.kind === 'person' ? actor.id : null, actor.kind, actor.id, actor.label, action,
     subject.kind, subject.id, subject.label ?? null, detail, address, project]);
 }
+
+/**
+ * Records an event of a person's own account (a key made, a second factor reset) in their security record: a row with no
+ * organization and no project, which only that person reads. `client` must have their user scope, or a reset of them, set.
+ * @param {import('pg').PoolClient | {query(sql: string, args?: unknown[]): Promise<unknown>}} client
+ * @param {string} userId the person whose record it is
+ * @param {ActivityEvent} event
+ */
+export function recordAccountEvent(client, userId, event) {
+  const {actor, action, subject, detail = {}, address = null} = event;
+  return client.query(`INSERT INTO envsync_activity(organization_id, project, user_id, actor_kind, actor_id, actor_label, action,
+      subject_kind, subject_id, subject_label, detail, address)
+    VALUES (NULL, NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+  [userId, actor.kind, actor.id, actor.label, action, subject.kind, subject.id, subject.label ?? null, detail, address]);
+}
+
+/**
+ * Records an event of a project (a stored value read, an environment made) in the transaction that makes the change.
+ * `client` must have the project scope set. The row also names the project's organization, so the organization's
+ * ledger shows it. Never put a value in `detail`.
+ * @param {import('pg').PoolClient} client
+ * @param {string} project
+ * @param {ActivityEvent} event
+ */
+export function recordProjectEvent(client, project, event) {
+  const {actor, action, subject, detail = {}, address = null} = event;
+  return client.query(`INSERT INTO envsync_activity(organization_id, project, user_id, actor_kind, actor_id, actor_label, action,
+      subject_kind, subject_id, subject_label, detail, address)
+    SELECT (SELECT organization_id FROM envsync_projects WHERE id = $1), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11`,
+  [project, actor.kind === 'person' ? actor.id : null, actor.kind, actor.id, actor.label, action,
+    subject.kind, subject.id, subject.label ?? null, detail, address]);
+}

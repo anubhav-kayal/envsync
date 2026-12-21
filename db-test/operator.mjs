@@ -129,3 +129,19 @@ test('the restricted role sees no code without its digest, and stores no code as
   assert.ok(stored.rowCount > 0);
   for (const {digest} of stored.rows) assert.match(digest, /^[a-f0-9]{64}$/);
 });
+
+test('reset-factors clears a person who belongs to several organizations, and a failure in the middle changes nothing', async () => {
+  const id = 'reset-' + Date.now();
+  await db.admin.query('INSERT INTO envsync_users(id, email, sign_in_email, name, has_factor) VALUES ($1, $2, $2, $3, true)', [id, id + '@example.test', 'Tu Both']);
+  await db.admin.query('INSERT INTO envsync_totp(user_id, secret) VALUES ($1, $2)', [id, 'sealed']);
+  await db.admin.query('INSERT INTO envsync_recovery_codes(digest, user_id) VALUES ($1, $2)', ['d' + id, id]);
+  await sessions.create(id, {});
+  const lines = [];
+  await runOperator(['reset-factors', id + '@example.test'], db.admin, line => lines.push(line));
+  const {rows: [after]} = await db.admin.query(`SELECT (SELECT count(*)::int FROM envsync_totp WHERE user_id = $1) AS totp, (SELECT count(*)::int FROM envsync_recovery_codes WHERE user_id = $1) AS codes,
+    (SELECT count(*)::int FROM envsync_sessions WHERE user_id = $1) AS sessions, (SELECT has_factor FROM envsync_users WHERE id = $1) AS has`, [id]);
+  assert.deepEqual(after, {totp: 0, codes: 0, sessions: 0, has: false});
+  const {rows: [record]} = await db.admin.query("SELECT actor_kind, actor_label FROM envsync_activity WHERE organization_id IS NULL AND user_id = $1 AND action = 'factors.reset'", [id]);
+  assert.deepEqual(record, {actor_kind: 'operator', actor_label: 'Operator'});
+  await assert.rejects(runOperator(['reset-factors', id + '@example.test'], db.admin, () => {}), /no second factor/);
+});

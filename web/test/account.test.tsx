@@ -158,7 +158,9 @@ test('signing out one other device, and all the others, refreshes the list and s
   await loaded();
   fireEvent.click(screen.getByRole('button', {name: /^Sign out the session last active 2026-12-14 10:00 UTC/}));
   await said(/That device is signed out\./);
-  await waitFor(() => assert.equal(screen.queryByText('Other browser'), null));
+  // ok(!x), not equal(x, null): when the wait times out on a slow machine, equal() would try to print the whole page element
+  // in its message, which grew until the process was killed (the intermittent hang in npm test).
+  await waitFor(() => assert.ok(!screen.queryByText('Other browser')));
   assert.equal(server.paths().filter(path => path === 'GET /v1/me/sessions').length, 2);
   assert.equal(screen.queryByRole('button', {name: 'Sign out all other devices'}), null, 'nothing else to sign out');
 });

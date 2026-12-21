@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {ApiError, explain, when} from '../api';
+import {ApiError, explain} from '../api';
 import {ButtonLink} from '../components/Button';
 import {Cmd} from '../components/Cmd';
 import {EnvCard} from '../components/EnvCard';
@@ -14,13 +14,17 @@ import {useServices} from '../services';
 import type {ProjectRecord, Report as ReportData, Scan} from '../types';
 import {Access} from './Access';
 import {Activity} from './Activity';
+import {GuardPolicy} from './GuardPolicy';
 import {Report} from './Report';
 import {Checks, Evidence} from './ReportParts';
+import {ProjectPeople} from './ProjectPeople';
 import {ProjectReleases} from './ProjectReleases';
 import type {Publication} from './ProjectReleases';
+import {ProjectValues, reportedTargets} from './ProjectValues';
 import {ProjectVariables, variablesOf} from './ProjectVariables';
+import {canWriteVault, useEnvironments} from '../vault';
 
-export const tabs = ['evidence', 'variables', 'releases', 'activity', 'access'] as const;
+export const tabs = ['evidence', 'variables', 'values', 'releases', 'activity', 'access'] as const;
 export type Tab = typeof tabs[number];
 
 type Loaded =
@@ -34,7 +38,7 @@ type Loaded =
  * Activity and Access. The report comes from the newest scan, or from the one chosen under Releases.
  * A project that is not in the directory (it has file credentials only) opens the plain report at its bare address, as before.
  */
-export function Project({id, tab, explicit = true, selected, onName}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onName?: (name: string) => void}) {
+export function Project({id, tab, explicit = true, selected, onRecord}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onRecord?: (record: ProjectRecord) => void}) {
   const {call} = useServices();
   const [loaded, setLoaded] = useState<Loaded>({state: 'loading'});
   const [scanId, setScanId] = useState<string | null>(null);
@@ -43,8 +47,9 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
   const [row, setRow] = useState(0);
   const [version, setVersion] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
-  const announce = useRef(onName);
-  announce.current = onName;
+  const announce = useRef(onRecord);
+  announce.current = onRecord;
+  const {environments, reload: reloadEnvironments} = useEnvironments(id);
   const reload = useCallback(() => setVersion(value => value + 1), []);
   const base = '/v1/projects/' + encodeURIComponent(id);
 
@@ -63,7 +68,7 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
         const [{items: scans}, {items: audit}] = await Promise.all([
           call<{items: Scan[]}>('GET', base + '/scans'), call<{items: Publication[]}>('GET', base + '/audit-events').catch(() => ({items: []}))]);
         if (!current) return;
-        announce.current?.(record.name);
+        announce.current?.(record);
         setLoaded({state: 'ready', record, scans, audit});
         setScanId(previous => previous && scans.some(scan => scan.id === previous) ? previous : scans[0]?.id ?? null);
       } catch (error) {
@@ -97,7 +102,7 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
   const scan = scans.find(item => item.id === scanId);
   const strips = report ? stripsOf(report) : [];
   const received = scan ? ago(scan.receivedAt) : '';
-  const variables = report ? variablesOf(report).variables.length : 0;
+  const variables = report ? variablesOf(report).names.length : 0;
   const admin = ['owner', 'administrator'].includes(record.role);
   const check = report ? report.checks[row] ?? report.checks[0] : undefined;
   const missing = report ? report.checks.filter(check => check.status === 'absent').length : 0;
@@ -111,6 +116,7 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
         <div className="meta">
           {scan ? <span>Last report <b>{received}</b></span> : <span>No report yet</span>}
           {scan ? <span className="mono" title={scan.revision}>{scan.revision.slice(0, 7)}</span> : null}
+          <ProjectPeople project={record} />
           {admin ? <ButtonLink href={hrefFor('project', record.id, 'access')}>Share access</ButtonLink> : null}
         </div>
       </div>
@@ -127,11 +133,12 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
       <Tabs label="Project" current={tab} items={[
         {id: 'evidence', label: 'Evidence', href: hrefFor('project', record.id, 'evidence'), count: missing || undefined},
         {id: 'variables', label: 'Variables', href: hrefFor('project', record.id, 'variables'), count: variables},
+        ...(environments ? [{id: 'values', label: 'Values', href: hrefFor('project', record.id, 'values'), count: environments.length}] : []),
         {id: 'releases', label: 'Releases', href: hrefFor('project', record.id, 'releases'), count: scans.length},
         {id: 'activity', label: 'Activity', href: hrefFor('project', record.id, 'activity')},
         {id: 'access', label: 'Access', href: hrefFor('project', record.id, 'access')},
       ]} />
-      {tab === 'evidence' ? (report ? (
+      {tab === 'evidence' ? <>{report ? (
         <>
           <div className="report-grid">
             <section className="card" aria-labelledby="required-title">
@@ -149,10 +156,12 @@ export function Project({id, tab, explicit = true, selected, onName}: {id: strin
             </ul></div>
           </section>
         </>
-      ) : <p className="muted">There is no scan to show evidence from yet.</p>) : null}
-      {tab === 'variables' ? (report ? <ProjectVariables report={report} project={record.id} selected={selected} received={scan ? when(scan.receivedAt) : ''} />
-        : <Empty title="No variables yet">Variables appear here once a scan has been published.</Empty>) : null}
-      {tab === 'releases' ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} onPick={setScanId} /> : null}
+      ) : <p className="muted">There is no scan to show evidence from yet.</p>}
+      <GuardPolicy project={record.id} canEdit={['owner', 'administrator', 'maintainer'].includes(record.role)} /></> : null}
+      {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} /> : null}
+      {tab === 'values' && environments ? <ProjectValues project={record.id} environments={environments} reported={report ? reportedTargets(report) : []} selected={selected} canWrite={canWriteVault(record.role)} onChanged={reloadEnvironments} /> : null}
+      {tab === 'values' && !environments ? <Notice kind="info">This server keeps no stored values, or you cannot see them.</Notice> : null}
+      {tab === 'releases' ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} report={report} onPick={setScanId} /> : null}
       {tab === 'activity' ? <Activity base={base + '/activity'} file={'activity-' + record.id + '.csv'} label="Activity in this project, newest first" /> : null}
       {tab === 'access' ? <Access project={record} onChanged={reload} /> : null}
     </>

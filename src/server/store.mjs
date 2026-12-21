@@ -1,6 +1,8 @@
 import {advance, retryAfter, rules} from './limits.mjs';
 import {directoryTables} from './directory-schema.mjs';
+import {factorTables} from './factors-schema.mjs';
 import {tokenTables} from './tokens-schema.mjs';
+import {vaultTables} from './vault-schema.mjs';
 import {accountTables, challengeExpired, sessionExpired} from './people-schema.mjs';
 
 export const schema = `
@@ -167,9 +169,9 @@ CREATE POLICY ${policy} ON ${table} USING (
 
 export const isolation = isolationSql(1);
 
-/** Checks that the role cannot bypass row policies. `accounts` adds the people and session tables to the check. */
-export async function verifyRestrictedRole(pool, {accounts = false} = {}) {
-  const names = [...isolatedTables, ...(accounts ? [...accountTables, ...directoryTables, ...tokenTables] : [])].map(entry => entry.table);
+/** Checks that the role cannot bypass row policies. `accounts` adds the people and session tables to the check, and `vault` the tables of stored values. */
+export async function verifyRestrictedRole(pool, {accounts = false, vault = false} = {}) {
+  const names = [...isolatedTables, ...(accounts ? [...accountTables, ...directoryTables, ...tokenTables, ...factorTables, ...(vault ? vaultTables : [])] : [])].map(entry => entry.table);
   const result = await pool.query(`
     SELECT current_user AS role,
       bool_and(c.relrowsecurity AND NOT pg_has_role(c.relowner, 'USAGE')) AS isolated
@@ -257,6 +259,10 @@ export function postgresStore(pool) {
     }),
     async clear(key) {
       await pool.query('DELETE FROM envsync_limits WHERE bucket = $1', [key]);
+    },
+    // Gives back one counted attempt, unless the bucket has already blocked.
+    async forgive(key) {
+      await pool.query('UPDATE envsync_limits SET attempts = attempts - 1 WHERE bucket = $1 AND attempts > 0 AND (blocked_until IS NULL OR blocked_until <= now())', [key]);
     },
     // A row is stale once its window and any block it could have started are over.
     // Deleted in bounded batches, so a large backlog never hits the statement timeout as one statement.
@@ -382,6 +388,42 @@ export function postgresStore(pool) {
       const {rows} = await scoped(project,
         'SELECT payload FROM envsync_inventory WHERE project = $1 AND id = $2', [project, id]);
       return rows[0]?.payload ?? null;
+    },
+    /** The newest report of the project, or null. */
+    async latestScan(project) {
+      const {rows} = await scoped(project, `
+        SELECT id, received_at AS "receivedAt", payload FROM envsync_scans WHERE project = $1
+        ORDER BY received_at DESC, id DESC LIMIT 1
+      `, [project]);
+      return rows[0] ?? null;
+    },
+    /**
+     * The newest report of the project when one of its checks or findings has a name containing `needle` (already lower case),
+     * otherwise null. The name is looked for in the database, so a report that does not mention it is never sent here to be read.
+     */
+    async latestScanMentioning(project, needle) {
+      const {rows} = await scoped(project, `
+        SELECT id, received_at AS "receivedAt", payload FROM (
+          SELECT id, received_at, payload FROM envsync_scans WHERE project = $1 ORDER BY received_at DESC, id DESC LIMIT 1
+        ) latest
+        WHERE EXISTS (
+          SELECT 1 FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(latest.payload->'checks') = 'array' THEN latest.payload->'checks' ELSE '[]'::jsonb END
+            || CASE WHEN jsonb_typeof(latest.payload->'findings') = 'array' THEN latest.payload->'findings' ELSE '[]'::jsonb END
+          ) item WHERE jsonb_typeof(item) = 'object' AND strpos(lower(item->>'key'), $2) > 0
+        )
+      `, [project, needle]);
+      return rows[0] ?? null;
+    },
+    /** The newest snapshot of each scope (by the time it was observed), at most 100 scopes, the first by name. */
+    async latestInventories(project) {
+      const {rows} = await scoped(project, `
+        SELECT payload FROM (
+          SELECT DISTINCT ON (payload->>'scope') payload FROM envsync_inventory WHERE project = $1
+          ORDER BY payload->>'scope', payload->>'observedAt' DESC, received_at DESC, id DESC
+        ) newest ORDER BY payload->>'scope' LIMIT 100
+      `, [project]);
+      return rows.map(row => row.payload);
     },
     async getPolicy(project) {
       const {rows} = await scoped(project, 'SELECT version, policy FROM envsync_policies WHERE project = $1', [project]);

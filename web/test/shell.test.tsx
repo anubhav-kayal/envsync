@@ -168,3 +168,22 @@ test('with no saved choice the dark tokens follow the device through a media que
   const css = await readFile('web/src/styles/tokens.css', 'utf8');
   assert.match(css, /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\)/);
 });
+
+test('the current breadcrumb can offer a menu of its neighbours, which closes on Escape and gives focus back', () => {
+  render(<Shell crumbs={[{label: 'Acme Synthetic', href: '#/'}, {label: 'Billing', menu: {title: 'Projects in Payments', items: [
+    {label: 'Billing', href: '#/project/billing', current: true}, {label: 'Refunds', href: '#/project/refunds'}]}}]} user="Ola Owner"><h1>Billing</h1></Shell>);
+  const nav = screen.getByRole('navigation', {name: 'Location'});
+  assert.equal(within(nav).getByText('Billing').getAttribute('aria-current'), 'page');
+  const button = within(nav).getByRole('button', {name: 'Projects in Payments'});
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  fireEvent.click(button);
+  const list = within(nav).getByRole('list', {name: 'Projects in Payments'});
+  assert.equal(within(list).getByRole('link', {name: /Refunds/}).getAttribute('href'), '#/project/refunds');
+  assert.equal(within(list).getByRole('link', {name: /Billing/}).getAttribute('aria-current'), 'page');
+  fireEvent.keyDown(list, {key: 'Escape'});
+  assert.equal(within(nav).queryByRole('list'), null);
+  assert.equal(document.activeElement, button);
+  fireEvent.click(button);
+  fireEvent.pointerDown(document.body);
+  assert.equal(within(nav).queryByRole('list'), null);
+});

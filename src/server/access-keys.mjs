@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {recordOrganizationEvent} from './activity.mjs';
+import {recordAccountEvent, recordOrganizationEvent} from './activity.mjs';
+import {personPrincipal} from './principal.mjs';
 import {organizationWork} from './organizations.mjs';
 import {projectWork} from './projects.mjs';
 import {keyDigest, keyHint, keyLimit, newKey} from './tokens.mjs';
@@ -13,6 +14,9 @@ const columns = `id, hint, name, kind, project_id AS project, permissions, expir
 const listing = 'ORDER BY created_at DESC, id LIMIT 100';
 /** A key is noted as used at most once a minute, so a busy pipeline does not rewrite its row on every request. */
 const noteUse = "UPDATE envsync_tokens SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')";
+
+/** The person as the record names them. */
+const actorOf = async (client, userId) => personPrincipal(userId, (await client.query('SELECT name FROM envsync_users WHERE id = $1', [userId])).rows[0]?.name);
 
 /**
  * Access keys in PostgreSQL. Results are `{decision}` (allow, hide, forbid) or `{problem: 'limit'}`, plus the item.
@@ -60,14 +64,20 @@ export function postgresKeys(store) {
       const {rows: [item]} = await client.query(`INSERT INTO envsync_tokens(id, digest, hint, name, kind, user_id, created_by, permissions, expires_at)
         VALUES ($1, $2, $3, $4, 'personal', $5, $5, $6, $7) RETURNING ${columns}`,
       [randomUUID(), keyDigest(key), keyHint(key), input.name, userId, input.permissions, input.expiresAt]);
+      // A personal key belongs to no organization, so it is written in the person's own security record. Never the key itself.
+      await recordAccountEvent(client, userId, {actor: await actorOf(client, userId), action: 'key.created', subject: {kind: 'key', id: item.id, label: input.name},
+        detail: {kind: 'personal', permissions: input.permissions, expiresAt: input.expiresAt}});
       return {decision: 'allow', item, key};
     }),
 
-    /** Revokes one of the person's own keys. Revoking one that is revoked already is not an error. */
+    /** Revokes one of the person's own keys. Revoking one that is revoked already is not an error, and is not recorded twice. */
     revokePersonal: (userId, id) => store.within({'envsync.user': userId}, async client => {
       const {rowCount} = await client.query("SELECT 1 FROM envsync_tokens WHERE id = $1 AND kind = 'personal' AND user_id = $2 FOR UPDATE", [id, userId]);
       if (!rowCount) return {decision: 'hide'};
-      await client.query('UPDATE envsync_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL', [id]);
+      const {rows: [revoked]} = await client.query('UPDATE envsync_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING name', [id]);
+      if (revoked) {
+        await recordAccountEvent(client, userId, {actor: await actorOf(client, userId), action: 'key.revoked', subject: {kind: 'key', id, label: revoked.name}, detail: {kind: 'personal'}});
+      }
       return {decision: 'allow'};
     }),
 
@@ -79,6 +89,9 @@ export function postgresKeys(store) {
 
     /** Makes a service key for a project. The project row is locked while live keys are counted. */
     createService: (userId, project, input, from = null) => inProject(userId, project, 'service_key.manage', async (client, {project: found, actor}) => {
+      // A service key is not a person, so the rule cannot stop it later; it is stopped here, at the person who makes it.
+      const {rows: [rule]} = await client.query('SELECT o.require_second_factor AS required, u.has_factor AS "hasFactor" FROM envsync_organizations o, envsync_users u WHERE o.id = $1 AND u.id = $2', [found.organizationId, userId]);
+      if (rule?.required && !rule.hasFactor) return {problem: 'factor'};
       const {rows: [{count}]} = await client.query(`SELECT count(*)::int AS count FROM envsync_tokens WHERE kind = 'service' AND project_id = $1 AND ${live}`, [project]);
       if (count >= keyLimit) return {problem: 'limit'};
       const key = newKey();
@@ -125,10 +138,13 @@ export function postgresKeys(store) {
  * @returns {Promise<number>} how many keys were revoked
  */
 export async function revokeKeysMadeBy(client, organization, target, actor, from = null) {
-  const {rows} = await client.query(`UPDATE envsync_tokens SET revoked_at = now() WHERE kind = 'service' AND organization_id = $1 AND created_by = $2 AND ${live}
-    RETURNING id, name, project_id AS project`, [organization, target]);
+  const {rows} = await client.query(`WITH gone AS (
+      UPDATE envsync_tokens SET revoked_at = now() WHERE kind = 'service' AND organization_id = $1 AND created_by = $2 AND ${live}
+      RETURNING id, name, project_id AS project
+    ) SELECT gone.id, gone.name, gone.project, coalesce(p.name, gone.project) AS label
+    FROM gone LEFT JOIN envsync_projects p ON p.id = gone.project`, [organization, target]);
   for (const key of rows) {
-    await recordOrganizationEvent(client, organization, {actor, action: 'key.revoked', subject: {kind: 'project', id: key.project, label: key.project},
+    await recordOrganizationEvent(client, organization, {actor, action: 'key.revoked', subject: {kind: 'project', id: key.project, label: key.label},
       detail: {key: key.id, name: key.name, kind: 'service', reason: 'maker removed'}, address: from});
   }
   return rows.length;

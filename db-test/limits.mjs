@@ -83,3 +83,15 @@ test('prune finishes under a short statement timeout where one big delete would 
   await tight.limits.prune(1000, 1000);
   assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_limits')).rows[0].n, 0);
 });
+
+test('forgive gives back one counted attempt and leaves a blocked bucket alone', async () => {
+  const key = bucketKey('test', 'forgive');
+  const rule = {max: 3, window: 60, block: 120};
+  await store.limits.fail(key, rule);
+  await store.limits.fail(key, rule);
+  await store.limits.forgive(key);
+  assert.equal(await store.limits.fail(key, rule), 0, 'two counted, one given back, one more makes two');
+  assert.ok(await store.limits.fail(key, rule) > 0, 'the third attempt blocks');
+  await store.limits.forgive(key);
+  assert.ok(await store.limits.check(key) > 0);
+});

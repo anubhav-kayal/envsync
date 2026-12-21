@@ -21,6 +21,7 @@
     "demo:cli": "node scripts/demo-cli.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/server": "14.2.1",
     "jose": "6.3.0",
     "pg": "8.23.1",
     "typescript": "5.9.3",
@@ -45,6 +46,7 @@
     "esbuild": "0.28.2",
     "happy-dom": "21.0.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "uqr": "0.1.3"
   }
 }

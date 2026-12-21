@@ -1,6 +1,7 @@
 import {ServicesProvider} from '../src/services';
 import type {Storage} from '../src/services';
 import type {Me, Methods} from '../src/types';
+import type {Passkeys} from '../src/webauthn';
 import type {ReactNode} from 'react';
 import {createElement} from 'react';
 
@@ -47,6 +48,7 @@ export function withServices(node: ReactNode, options: {
   storage?: Storage;
   assign?: (url: string) => void;
   download?: (name: string, text: string) => void;
+  passkeys?: Passkeys;
   person?: Me | null;
   refresh?: () => Promise<Me | null>;
 }) {

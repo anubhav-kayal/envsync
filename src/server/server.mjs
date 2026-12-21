@@ -10,6 +10,8 @@ import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
 import {keyDigest, permittedActions} from './tokens.mjs';
+import {readValues, serveEnvironments, serveInventory, serveValues} from './vault-api.mjs';
+import {parseVariableQuery, projectVariables} from './variables.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const limit = 1024 * 1024;
@@ -29,12 +31,12 @@ function reply(response, status, data, contentType = 'application/json', headers
   response.end(JSON.stringify(data));
 }
 
-async function parseBody(request) {
+async function parseBody(request, max = limit) {
   let size = 0;
   const chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > limit) return null;
+    if (size > max) return null;
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -58,6 +60,8 @@ export function application({
   organizations = undefined,
   // Accounts mode only: access keys (see postgresKeys). A bearer that is an access key is looked up here.
   keys = undefined,
+  // The vault only: environments and stored values (see postgresEnvironments). Without it those routes do not exist.
+  vault = undefined,
 }) {
   if (metricsToken !== undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(metricsToken)) {
     throw new Error('Invalid metrics credential.');
@@ -151,15 +155,24 @@ export function application({
       const activity = /^\/v1\/projects\/([\w.-]+)\/activity$/.exec(url.pathname);
       const inventory = /^\/v1\/projects\/([\w.-]+)\/inventory-snapshots(?:\/([a-f0-9-]+))?$/.exec(url.pathname);
       const deployment = /^\/v1\/projects\/([\w.-]+)\/deployments$/.exec(url.pathname);
-      if (!match && !audit && !policy && !activity && !inventory && !deployment) return problem(response, 404, 'Resource not found');
-      const [, project, id, graphPath] = match ?? audit ?? policy ?? activity ?? inventory ?? deployment;
+      const variables = /^\/v1\/projects\/([\w.-]+)\/variables$/.exec(url.pathname);
+      const environment = vault ? /^\/v1\/projects\/([\w.-]+)\/environments(?:\/([a-z0-9][a-z0-9-]{0,39})(\/values|\/inventory)?)?$/.exec(url.pathname) : null;
+      if (!match && !audit && !policy && !activity && !inventory && !deployment && !variables && !environment) return problem(response, 404, 'Resource not found');
+      const [, project, id, graphPath] = match ?? audit ?? policy ?? activity ?? inventory ?? deployment ?? variables ?? environment;
       const write = request.method === 'POST' && Boolean(match || inventory || deployment) && !id;
       const editPolicy = request.method === 'PATCH' && Boolean(policy);
-      if (!write && !editPolicy && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
+      // Making an environment names none; renaming or deleting one names it.
+      const valuesRoute = Boolean(environment) && graphPath === '/values';
+      const inventoryRoute = Boolean(environment) && graphPath === '/inventory';
+      const saveValues = valuesRoute && request.method === 'PATCH';
+      const editEnvironment = Boolean(environment) && !valuesRoute && !inventoryRoute && (request.method === 'POST' ? !id : ['PATCH', 'DELETE'].includes(request.method) && Boolean(id));
+      if (!write && !editPolicy && !editEnvironment && !saveValues && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
+      // Names need only the right to see the project; stored values need the right to read them.
+      const namesOnly = valuesRoute && url.searchParams.get('format') === 'names';
       const credentials = auth.get(project);
       const token = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
       const action = write ? 'report.publish' : editPolicy ? 'policy.write' : policy ? 'policy.read'
-        : activity ? 'project_activity.read' : 'report.read';
+        : saveValues ? 'values.write' : valuesRoute ? (namesOnly ? 'names.read' : 'values.read') : editEnvironment ? 'environment.write' : environment ? 'names.read' : activity ? 'project_activity.read' : 'report.read';
       const resource = {project};
       // Who is asking, in the order they are tried: a file credential, a signed-in person, an oidc.json member.
       // The first to be allowed wins; a person who cannot see the project is told what a missing one is told.
@@ -172,6 +185,8 @@ export function application({
       }
       // A project deleted from the dashboard stays deleted, whatever its file credentials still say.
       if (fileRole && directory?.acceptsFileCredentials && !await directory.acceptsFileCredentials(project)) fileRole = null;
+      // A person's session, as opposed to a key, owes a second factor before it reads stored values.
+      let viaSession = false;
       let decision = fileRole ? authorize({kind: 'file_credential', role: fileRole, project}, action, resource) : 'signin';
       /** @type {import('./principal.mjs').Principal | null} */
       let principal = decision === 'allow' ? filePrincipal(/** @type {'reader' | 'writer' | 'maintainer'} */ (fileRole)) : null;
@@ -179,6 +194,10 @@ export function application({
       // is no different from any wrong credential below, and is counted as one.
       if (decision !== 'allow' && keys && directory && token && keyDigest(token[1])) {
         const found = await keys.find(token[1]);
+        // A personal key works in an organization that requires a second factor only while its owner has one.
+        if (found?.kind === 'personal' && await directory.lacksRequiredFactor(found.userId, project)) {
+          return problem(response, 403, 'This organization requires a second factor, and the owner of this key has none', {}, 'factor_required');
+        }
         if (found) {
           const actions = permittedActions(found.permissions);
           const caller = found.kind === 'service' ? {kind: 'key', keyKind: 'service', project: found.project, actions}
@@ -189,19 +208,22 @@ export function application({
       }
       // Browsers never publish; a person's cookie is checked for origin on every change, like the account routes.
       if (decision !== 'allow' && accounts && directory && !write
-        && !(request.method !== 'GET' && changeProblem(request, accounts.origin, {json: false}))) {
+        && !(request.method !== 'GET' && changeProblem(request, accounts.origin, {json: (editEnvironment || saveValues) && request.method !== 'DELETE'}))) {
         const userId = await accounts.userOf(request);
         if (userId) {
           const found = await directory.roleOf(userId, project);
           const verdict = authorize({kind: 'person', role: found?.role ?? null}, action, resource);
           decision = verdict;
-          if (verdict === 'allow') principal = personPrincipal(userId, found?.name);
+          if (verdict === 'allow') {
+            principal = personPrincipal(userId, found?.name);
+            viaSession = true;
+          }
         }
       }
       if (decision !== 'allow') {
         await oidc?.refresh?.(request);
         // oidc.json grants are decided by the provider session; the answer that fits this action becomes the role.
-        const oidcRole = write || !oidc ? null
+        const oidcRole = write || editEnvironment || saveValues || !oidc ? null
           : editPolicy ? (oidc.canEditPolicy(request, project) ? 'maintainer' : null)
             : activity ? (oidc.canViewActivity?.(request, project) ? 'maintainer' : null)
               : oidc.canRead(request, project) ? 'viewer' : null;
@@ -218,6 +240,17 @@ export function application({
       if (policy) {
         const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
         return await servePolicy({request, response, project, store, reply, problem, parseBody, principal, address});
+      }
+      if (viaSession && action === 'values.read' && accounts) {
+        const owed = await accounts.valuesProblem(request);
+        if (owed) return problem(response, owed.status, owed.title, {}, owed.code);
+      }
+      if (environment && vault) {
+        const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
+        if (inventoryRoute) return await serveInventory({response, project, slug: id, scope: url.searchParams.get('scope'), vault, reply, problem});
+        if (valuesRoute && request.method === 'GET') return await readValues({request, response, project, slug: id, format: url.searchParams.get('format'), vault, principal, address, reply, problem});
+        if (saveValues) return await serveValues({request, response, project, slug: id, vault, principal, address, reply, problem, parseBody});
+        return await serveEnvironments({request, response, project, slug: id, vault, principal, address, reply, problem, parseBody});
       }
       if (write) {
         const scanId = /** @type {string | undefined} */ (request.headers['idempotency-key']);
@@ -251,6 +284,12 @@ export function application({
         if (!filter) return problem(response, 400, 'Invalid activity filter');
         const {items, next} = await store.activity(project, filter);
         return reply(response, 200, {items: items.map(activityItem), next});
+      }
+      if (variables) {
+        const filter = parseVariableQuery(url.searchParams);
+        if (!filter) return problem(response, 400, 'Invalid variables filter');
+        const [scan, inventories, stored] = await Promise.all([store.latestScan(project), store.latestInventories(project), vault?.environments.stored(project)]);
+        return reply(response, 200, projectVariables({scan, inventories, stored, filter}));
       }
       if (audit) return reply(response, 200, {items: await store.audit(project)});
       if (!id) return reply(response, 200, {items: await store.list(project)});

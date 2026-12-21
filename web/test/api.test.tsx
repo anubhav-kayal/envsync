@@ -11,6 +11,16 @@ test('a call sends JSON with the session cookie and returns the answer', async (
   assert.deepEqual(server.seen[0]?.body, {a: 1});
 });
 
+test('extra headers are sent with the JSON ones, and a header alone does not invent a body', async () => {
+  const server = fakeServer({'PATCH /v1/p': {ok: true}, 'GET /v1/q': {ok: true}});
+  const call = createCall(server.fetch);
+  await call('PATCH', '/v1/p', {a: null}, {'content-type': 'application/merge-patch+json', 'if-match': '"3"'});
+  assert.deepEqual(server.seen[0]?.headers, {'content-type': 'application/merge-patch+json', 'if-match': '"3"'});
+  await call('GET', '/v1/q', undefined, {'if-none-match': '"1"'});
+  assert.deepEqual(server.seen[1]?.headers, {'if-none-match': '"1"'});
+  assert.equal(server.seen[1]?.body, undefined);
+});
+
 test('a refused call throws the status, code and title, and a wait the server asked for is said in seconds', async () => {
   const server = fakeServer({
     'GET /v1/a': problem(401, 'Sign in first.', 'unauthorized'),

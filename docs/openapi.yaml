@@ -355,7 +355,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, address: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'}}}
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, address: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'}, requireSecondFactor: {type: boolean}}}
       responses:
         '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Organization'}}}}
         '400': {$ref: '#/components/responses/BadOrganizationRequest'}
@@ -374,8 +374,12 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '404': {$ref: '#/components/responses/Hidden'}
     patch:
-      summary: Rename an organization or change its address
-      description: Administrators and the owner rename; only the owner changes the address. If any field is not allowed, nothing changes.
+      summary: Rename an organization, change its address, or require a second factor
+      description: >
+        Administrators and the owner rename; only the owner changes the address or `requireSecondFactor`, and only once the
+        owner has a second factor of their own (409 `owner_needs_factor`). Where it is required, the last factor of a member
+        cannot be removed (409 `factor_required`), a personal access key fails (403 `factor_required`) while its owner has
+        none, and making a service key needs a maker with one. Anyone may still leave. If any field is not allowed, nothing changes.
       tags: [Organizations]
       security: [{browserSession: []}]
       parameters: [{$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Organization'}]
@@ -507,6 +511,29 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/organizations/{organization}/members/{user}/reset-factors:
+    post:
+      summary: Reset a member's second factors
+      description: >
+        Owner only, and a protected action: it needs a sign-in within ten minutes, or a second-factor check on this session
+        for an owner who has one. For a member who belongs to no other organization, because the reset would reach into
+        the others too; for anyone else an operator runs `reset-factors`. It removes the member's authenticator, passkeys and
+        recovery codes, any second step waiting for them and every session, so they sign in with their password alone and set
+        up again. It is recorded in the organization's activity and in the member's own security record. Three an hour (429).
+      tags: [Organizations]
+      security: [{browserSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - {name: organization, in: path, required: true, schema: {type: string}}
+        - {name: user, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Reset}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: The person belongs elsewhere (code elsewhere) or has no factor (no_factor), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
   /v1/organizations/{organization}/leave:
     post:
       summary: Leave an organization
@@ -843,6 +870,240 @@ paths:
         '401': {$ref: '#/components/responses/SignInRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/Hidden'}
+  /v1/me/factors:
+    get:
+      summary: Your second factors
+      description: >
+        Whether authenticator setup is possible (it needs the server's key file), whether you have an authenticator or a
+        setup waiting for its first code, and how many recovery codes are left.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      responses:
+        '200':
+          description: What you have
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: {type: boolean}
+                  authenticator: {type: object, properties: {enabled: {type: boolean}, waiting: {type: boolean}}}
+                  recovery: {type: object, properties: {left: {type: integer}, low: {type: boolean}}}
+                  passkeys:
+                    type: array
+                    description: Your passkeys, oldest first. Never the keys themselves.
+                    items: {type: object, properties: {id: {type: string}, name: {type: string}, createdAt: {type: string}, lastUsedAt: {type: [string, 'null']}, deviceType: {type: string}, backedUp: {type: boolean}}}
+                  passkeyLimit: {type: integer}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+  /v1/me/factors/authenticator:
+    post:
+      summary: Start setting up an authenticator app
+      description: >
+        Needs a sign-in within ten minutes. The answer carries the secret as base32 text and as an `otpauth` address for
+        a QR code, and is the only time either is shown; a setup already waiting is replaced. Nothing counts until the
+        first code is confirmed. Code `factor_exists` when one is already set up, 503 `unavailable` without a key file.
+        Ten attempts an hour (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200':
+          description: The secret, once
+          content:
+            application/json:
+              schema: {type: object, properties: {secret: {type: string}, uri: {type: string}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: An authenticator is already set up, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+        '503': {description: The server has no key file, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    delete:
+      summary: Remove your authenticator
+      description: Needs a sign-in within ten minutes. The recovery codes go with it, because without a factor they would be a way in on their own.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {description: Removed}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '404': {description: There was no authenticator, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /v1/me/factors/authenticator/confirm:
+    post:
+      summary: Finish setting up an authenticator with its first code
+      description: >
+        Needs a sign-in within ten minutes. A good code turns the setup on and returns eight new recovery codes, once;
+        that code cannot sign anyone in afterwards. Ten attempts in 15 minutes (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], properties: {code: {type: string}}}
+      responses:
+        '200':
+          description: Set up
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, recovery: {type: array, items: {type: string}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: No setup is waiting, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/factors/passkeys/options:
+    post:
+      summary: Start adding a passkey
+      description: >
+        A protected action: a person with a second factor needs a check on this session (403 `verify_required`), anyone
+        else a sign-in within ten minutes. The answer is the `PublicKeyCredentialCreationOptionsJSON` the browser passes to
+        `navigator.credentials.create`, with a one-time challenge that runs out in five minutes. Ten attempts an hour (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {description: The options for the browser, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: Ten passkeys are already kept (code passkey_limit), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/factors/passkeys:
+    post:
+      summary: Keep the passkey the browser made
+      description: >
+        The same protection as the options. Send the browser's answer as `credential` (its `toJSON()` form) and an optional
+        `name` of up to 60 characters. Only the public key is kept. The first second factor a person adds also returns eight
+        recovery codes, once. Codes `passkey` (it did not check, or the challenge ran out), `passkey_exists` and `passkey_limit`.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [credential], properties: {credential: {type: object}, name: {type: string}}}
+      responses:
+        '200':
+          description: Kept
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, recovery: {type: array, items: {type: string}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: Already kept, or too many, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/factors/passkeys/{passkey}:
+    delete:
+      summary: Remove a passkey
+      description: The same protection as adding one. Removing the last factor removes the recovery codes with it.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {name: passkey, in: path, required: true, schema: {type: string}, description: The passkey's id from the factors answer.}
+      responses:
+        '200': {description: Removed}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '404': {description: There is no such passkey, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /v1/me/verify:
+    post:
+      summary: Check your second factor on this session
+      description: >
+        For a person with a second factor. Send exactly one of an authenticator `code`, a `passkey` (the browser's answer to
+        `/v1/me/verify/passkey`) or a `recovery` code. A good one lets this
+        session, and no other, do protected actions for ten minutes: making a key that reads values, removing or renewing a
+        factor, deleting an organization or a project, and transferring ownership. Until then those routes answer 403
+        `verify_required` for a person with a factor. Signing in with the second step counts as a check. An authenticator
+        code works once. Five wrong codes lock this session for 15 minutes; twenty lock the person's checks (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: {type: string, description: Six digits from the authenticator app.}
+                recovery: {type: string, description: One recovery code. A spent code is counted in the answer.}
+                passkey: {type: object, description: The `toJSON()` form of the browser's assertion.}
+      responses:
+        '200': {description: This session is verified for ten minutes}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {description: The code is not valid, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: The person has no second factor, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+    delete:
+      summary: Lock this session now
+      description: Ends Verify on this session at once, so protected actions ask for the second factor again. Other sessions are not changed. It needs no second factor and is not an error when the session is locked already.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {description: This session is locked}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+  /v1/me/verify/passkey:
+    post:
+      summary: Start checking your second factor with a passkey
+      description: >
+        The options for `navigator.credentials.get`, with a one-time challenge tied to this session. It is refused while
+        this session or the person is locked for wrong answers (429).
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {description: The options for the browser, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: You have no passkey, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/factors/recovery:
+    post:
+      summary: Replace your recovery codes
+      description: Needs a sign-in within ten minutes and a second factor. The old codes stop working; the eight new ones are in this answer only.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200':
+          description: The new codes, once
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}, recovery: {type: array, items: {type: string}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: There is no second factor to back up, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/me/security:
+    get:
+      summary: Your own security record, newest first
+      description: >
+        What happened to your account rather than to an organization: a personal access key made or revoked, and a reset of
+        your second factors by an owner or an operator. Only you read it. Entries never contain a key or a code.
+      tags: [Sign-in]
+      security: [{browserSession: []}]
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {in: query, name: before, description: Cursor from the previous page's next field, schema: {type: string}}
+        - {in: query, name: action, description: 'Exact action, for example key.created', schema: {type: string}}
+        - {in: query, name: actor, description: 'Actor kind, person or operator', schema: {type: string}}
+        - {in: query, name: since, schema: {type: string, format: date-time}}
+        - {in: query, name: until, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: One page, in the same shape as an organization's activity
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object}}, next: {type: [string, 'null']}}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
   /v1/me/keys:
     get:
       summary: Your personal access keys, newest first, revoked and expired ones included
@@ -1222,6 +1483,277 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/find:
+    get:
+      summary: Find a variable name across the projects the signed-in person can open
+      description: Accounts mode, signed-in people only. A project the person cannot open is never read or named. Names and states only; no value. Each search counts against a limit of 120 a minute per person.
+      parameters:
+        - {in: query, name: q, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_]{1,100}$'}, description: Part of a name, any case}
+      responses:
+        '200':
+          description: The projects with a matching name, by project name, at most 50
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        project:
+                          type: object
+                          properties: {id: {type: string}, name: {type: string}, organizationId: {type: string}, workspaceId: {type: string}}
+                        scan: {type: object, properties: {id: {type: string}, receivedAt: {type: string, format: date-time}}}
+                        environments: {type: array, items: {type: string}}
+                        matches:
+                          type: array
+                          maxItems: 20
+                          items:
+                            type: object
+                            properties:
+                              key: {type: string}
+                              state: {type: string, enum: [present, missing, unknown, untracked]}
+                              differs: {type: boolean}
+                              cells: {type: object, description: 'Status by environment, null where nothing tracks the name'}
+                        moreMatches: {type: integer}
+                  truncated: {type: boolean, description: Some projects or results were left out of the limits}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/projects/{project}/environments:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: The environments of a project, with the targets each covers and how many variables are stored in it
+      description: Only when the server runs with `ENVSYNC_VAULT=true`; otherwise this path does not exist. Names only, for anyone who can see the project, including a file credential with the reader role.
+      tags: [Vault]
+      responses:
+        '200':
+          description: The environments, in the order they were made
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {slug: {type: string}, name: {type: string}, position: {type: integer}, revision: {type: integer, description: Counts saves of values; a save sends it back in If-Match}, targets: {type: array, items: {type: string, example: web/production}}, keys: {type: integer, description: Variables stored in it}, updatedAt: {type: string, format: date-time}, updatedBy: {type: string}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Make an environment
+      description: Maintainers, administrators and the owner, signed in. At most 20 per project, counted under a lock. A target ("component/environment") belongs to one environment at most. The change is recorded in the project's activity.
+      tags: [Vault]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, slug: {type: string, description: 'Up to 40 lower-case letters, digits and hyphens; made from the name when left out'}, targets: {type: array, items: {type: string}}}}
+      responses:
+        '201':
+          description: The environment
+          content:
+            application/json:
+              schema: {type: object, properties: {slug: {type: string}, name: {type: string}, position: {type: integer}, revision: {type: integer, description: Counts saves of values; a save sends it back in If-Match}, targets: {type: array, items: {type: string, example: web/production}}, keys: {type: integer, description: Variables stored in it}, updatedAt: {type: string, format: date-time}, updatedBy: {type: string}}}
+        '400': {description: A field is not valid. The code names it (name, slug, targets), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: 'The address is taken (slug_taken), a target belongs to another environment (target_taken) or the project has 20 (environment_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /v1/projects/{project}/environments/{environment}:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - {in: path, name: environment, required: true, schema: {type: string}, description: The environment's address}
+    get:
+      summary: One environment
+      tags: [Vault]
+      responses:
+        '200':
+          description: The environment
+          content:
+            application/json:
+              schema: {type: object, properties: {slug: {type: string}, name: {type: string}, position: {type: integer}, revision: {type: integer, description: Counts saves of values; a save sends it back in If-Match}, targets: {type: array, items: {type: string, example: web/production}}, keys: {type: integer, description: Variables stored in it}, updatedAt: {type: string, format: date-time}, updatedBy: {type: string}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Rename an environment or change its targets
+      description: The stored values and the address stay as they are. Targets sent replace the old list.
+      tags: [Vault]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 100}, targets: {type: array, items: {type: string}}}}
+      responses:
+        '200':
+          description: The environment
+          content:
+            application/json:
+              schema: {type: object, properties: {slug: {type: string}, name: {type: string}, position: {type: integer}, revision: {type: integer, description: Counts saves of values; a save sends it back in If-Match}, targets: {type: array, items: {type: string, example: web/production}}, keys: {type: integer, description: Variables stored in it}, updatedAt: {type: string, format: date-time}, updatedBy: {type: string}}}
+        '400': {description: A field is not valid, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: A target belongs to another environment, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    delete:
+      summary: Delete an environment with the values stored in it
+      tags: [Vault]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/environments/{environment}/inventory:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - {in: path, name: environment, required: true, schema: {type: string}, description: The environment's address}
+    get:
+      summary: The live names of an environment as an inventory snapshot
+      description: Complete, with no value, so doctor, guard and drift can read it. A name with a dot or hyphen is stored but left out, because no contract can name it. Needs only the right to read names.
+      tags: [Vault]
+      parameters:
+        - {in: query, name: scope, required: false, schema: {type: string, pattern: '^[\\w.-]{1,100}$'}, description: The scope the snapshot answers to; defaults to the environment's address}
+      responses:
+        '200':
+          description: An inventory snapshot, in the shape of an inventory publication
+          content:
+            application/json:
+              schema: {type: object, properties: {scope: {type: string}, observedAt: {type: string, format: date-time}, complete: {type: boolean, enum: [true]}, keys: {type: array, items: {type: string}}}}
+        '400': {description: The scope is not valid, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+  /v1/projects/{project}/environments/{environment}/values:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - {in: path, name: environment, required: true, schema: {type: string}, description: The environment's address}
+    get:
+      summary: Read the stored values of an environment, or only its names
+      description: >
+        Only with the vault on. `format=names` needs only the right to see the project (a file credential with the reader role
+        may too) and returns names and whether each is portable. JSON (the default) and `dotenv` need the consumer role or above:
+        a viewer gets 403, a file credential or an `oidc.json` member gets 401, and an access key needs `values:read` and an owner
+        who could read them. A signed-in person must have a second factor and have passed Verify on this session within ten minutes
+        (403 `factor_required`, `verify_required`); an access key is not asked. Every read is recorded in the project's activity
+        before anything is sent, and if recording fails nothing is sent. The answer is never cached. `ETag` is the revision; a repeat
+        with `If-None-Match` answers 304 and opens nothing. Dotenv values are double-quoted with `$` escaped, in the order they were entered.
+      tags: [Vault]
+      parameters:
+        - {in: query, name: format, schema: {type: string, enum: [json, dotenv, names], default: json}}
+        - {in: header, name: If-None-Match, schema: {type: string, example: '"3"'}}
+      responses:
+        '200':
+          description: The values
+          headers:
+            ETag: {description: The revision in quotes, schema: {type: string}}
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {type: object, properties: {revision: {type: integer}, values: {type: object, additionalProperties: {type: string}}}}
+                  - {type: object, properties: {revision: {type: integer}, names: {type: array, items: {type: object, properties: {name: {type: string}, portable: {type: boolean}}}}}}
+            text/plain:
+              schema: {type: string, description: One NAME="value" line per variable}
+        '304': {description: The caller already has this revision}
+        '400': {description: The format is not json, dotenv or names, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {description: Your role does not read values, or the session owes a second factor (`factor_required`) or Verify (`verify_required`), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Save values
+      description: >
+        Maintainers and above, or an access key with `values:write`. `If-Match` carries the revision the caller read, in quotes;
+        a stale one answers 412 with the current revision in `ETag` and writes nothing. `set` gives names and their new values,
+        `rename` moves a value to a new name without sending it, `remove` deletes names. A name may appear once in a save.
+        Names are 1 to 128 characters: a letter or underscore, then letters, digits, underscore, dot and hyphen. A value is up to
+        32,768 characters. An environment holds 1,000 variables and 4 MiB of names and values as JSON, checked under a lock so
+        parallel saves cannot exceed it. Every name set is recorded in activity, without saying whether its value changed, and no value is.
+        The answer carries counts only.
+      tags: [Vault]
+      security: [{browserSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Origin'}
+        - {in: header, name: If-Match, required: true, schema: {type: string, example: '"3"'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                set: {type: object, additionalProperties: {type: string, maxLength: 32768}}
+                rename: {type: object, additionalProperties: {type: string}, description: Old name to new name}
+                remove: {type: array, items: {type: string}}
+      responses:
+        '200':
+          description: Saved
+          headers:
+            ETag: {description: The new revision in quotes, schema: {type: string}}
+          content:
+            application/json:
+              schema: {type: object, properties: {revision: {type: integer, description: The environment's revision after the save}, keys: {type: integer}, size: {type: integer, description: Bytes counted against the 4 MiB limit}}}
+        '400': {description: 'A field is not valid; the code names it (name, value, overlap, body, if_match)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: 'A name to rename is not stored (key_missing) or the new name is (name_taken), or the environment would hold more than 1,000 variables (too_many)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '412': {description: The revision is stale (`revision_stale`). Read again and re-apply, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '413': {description: 'The body or the environment would be over 4 MiB (too_large)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '428': {description: If-Match is missing, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /v1/projects/{project}/variables:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: The project's variable names against its environments, from its newest report and inventories
+      description: Works with a file credential, an access key or a signed-in person, in every mode. Names only; no value is ever returned. A column is an environment, the half of a target after the slash.
+      parameters:
+        - {in: query, name: state, schema: {type: string, enum: [present, missing, unknown, untracked]}, description: Names in this state}
+        - {in: query, name: differs, schema: {type: string, enum: ['true']}, description: Names whose environments are not all alike}
+        - {in: query, name: attention, schema: {type: string, enum: ['true']}, description: Names that are missing, unknown, untracked, in a finding, or where the scan and an inventory disagree}
+        - {in: query, name: name, schema: {type: string, maxLength: 100}, description: Part of a name, any case}
+      responses:
+        '200':
+          description: The matching names
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scan:
+                    type: [object, 'null']
+                    properties: {id: {type: string}, receivedAt: {type: string, format: date-time}, revision: {type: string}}
+                  environments: {type: array, items: {type: string}}
+                  olderCli: {type: boolean, description: Some checks came from an older CLI and are shown as unknown}
+                  total: {type: integer, description: Names before the filters}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: {type: string}
+                        declared: {type: boolean}
+                        state: {type: string, enum: [present, missing, unknown, untracked]}
+                        differs: {type: boolean}
+                        attention: {type: boolean}
+                        cells: {type: object, description: 'By environment: null where nothing tracks the name, else status, summary such as "Missing in 1 of 2", and each target with its sources'}
+                        findings: {type: array, items: {type: object}}
+                        referenceCount: {type: integer}
+                        references: {type: array, items: {type: object}}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/policy:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -1309,13 +1841,115 @@ paths:
                 password: {type: string, maxLength: 256}
       responses:
         '200':
-          $ref: '#/components/responses/SessionStarted'
+          description: >
+            Signed in, or, for a person with a second factor, `{"second_step": true, "methods": [...]}` and only a
+            half-signed-in cookie (`__Host-envsync-second`) that `/auth/second` accepts and nothing else does.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [ok]
+                    properties: {ok: {type: boolean}}
+                  - type: object
+                    required: [second_step, methods]
+                    properties:
+                      second_step: {type: boolean}
+                      methods: {type: array, items: {enum: [authenticator, passkey, recovery]}}
         '401':
           $ref: '#/components/responses/Credentials'
         '403':
           $ref: '#/components/responses/WrongOrigin'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/auth/second:
+    get:
+      summary: What can answer the waiting second step
+      description: Needs the half-signed-in cookie. Says only which methods this sign-in offers, so the page shows those.
+      tags: [Sign-in]
+      security: []
+      responses:
+        '200':
+          description: The methods
+          content:
+            application/json:
+              schema: {type: object, properties: {methods: {type: array, items: {enum: [authenticator, passkey, recovery]}}}}
+        '401': {description: Nothing is waiting, or it ran out (code expired), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /auth/second/passkey:
+    post:
+      summary: Start answering the second step with a passkey
+      description: >
+        Needs the half-signed-in cookie. Answers with the options for `navigator.credentials.get`, with a one-time challenge
+        that runs out in five minutes. It counts against the same limits as a code (429).
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200': {description: The options for the browser, content: {application/json: {schema: {type: object}}}}
+        '401': {description: Nothing is waiting, or it ran out (code expired), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '404': {description: No passkey to use, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/second:
+    post:
+      summary: Finish a sign-in with a second factor
+      description: >
+        Accounts mode only. Needs the half-signed-in cookie that password or provider sign-in set. Send exactly one of an
+        authenticator `code`, a `passkey` (the browser's answer to `/auth/second/passkey`) or a `recovery` code. A wait lasts ten minutes and ends after five wrong codes,
+        so the password must be entered again; twenty wrong codes for one person in 15 minutes block them for 15 minutes.
+        An authenticator code works once: its step and any earlier one are refused afterwards, however many requests
+        race. A recovery code is spent once. The session that starts records when the second factor was passed.
+      tags: [Sign-in]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: {type: string, description: Six digits from the authenticator app. Spaces are ignored.}
+                recovery: {type: string, description: One of eight recovery codes, four groups of four characters.}
+                passkey: {type: object, description: The `toJSON()` form of the browser's assertion. Its challenge works once and is spent by any answer.}
+      responses:
+        '200':
+          description: >
+            Signed in. A spent recovery code also returns `recovery` with how many remain and whether that is few.
+            Anything the first step kept for the page, such as `returnTo`, comes back too.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {type: boolean}
+                  recovery:
+                    type: object
+                    properties: {left: {type: integer}, low: {type: boolean}}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          description: The code is not valid (code `code`), or the wait has ended (code `expired`)
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '403':
+          $ref: '#/components/responses/WrongOrigin'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Authenticator codes cannot be checked because there is no key file (code `unavailable`)
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
   /auth/register:
     post:
       summary: Create an account with a password
@@ -1632,6 +2266,7 @@ components:
         email: {type: [string, 'null']}
         role: {enum: [owner, administrator, member]}
         joinedAt: {type: string, format: date-time}
+        hasFactor: {type: boolean, description: Whether the person has a second factor. Shown to those who manage people.}
     AccessKey:
       type: object
       properties:
@@ -1657,7 +2292,7 @@ components:
           items: {enum: ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write']}
           description: >
             reports:read opens reports, readiness, names and policy; reports:write publishes; policy:write edits policy and reads
-            the project's activity. The values permissions open nothing until stored values exist.
+            the project's activity. The values permissions open the value routes when the server runs with the vault, and nothing otherwise.
         expiresAt: {type: [string, 'null'], description: A date or time in the future and within a year, or none}
     Invitation:
       type: object
@@ -1688,7 +2323,28 @@ components:
         version: {const: 1}
         revision: {type: string, pattern: '^[a-f0-9]{40}([a-f0-9]{24})?$'}
         findings: {type: array, maxItems: 5000, items: {type: object}}
-        checks: {type: array, maxItems: 5000, items: {type: object}}
+        checks:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            description: One required name checked in one target. The fields after evidence come from newer CLIs; a report without them is shown as unknown, published by an older EnvSync CLI.
+            required: [target, key, status]
+            properties:
+              target: {type: string, example: web/production}
+              key: {type: string}
+              status: {type: string, enum: [present, absent, unknown]}
+              evidence: {type: array, items: {type: object}}
+              scope: {type: string, description: The inventory scope of the target}
+              reason: {type: string, description: Why the status is unknown, such as stale-inventory}
+              observedAt: {type: string, format: date-time, description: When the inventory behind the status was observed}
+              binding:
+                type: object
+                description: How the target reads the name. For a mapped Compose name, key is the name that was checked.
+                required: [kind]
+                properties:
+                  kind: {type: string, enum: [inventory, literal, unknown]}
+                  key: {type: string}
     Inventory:
       type: object
       required: [scope, observedAt, complete, keys]

@@ -13,6 +13,13 @@ export const rules = {
   // have landed. Only a failed attempt waits and nothing here is ever checked before a password, so this rule can
   // never refuse the right one: a stranger cannot use it to lock the owner out.
   account: {max: 5, window: 900, block: 2},
+  // Codes for the second step of sign-in. A waiting sign-in gets five wrong codes and then ends, so the password must be
+  // entered again; across every waiting sign-in one person gets twenty wrong codes in 15 minutes.
+  secondStep: {max: 5, window: 900, block: 900},
+  secondStepUser: {max: 20, window: 900, block: 900},
+  // Verify on a session: five wrong codes lock that session for 15 minutes, and twenty across a person's sessions lock them.
+  verifySession: {max: 5, window: 900, block: 900},
+  verifyUser: {max: 20, window: 900, block: 900},
   // A first password costs a hash each time, so a session may try it only a few times an hour, success or not.
   firstPassword: {max: 5, window: 3600, block: 3600},
   // Creating accounts and spending codes, counted per address whether or not they succeed.
@@ -26,7 +33,28 @@ export const rules = {
   createProject: {max: 30, window: 3600, block: 900},
   createInvitation: {max: 30, window: 3600, block: 900},
   createKey: {max: 10, window: 3600, block: 1800},
+  // Setting up or renewing a second factor, and the first code that confirms an authenticator.
+  factorSetup: {max: 10, window: 3600, block: 1800},
+  factorCode: {max: 10, window: 900, block: 900},
+  // Resetting another person's second factors: far fewer than anything else, because it opens an account to a password alone.
+  // Counted in one step (see `reserve`), so the attempt that fills the bucket is the first refused: `max` is one more than the three served.
+  memberReset: {max: 4, window: 3600, block: 3600},
+  // A search reads many reports, so each is counted per person, a minute at a time.
+  find: {max: 120, window: 60, block: 60},
 };
+
+/**
+ * Counts one attempt against every bucket before the secret is checked, so parallel guesses are counted as they arrive and
+ * not after they have been judged. Returns the seconds each bucket now blocks for (0 when open); a bucket that blocks
+ * means this attempt must be refused unchecked. A right answer gives its attempt back with `forgive`.
+ * @param {{fail(key: string, rule: object): Promise<number>}} limits
+ * @param {[string, {max: number, window: number, block: number}][]} buckets
+ */
+export async function reserve(limits, buckets) {
+  const seconds = [];
+  for (const [key, rule] of buckets) seconds.push(await limits.fail(key, rule));
+  return seconds;
+}
 
 /** A fixed-length, non-reversible bucket name, so stored rows never hold a credential or address. */
 export const bucketKey = (...parts) => createHash('sha256').update(parts.join('\0')).digest('hex');
@@ -79,6 +107,12 @@ export function memoryLimits({now = Date.now, capacity = 10000} = {}) {
     },
     async clear(key) {
       rows.delete(key);
+    },
+    // Gives back one counted attempt, unless the bucket has already blocked.
+    async forgive(key) {
+      const row = rows.get(key)?.row;
+      if (!row || retryAfter(row, now()) || row.attempts <= 0) return;
+      rows.get(key).row = {...row, attempts: row.attempts - 1};
     },
   };
 }

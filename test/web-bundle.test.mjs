@@ -7,8 +7,16 @@ import {buildWeb} from '../scripts/build-web.mjs';
 import {bundleMissingMessage, loadBundle} from '../src/server/web-assets.mjs';
 
 test('the dashboard bundle builds and is served under /app/ with nothing inline and no third-party address', async () => {
-  await buildWeb();
-  const assets = await loadBundle();
+  // Built into its own folder, so two test runs at once cannot overwrite each other's bundle.
+  const folder = await mkdtemp(tmpdir() + '/envsync-dashboard-');
+  const output = pathToFileURL(folder + '/');
+  let assets;
+  try {
+    await buildWeb({output});
+    assets = await loadBundle(output);
+  } finally {
+    await rm(folder, {recursive: true, force: true});
+  }
   for (const path of ['/', '/app/', '/app/app.js', '/app/app.css', '/app/fonts/instrument-sans.woff2', '/app/fonts/jetbrains-mono.woff2',
     '/app/fonts/OFL-instrument-sans.txt', '/app/fonts/OFL-jetbrains-mono.txt']) {
     assert.ok(assets.has(path), path + ' is not served');

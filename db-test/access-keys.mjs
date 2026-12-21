@@ -99,8 +99,10 @@ test('a personal key is listed and revoked by its owner only', async () => {
 });
 
 test('service keys belong to a project; maintainers and above manage them, others see nothing or are refused', async () => {
-  const made = await keys.createService('owner', 'other', {...input, name: 'Deploy'});
+  const made = await keys.createService('owner', 'other', {...input, name: 'Deploy'}, '203.0.113.9');
   assert.equal(made.item.project, 'other');
+  const {rows: entries} = await db.admin.query("SELECT address FROM envsync_activity WHERE action = 'key.created' AND detail->>'key' = $1", [made.item.id]);
+  assert.deepEqual(entries.map(row => row.address), ['203.0.113.9'], 'the activity entry records where the key was made from');
   assert.equal((await keys.find(made.key)).project, 'other');
   assert.equal((await keys.find(made.key)).userId, null);
   assert.deepEqual((await keys.listService('owner', 'other')).items.map(item => item.name), ['Deploy']);
@@ -126,6 +128,8 @@ test('removing a person lists their service keys, and can revoke them with the r
   assert.deepEqual((await keys.madeBy('owner', 'org', 'ann')).items, []);
   const count = await store.within({'envsync.user': 'owner', 'envsync.organization': 'org'}, client => revokeKeysMadeBy(client, 'org', 'maker', {kind: 'person', id: 'owner', label: 'Owner'}));
   assert.ok(count >= 1);
+  const labelled = await sql("SELECT subject_label FROM envsync_activity WHERE project = 'other' AND action = 'key.revoked' AND detail->>'reason' = 'maker removed'");
+  assert.deepEqual(labelled.map(row => row.subject_label), ['Other'], 'the project name, not its id');
   assert.equal(await keys.find(mine.key), null);
   assert.deepEqual((await keys.madeBy('owner', 'org', 'maker')).items, []);
 });

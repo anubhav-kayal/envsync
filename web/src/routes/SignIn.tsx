@@ -6,6 +6,7 @@ import {Field} from '../components/Field';
 import {Form, Notice} from '../components/Form';
 import {Showcase} from '../components/Showcase';
 import {useServices} from '../services';
+import {SecondStep} from './SecondStep';
 import {Alternatives, Choose, LinkButton, Recover, Register} from './SignInForms';
 import type {Joined} from './SignInForms';
 
@@ -14,19 +15,21 @@ interface Note {
   text: string;
 }
 
-type Mode = 'sign-in' | 'register' | 'recover' | 'choose';
+type Mode = 'sign-in' | 'register' | 'recover' | 'choose' | 'second';
 
 const titles: Record<Mode, string> = {
   'sign-in': 'Sign in',
   register: 'Create your account',
   recover: 'Reset your password',
   choose: 'Choose how to continue',
+  second: 'Check it is you',
 };
 const lines: Record<Mode, string> = {
   'sign-in': 'Use the account your team invited.',
   register: 'It takes a minute.',
   recover: 'Enter the code your administrator gave you.',
   choose: 'One more step before you are in.',
+  second: 'Enter the six-digit code from your authenticator app.',
 };
 
 /** What the provider redirect said went wrong, in words. */
@@ -49,7 +52,7 @@ export function SignIn({reason, invitation = null, returnTo = null, offer, onSig
   onSignedIn: (joined?: Joined) => Promise<void>;
 }) {
   const {call, methods, assign} = useServices();
-  const [mode, setMode] = useState<Mode>(reason === 'choose' ? 'choose' : 'sign-in');
+  const [mode, setMode] = useState<Mode>(reason === 'choose' ? 'choose' : reason === 'second-step' ? 'second' : 'sign-in');
   const [notes, setNotes] = useState<Note[]>(reason && reasons[reason] ? [{kind: 'error', text: reasons[reason]}] : []);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -57,7 +60,8 @@ export function SignIn({reason, invitation = null, returnTo = null, offer, onSig
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
   useEffect(() => {
-    if (moved.current) heading.current?.focus();
+    // The second step puts focus in its first code box instead, which names the step as it is announced.
+    if (moved.current && mode !== 'second') heading.current?.focus();
   }, [mode]);
   function go(next: Mode, message: Note[] = []) {
     moved.current = true;
@@ -86,8 +90,9 @@ export function SignIn({reason, invitation = null, returnTo = null, offer, onSig
           {mode === 'sign-in' ? (
             <>
               <Form label="Sign in" busy="Signing in…" settle={() => setPassword('')} run={async () => {
-                await call('POST', '/auth/password', {email: email.trim(), password});
-                await onSignedIn();
+                const result = await call<{second_step?: boolean}>('POST', '/auth/password', {email: email.trim(), password});
+                if (result?.second_step) go('second');
+                else await onSignedIn();
               }}>
                 <Field label="Email address" name="email" type="email" required autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
                 <Field label="Password" name="password" type="password" required autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
@@ -105,8 +110,10 @@ export function SignIn({reason, invitation = null, returnTo = null, offer, onSig
             <Register invitation={invitation} onDone={onSignedIn} onBack={() => go('sign-in')} />
           ) : mode === 'recover' ? (
             <Recover onDone={() => go('sign-in', [{kind: 'ok', text: 'Your password is changed. Sign in with the new one.'}])} onBack={() => go('sign-in')} />
+          ) : mode === 'second' ? (
+            <SecondStep onDone={onSignedIn} onExpired={message => go('sign-in', [{kind: 'error', text: message}])} />
           ) : (
-            <Choose onDone={onSignedIn} onExpired={message => go('sign-in', [{kind: 'error', text: message}])} />
+            <Choose onDone={onSignedIn} onSecond={() => go('second')} onExpired={message => go('sign-in', [{kind: 'error', text: message}])} />
           )}
         </div>
       </section>

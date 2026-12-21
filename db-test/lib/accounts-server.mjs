@@ -28,7 +28,7 @@ export async function stopAll() {
 /**
  * A server whose provider answers with whatever `app.claims` holds, so no network is involved. Cookies are
  * kept in `app.jar`; `app.send(method, path, body, headers)` makes a change with the right origin.
- * @param {{signup?: 'invite' | 'open', afterVerify?: () => Promise<void>}} [options] */
+ * @param {{signup?: 'invite' | 'open', afterVerify?: () => Promise<void>, factors?: any, projects?: Map<string, {reader?: string, writer?: string}>, vault?: any, metricsToken?: string}} [options] */
 export async function boot(store, options = {}) {
   const signup = options.signup ?? 'open';
   /** @type {any} */
@@ -48,11 +48,11 @@ export async function boot(store, options = {}) {
     {accounts: true, subjects: liveSubjects(sessions, people, config.issuer), onSignIn: (claims, request, flow) => accounts.oidcSignIn(claims, request, flow)});
   const trustedProxies = parseTrustedProxies('none');
   accounts = createAccounts({
-    people, sessions, hasher, limits: store.limits,
+    people, sessions, hasher, limits: store.limits, factors: options.factors,
     origin, trustedProxies, signup, onSignOut: request => oidc.endSession(request), listed: subject => oidc.listed(subject), oidc,
   });
-  const server = application({metricsToken: undefined, projects: new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]), store, oidc, accounts, limits: store.limits, trustedProxies, directory: postgresDirectory(store), keys: postgresKeys(store),
-    organizations: createSignedInApi({store, sessions, origin, trustedProxies})});
+  const server = application({metricsToken: options.metricsToken, projects: options.projects ?? new Map([['billing', {reader: 'r'.repeat(32), writer: 'w'.repeat(32)}]]), store, oidc, accounts, limits: store.limits, trustedProxies, directory: postgresDirectory(store), keys: postgresKeys(store), vault: options.vault,
+    organizations: createSignedInApi({store, sessions, origin, trustedProxies, factors: options.factors, people, stored: options.vault?.environments.stored})});
   running.push(server);
   await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
   app.base = 'http://127.0.0.1:' + /** @type {import('node:net').AddressInfo} */ (server.address()).port;

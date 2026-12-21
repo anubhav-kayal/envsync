@@ -1,5 +1,5 @@
 import {useId} from 'react';
-import type {InputHTMLAttributes, ReactNode, SelectHTMLAttributes} from 'react';
+import type {InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes} from 'react';
 import {Glyph} from './State';
 
 interface Frame {
@@ -41,6 +41,17 @@ export function Field({label, hint, error, aside, className, ...rest}: Frame & I
 export interface Option {
   value: string;
   label: string;
+}
+
+/** A labelled multi-line text box, for a value that may run over several lines. Everything else passes through to it. */
+export function Area({label, hint, error, aside, className, ...rest}: Frame & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const id = useId();
+  return (
+    <Wrapper id={id} label={label} hint={hint} error={error} aside={aside}>
+      <textarea {...rest} id={id} className={'input area' + (error ? ' err' : '') + (className ? ' ' + className : '')}
+        aria-invalid={error ? true : undefined} aria-describedby={describedBy(id, {label, hint, error})} />
+    </Wrapper>
+  );
 }
 
 /** A labelled native select, so the keyboard, the phone picker and the screen reader all behave as expected. */

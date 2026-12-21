@@ -8,6 +8,7 @@ import {createCall} from './api';
 import type {Fetch} from './api';
 import {hrefFor, matchRoute, navigate, useRoute} from './router';
 import {Account} from './routes/Account';
+import {Find} from './routes/Find';
 import {Directory} from './routes/Directory';
 import {Join} from './routes/Join';
 import {OrgActivity} from './routes/OrgActivity';
@@ -20,7 +21,8 @@ import {Report} from './routes/Report';
 import {SignIn} from './routes/SignIn';
 import type {Joined} from './routes/SignInForms';
 import {ServicesProvider, browserStorage, useServices} from './services';
-import type {Me, Methods, Organization} from './types';
+import {useProjectCrumbs} from './projectCrumbs';
+import type {FindAnswer, Me, Methods, Organization, ProjectRecord} from './types';
 
 /** A route this page can return to after sign-in: a fragment path, nothing that could leave the page. */
 export const routePattern = /^#\/[\w\-./]*$/;
@@ -37,15 +39,16 @@ interface Boot {
 /** What the address said when the page opened: a provider redirect leaves its result in the query. */
 function arrival(search: string) {
   const params = new URLSearchParams(search);
-  return {reason: params.get('sign-in'), link: params.get('link'), joined: params.get('joined'), invitation: params.get('invitation')};
+  return {reason: params.get('sign-in'), link: params.get('link'), joined: params.get('joined'), invitation: params.get('invitation'), second: params.get('second-step')};
 }
 
 function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me | null>; arrived: ReturnType<typeof arrival>}) {
   const {person, methods} = boot;
-  const {segments} = useRoute();
+  const {segments, query} = useRoute();
   const toast = useToast();
   const [organization, setOrganization] = useState<string | null>(null);
-  const [named, setNamed] = useState<{id: string; name: string} | null>(null);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [located, setLocated] = useState<ProjectRecord | null>(null);
   /** The page a signed-out visitor asked for, so signing in can return to it. */
   const wanted = useRef<string | null>(null);
   const hash = '#/' + segments.map(encodeURIComponent).join('/');
@@ -66,15 +69,16 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   // Landing straight on a project or page, the breadcrumb still names the organization the person works in.
   const {call, storage} = useServices();
   useEffect(() => {
-    if (!person || organization) return;
+    if (!person || organizations.length) return;
     let current = true;
     call<{items: Organization[]}>('GET', '/v1/organizations').then(({items}) => {
+      if (current) setOrganizations(items);
       const last = storage.read('envsync-organization');
       const chosen = items.find(item => item.address === last) ?? items[0];
-      if (current && chosen) setOrganization(chosen.name);
+      if (current && chosen) setOrganization(previous => previous ?? chosen.name);
     }, () => {});
     return () => { current = false; };
-  }, [person, organization, call, storage]);
+  }, [person, organizations.length, call, storage]);
 
   if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/report') wanted.current = hash;
   const target = wanted.current && routePattern.test(wanted.current) ? wanted.current : null;
@@ -82,14 +86,18 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     await refresh();
     const next = joined?.address ? hrefFor('org', joined.address) : target ?? '#/';
     if (joined?.address) toast({message: 'You joined the organization ' + (joined.name ?? joined.address) + '.'});
+    if (joined?.recoveryLeft !== undefined) toast({kind: joined.recoveryLeft <= 2 ? 'miss' : 'stored', message: 'You signed in with a recovery code. ' + joined.recoveryLeft + (joined.recoveryLeft === 1 ? ' recovery code is' : ' recovery codes are') + ' left.'});
     wanted.current = null;
     navigate(next);
   };
   const join = matchRoute(segments, 'join', ':code');
+  const here = useProjectCrumbs(located?.id === segments[1] && segments[0] === 'project' ? located : null, organizations);
+
+  const lookup = useCallback((text: string) => call<FindAnswer>('GET', '/v1/find?q=' + encodeURIComponent(text)), [call]);
 
   const frame = (crumbs: Crumb[], body: ReactNode) => (
     <Shell crumbs={crumbs} user={person ? person.name || person.email || 'Signed in' : undefined} accountHref={person ? '#/account' : undefined} signOut={Boolean(person)}
-      onFind={query => navigate(hrefFor('find') + '?q=' + encodeURIComponent(query))} findHref={hrefFor('find')}>{body}</Shell>
+      onFind={query => navigate(hrefFor('find') + '?q=' + encodeURIComponent(query))} findHref={hrefFor('find')} lookup={lookup}>{body}</Shell>
   );
 
   if (join || /^#\/join\//.test(hash)) {
@@ -103,7 +111,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   }
   if (!person) {
     if (hash === '#/report') return frame([{label: 'Sample report'}], <Report />);
-    return <SignIn reason={boot.unreachable ? 'unavailable' : arrived.reason} returnTo={target} invitation={invitationIn(target ?? '')} onSignedIn={signedIn} />;
+    return <SignIn reason={boot.unreachable ? 'unavailable' : arrived.second ? 'second-step' : arrived.reason} returnTo={target} invitation={invitationIn(target ?? '')} onSignedIn={signedIn} />;
   }
   const crumbsFor = (label: string): Crumb[] => [{label: organization ?? 'Directory', href: '#/'}, {label}];
   const org = matchRoute(segments, 'org', ':address');
@@ -116,12 +124,10 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   if (matchRoute(segments, 'account')) return frame(crumbsFor('Your account'), <Account result={arrived.link} />);
   if (matchRoute(segments, 'report')) return frame(crumbsFor('Report'), <Report />);
   if (projectId && segments.length <= 4) {
-    return frame(crumbsFor(named?.id === projectId ? named.name : projectId), <Project key={projectId} id={projectId} tab={tab} explicit={Boolean(projectTab)} selected={projectKey ?? null} onName={name => setNamed({id: projectId, name})} />);
+    return frame(here ?? crumbsFor(located?.id === projectId ? located.name : projectId), <Project key={projectId} id={projectId} tab={tab} explicit={Boolean(projectTab)} selected={projectKey ?? null} onRecord={setLocated} />);
   }
   if (org || segments.length === 0 || matchRoute(segments, 'sign-in')) return frame([{label: organization ?? 'Directory'}], <Directory address={org?.address ?? null} onOrganization={setOrganization} />);
-  if (segments[0] === 'find') {
-    return frame(crumbsFor('Find a variable'), <Pending title="Find a variable">Searching variable names across every project arrives with the variables release. Until then, open a project and filter its variables by name.</Pending>);
-  }
+  if (segments[0] === 'find') return frame(crumbsFor('Find a variable'), <Find query={query.get('q') ?? ''} />);
   return frame(crumbsFor('Page not found'), <Pending title="Page not found" headline="Nothing lives at this address">Nothing lives at this address. Go back to the directory and choose a project from there.</Pending>);
 }
 

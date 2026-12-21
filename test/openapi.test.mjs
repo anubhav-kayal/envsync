@@ -21,10 +21,10 @@ function operations() {
 
 const accountRoutes = [
   'GET /v1/auth/methods',
-  'POST /auth/password', 'POST /auth/register', 'POST /auth/recover', 'POST /auth/logout',
+  'POST /auth/password', 'POST /auth/second', 'POST /auth/second/passkey', 'GET /v1/auth/second', 'POST /auth/register', 'POST /auth/recover', 'POST /auth/logout',
   'GET /auth/login', 'GET /auth/callback', 'POST /auth/oidc/start', 'GET /auth/oidc/pending', 'POST /auth/oidc/continue', 'POST /auth/oidc/link',
   'GET /v1/me', 'PATCH /v1/me', 'PUT /v1/me/password', 'POST /v1/me/password', 'POST /v1/me/reauth',
-  'GET /v1/me/sessions', 'DELETE /v1/me/sessions', 'DELETE /v1/me/sessions/{id}',
+  'GET /v1/me/security', 'GET /v1/me/sessions', 'DELETE /v1/me/sessions', 'DELETE /v1/me/sessions/{id}',
   'POST /v1/me/identities/link', 'DELETE /v1/me/identities/{id}',
 ];
 
@@ -36,7 +36,7 @@ test('every account route and method is described, and nothing undeclared sits b
   }
   const listed = new Set(accountRoutes);
   for (const [path, methods] of documented) {
-    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects' || path.startsWith('/v1/me/keys')) continue;
+    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects' || path.startsWith('/v1/me/keys') || path.startsWith('/v1/me/factors') || path.startsWith('/v1/me/verify')) continue;
     for (const method of Object.keys(methods)) assert.ok(listed.has(method.toUpperCase() + ' ' + path), method + ' ' + path + ' is documented but not a known account route');
   }
 });
@@ -59,7 +59,16 @@ test('the document names the cookie scheme, the origin header and the problem sh
 test('the access key, file-credential and removal routes are described, with the answers a caller can get', () => {
   const documented = operations();
   for (const route of ['GET /v1/me/keys', 'POST /v1/me/keys', 'DELETE /v1/me/keys/{key}', 'GET /v1/projects/{project}/keys', 'POST /v1/projects/{project}/keys',
-    'DELETE /v1/projects/{project}/keys/{key}', 'PUT /v1/projects/{project}/file-credentials', 'GET /v1/organizations/{organization}/members/{user}/service-keys']) {
+    'DELETE /v1/projects/{project}/keys/{key}', 'PUT /v1/projects/{project}/file-credentials', 'GET /v1/organizations/{organization}/members/{user}/service-keys', 'GET /v1/projects/{project}/variables', 'GET /v1/find', 'POST /v1/organizations/{organization}/members/{user}/reset-factors']) {
+    const [method, path] = route.split(' ');
+    assert.ok(documented.get(path)?.[method.toLowerCase()], route + ' is missing from docs/openapi.yaml');
+  }
+});
+
+test('the second-factor routes are described', () => {
+  const documented = operations();
+  for (const route of ['GET /v1/me/factors', 'POST /v1/me/factors/authenticator', 'DELETE /v1/me/factors/authenticator', 'POST /v1/me/factors/authenticator/confirm', 'POST /v1/me/factors/recovery', 'POST /v1/me/verify', 'DELETE /v1/me/verify', 'POST /v1/me/verify/passkey',
+    'POST /v1/me/factors/passkeys/options', 'POST /v1/me/factors/passkeys', 'DELETE /v1/me/factors/passkeys/{passkey}']) {
     const [method, path] = route.split(' ');
     assert.ok(documented.get(path)?.[method.toLowerCase()], route + ' is missing from docs/openapi.yaml');
   }
@@ -67,7 +76,7 @@ test('the access key, file-credential and removal routes are described, with the
 
 test('the older project routes say they can answer 403 and 404, and creation routes say they can answer 429', () => {
   const text = readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8');
-  for (const path of ['scans', 'scans/{id}', 'scans/{id}/graph', 'inventory-snapshots', 'inventory-snapshots/{id}', 'audit-events', 'activity', 'policy']) {
+  for (const path of ['scans', 'scans/{id}', 'scans/{id}/graph', 'inventory-snapshots', 'inventory-snapshots/{id}', 'audit-events', 'activity', 'variables', 'policy']) {
     const start = text.indexOf('\n  /v1/projects/{project}/' + path + ':\n');
     assert.ok(start > 0, path);
     const block = text.slice(start + 1, text.indexOf('\n  /', start + 5));

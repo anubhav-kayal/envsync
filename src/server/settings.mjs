@@ -34,7 +34,9 @@ export function parseOrigin(text) {
  * Accounts mode needs ENVSYNC_ORIGIN and ENVSYNC_TRUSTED_PROXIES; without ENVSYNC_ACCOUNTS=true
  * every account setting is ignored and nothing changes.
  * @param {Record<string, string | undefined>} env
- * @returns {{accounts: boolean, origin: string | undefined, signup: 'invite' | 'open',
+ * The vault (stored values) is a third switch on top of accounts mode, and refuses to start without what protects it:
+ * a key file, and a database role that cannot bypass row-level security.
+ * @returns {{accounts: boolean, vault: boolean, origin: string | undefined, signup: 'invite' | 'open',
  *   trustedProxies: {trusts(address: string): boolean} | undefined}}
  */
 export function readSettings(env) {
@@ -46,14 +48,22 @@ export function readSettings(env) {
   } catch (error) {
     throw error instanceof ProxyConfigError ? new ConfigError(error.message) : error;
   }
-  if (flag !== 'true') return {accounts: false, origin: undefined, signup: 'invite', trustedProxies};
+  const vaultFlag = (env.ENVSYNC_VAULT ?? '').trim().toLowerCase();
+  if (!['', 'true', 'false'].includes(vaultFlag)) throw new ConfigError('ENVSYNC_VAULT must be true or false.');
+  const vault = vaultFlag === 'true';
+  if (flag !== 'true') {
+    if (vault) throw new ConfigError('ENVSYNC_VAULT needs ENVSYNC_ACCOUNTS=true: stored values belong to people and projects in the database.');
+    return {accounts: false, vault: false, origin: undefined, signup: 'invite', trustedProxies};
+  }
   const origin = parseOrigin(env.ENVSYNC_ORIGIN?.trim());
   if (!trustedProxies) {
     throw new ConfigError('Set ENVSYNC_TRUSTED_PROXIES to your proxies\' addresses or CIDR ranges, or to none, when ENVSYNC_ACCOUNTS=true.');
   }
   const signup = (env.ENVSYNC_SIGNUP ?? '').trim().toLowerCase() || 'invite';
   if (signup !== 'invite' && signup !== 'open') throw new ConfigError('ENVSYNC_SIGNUP must be invite or open.');
-  return {accounts: true, origin, signup, trustedProxies};
+  if (vault && !env.ENVSYNC_KEYS_FILE?.trim()) throw new ConfigError('Set ENVSYNC_KEYS_FILE: the vault seals every value with it and cannot run without it.');
+  if (vault && env.ENVSYNC_REQUIRE_RLS !== 'true') throw new ConfigError('Set ENVSYNC_REQUIRE_RLS=true: the vault runs only as a database role that cannot bypass row-level security.');
+  return {accounts: true, vault, origin, signup, trustedProxies};
 }
 
 /**
