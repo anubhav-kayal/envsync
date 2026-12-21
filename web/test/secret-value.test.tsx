@@ -80,3 +80,15 @@ test('the pending bar disables its button and says so while storing', () => {
   const button = screen.getByRole('button', {name: 'Storing…'}) as HTMLButtonElement;
   assert.equal(button.disabled, true);
 });
+
+test('a hidden value can be edited or removed without being shown, and an edited one only undone', () => {
+  const calls: string[] = [];
+  const {rerender} = render(<SecretValue lane="staging" mode="masked" onEdit={() => calls.push('edit')} onRemove={() => calls.push('remove')} />);
+  fireEvent.click(screen.getByRole('button', {name: 'Edit the value in staging'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Remove staging'}));
+  assert.deepEqual(calls, ['edit', 'remove']);
+  rerender(<SecretValue lane="staging" mode="edited" value="next" onRemove={() => calls.push('remove')} onUndo={() => calls.push('undo')} />);
+  assert.equal(screen.queryByRole('button', {name: 'Remove staging'}), null);
+  fireEvent.click(screen.getByRole('button', {name: 'Undo the edit in staging'}));
+  assert.equal(calls.at(-1), 'undo');
+});

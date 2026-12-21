@@ -14,7 +14,7 @@ const mask = '••••••••••••••••';
  * (Hidden, Shown, Edited), and every action says which value it acts on. The parent decides what each action does, so
  * revealing can ask for a second factor first.
  */
-export function SecretValue({lane, mode, value, busy, onReveal, onHide, onEdit, onUndo}: {
+export function SecretValue({lane, mode, value, busy, onReveal, onHide, onEdit, onUndo, onRemove}: {
   lane: string;
   mode: SecretMode;
   /** The value; only read when it is shown or edited. */
@@ -25,6 +25,8 @@ export function SecretValue({lane, mode, value, busy, onReveal, onHide, onEdit, 
   onHide?: () => void;
   onEdit?: () => void;
   onUndo?: () => void;
+  /** Marks the name for removal; offered while hidden or shown. */
+  onRemove?: () => void;
 }) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
@@ -48,11 +50,13 @@ export function SecretValue({lane, mode, value, busy, onReveal, onHide, onEdit, 
       <span className="rowx">
         {masked ? <State kind="stored">Hidden</State> : mode === 'edited' ? <State kind="diff">Edited</State> : <State kind="ok">Shown</State>}
         {masked ? <Button small disabled={busy} aria-label={'Reveal the value in ' + lane} onClick={onReveal}>{busy ? 'Revealing…' : 'Reveal'}</Button> : null}
+        {masked && onEdit ? <Button small variant="ghost" aria-label={'Edit the value in ' + lane} onClick={onEdit}>Edit</Button> : null}
         {mode === 'revealed' ? <>
           <Button small aria-label={'Copy the value in ' + lane} onClick={() => void copyValue()}>{copy === 'copied' ? 'Copied' : copy === 'failed' ? 'Copy failed' : 'Copy'}</Button>
           <Button small variant="ghost" aria-label={'Edit the value in ' + lane} onClick={onEdit}>Edit</Button>
           <Button small variant="ghost" aria-label={'Hide the value in ' + lane} onClick={onHide}>Hide</Button>
         </> : null}
+        {mode !== 'edited' && onRemove ? <Button small variant="ghost" aria-label={'Remove ' + lane} onClick={onRemove}>Remove</Button> : null}
         {mode === 'edited' ? <Button small variant="ghost" aria-label={'Undo the edit in ' + lane} onClick={onUndo}>Undo</Button> : null}
       </span>
       <span className="sr" role="status">{copy === 'copied' ? 'Value copied' : copy === 'failed' ? 'Copying failed' : ''}</span>

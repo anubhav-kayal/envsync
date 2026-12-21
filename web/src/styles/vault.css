@@ -13,3 +13,4 @@
 .vlist .secret:not(.masked) { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; }
 @media (max-width: 900px) { .vlist .vrow { grid-template-columns: 1fr; } }
 .envrow a[aria-current] { text-decoration: underline; }
+.input.area { height: auto; padding: 10px 12px; min-height: 140px; resize: vertical; font: 13px/1.5 var(--mono); }
