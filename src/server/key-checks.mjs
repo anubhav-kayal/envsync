@@ -9,7 +9,7 @@ const context = id => ({purpose: 'key-check', scope: id});
  * Where sealed secrets live. Their existence is why a missing key file stops startup. Each later feature that seals
  * something adds its table here. The startup scope lets the server see that a row exists, never what it says.
  */
-export const sealedSources = [{table: 'envsync_totp'}];
+export const sealedSources = [{table: 'envsync_totp'}, {table: 'envsync_values', vault: true}];
 
 /**
  * Compares the key file with what the database remembers. Every key already recorded must be in the file and open
@@ -57,8 +57,16 @@ export async function keyProblems(store, keyring) {
 
 /** Whether any sealed secret is stored. */
 export async function sealedDataExists(store) {
-  for (const {table} of sealedSources) {
-    const found = await store.within({'envsync.startup': 'on'}, client => client.query(`SELECT 1 FROM ${table} LIMIT 1`));
+  for (const {table, vault} of sealedSources) {
+    let found;
+    try {
+      found = await store.within({'envsync.startup': 'on'}, client => client.query(`SELECT 1 FROM ${table} LIMIT 1`));
+    } catch (error) {
+      // The values table exists only once the vault has been set up, and the role reads it only if migrate granted it.
+      // A server that never had the vault has nothing there to look for.
+      if (vault && ['42P01', '42501'].includes(/** @type {any} */ (error)?.code)) continue;
+      throw error;
+    }
     if (found.rowCount) return true;
   }
   return false;

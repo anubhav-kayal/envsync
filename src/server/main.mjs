@@ -42,7 +42,7 @@ async function start() {
   }
   if (migrating) {
     try {
-      const applied = await migrate(pool, undefined, {runtimeRole: ENVSYNC_RUNTIME_ROLE || undefined, accounts: process.env.ENVSYNC_ACCOUNTS?.trim().toLowerCase() === 'true'});
+      const applied = await migrate(pool, undefined, {runtimeRole: ENVSYNC_RUNTIME_ROLE || undefined, accounts: process.env.ENVSYNC_ACCOUNTS?.trim().toLowerCase() === 'true', vault: process.env.ENVSYNC_VAULT?.trim().toLowerCase() === 'true'});
       console.log(applied.length ? 'EnvSync applied migrations: ' + applied.join(', ') + '.' : 'EnvSync database is up to date.');
       if (ENVSYNC_RUNTIME_ROLE) console.log('EnvSync granted database access to role ' + ENVSYNC_RUNTIME_ROLE + '.');
     } finally {
@@ -59,7 +59,7 @@ async function start() {
   const projectsText = ENVSYNC_PROJECTS_FILE ? await readFile(ENVSYNC_PROJECTS_FILE, 'utf8') : null;
   const projects = projectsText ? readProjects(projectsText) : new Map();
   pool.on('error', () => console.error('EnvSync database connection failed.'));
-  const problems = await startupProblems(pool, undefined, {accounts: settings.accounts});
+  const problems = await startupProblems(pool, undefined, {accounts: settings.accounts, vault: settings.vault});
   if (problems.length) {
     for (const line of problems) console.error('EnvSync: ' + line);
     process.exit(1);

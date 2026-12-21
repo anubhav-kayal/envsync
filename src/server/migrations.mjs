@@ -3,6 +3,7 @@ import {peopleSchema, accountTables, recoveryWithdrawalSchema} from './people-sc
 import {tokenSchema, tokenTables} from './tokens-schema.mjs';
 import {factorTables, authenticatorSchema, recoveryCodeSchema, secondStepSchema, passkeySchema} from './factors-schema.mjs';
 import {resetSchema} from './reset-schema.mjs';
+import {vaultSchema, vaultTables} from './vault-schema.mjs';
 import {keyChecksSchema, keyTables} from './keys-schema.mjs';
 import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
@@ -29,6 +30,8 @@ export const migrations = [
   {version: 17, name: 'second step at sign-in', sql: secondStepSchema, accounts: true},
   {version: 18, name: 'passkeys', sql: passkeySchema, accounts: true},
   {version: 19, name: 'second-factor reset and the account security record', sql: resetSchema, accounts: true},
+  // Needed only when the vault is on, so an accounts install without it neither waits for it nor needs its grants.
+  {version: 20, name: 'vault: environments and values', sql: vaultSchema, accounts: true, vault: true},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
@@ -50,7 +53,7 @@ export function quoteRole(role) {
  * are included only in accounts mode.
  * @returns {[string, string[]][]}
  */
-export function runtimeGrants({accounts = false} = {}) {
+export function runtimeGrants({accounts = false, vault = false} = {}) {
   /** @type {[string, string[]][]} */
   const grants = isolatedTables.map(entry => [entry.table, entry.privileges]);
   for (const entry of unscopedTables) grants.push([entry.table, entry.privileges]);
@@ -59,15 +62,16 @@ export function runtimeGrants({accounts = false} = {}) {
     // Deleting a project removes its policy; today's mode never deletes one, so only accounts mode needs this.
     grants.push(['envsync_policies', ['DELETE']]);
   }
+  if (accounts && vault) for (const entry of vaultTables) grants.push([entry.table, entry.privileges]);
   grants.push(['envsync_migrations', ['SELECT']]);
   return grants;
 }
 
 /** GRANT statements that give a restricted login role exactly what the server uses. */
-export function grantStatements(role, {accounts = false} = {}) {
+export function grantStatements(role, {accounts = false, vault = false} = {}) {
   const name = quoteRole(role);
   return ['GRANT USAGE ON SCHEMA public TO ' + name + ';',
-    ...runtimeGrants({accounts}).map(([table, privileges]) => `GRANT ${privileges.join(', ')} ON ${table} TO ${name};`)];
+    ...runtimeGrants({accounts, vault}).map(([table, privileges]) => `GRANT ${privileges.join(', ')} ON ${table} TO ${name};`)];
 }
 
 /**
@@ -75,8 +79,8 @@ export function grantStatements(role, {accounts = false} = {}) {
  * advisory lock covers the whole run, and each step has its own transaction
  * without the pool's statement time limit.
  */
-export async function migrate(pool, steps = migrations, /** @type {{runtimeRole?: string, accounts?: boolean}} */ {runtimeRole, accounts = false} = {}) {
-  const grants = runtimeRole ? grantStatements(runtimeRole, {accounts}) : [];
+export async function migrate(pool, steps = migrations, /** @type {{runtimeRole?: string, accounts?: boolean, vault?: boolean}} */ {runtimeRole, accounts = false, vault = false} = {}) {
+  const grants = runtimeRole ? grantStatements(runtimeRole, {accounts, vault}) : [];
   const client = await pool.connect();
   let broken;
   const applied = [];
