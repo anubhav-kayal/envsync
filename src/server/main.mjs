@@ -6,6 +6,7 @@ import {createAccounts, liveSubjects, postgresPeople} from './accounts.mjs';
 import {postgresFactors} from './factors.mjs';
 import {postgresPasskeys} from './passkeys.mjs';
 import {postgresDirectory, seedProjects} from './directory.mjs';
+import {postgresEnvironments} from './environments.mjs';
 import {createSignedInApi} from './signed-in-api.mjs';
 import {createOIDC} from './oidc.mjs';
 import {createPasswordHasher} from './passwords.mjs';
@@ -105,6 +106,7 @@ async function start() {
     limits: store.limits, trustedProxies, accounts,
     directory: settings.accounts ? postgresDirectory(store) : undefined,
     keys: settings.accounts ? postgresKeys(store) : undefined,
+    vault: settings.vault ? {environments: postgresEnvironments(store)} : undefined,
     organizations: settings.accounts ? createSignedInApi({store, sessions, origin: /** @type {string} */ (settings.origin), trustedProxies, factors, people}) : undefined,
   });
   server.on('error', () => {

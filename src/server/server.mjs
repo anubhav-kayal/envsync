@@ -10,6 +10,7 @@ import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
 import {keyDigest, permittedActions} from './tokens.mjs';
+import {serveEnvironments} from './vault-api.mjs';
 import {parseVariableQuery, projectVariables} from './variables.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -59,6 +60,8 @@ export function application({
   organizations = undefined,
   // Accounts mode only: access keys (see postgresKeys). A bearer that is an access key is looked up here.
   keys = undefined,
+  // The vault only: environments and stored values (see postgresEnvironments). Without it those routes do not exist.
+  vault = undefined,
 }) {
   if (metricsToken !== undefined && !/^[a-zA-Z0-9_-]{32,128}$/.test(metricsToken)) {
     throw new Error('Invalid metrics credential.');
@@ -153,15 +156,18 @@ export function application({
       const inventory = /^\/v1\/projects\/([\w.-]+)\/inventory-snapshots(?:\/([a-f0-9-]+))?$/.exec(url.pathname);
       const deployment = /^\/v1\/projects\/([\w.-]+)\/deployments$/.exec(url.pathname);
       const variables = /^\/v1\/projects\/([\w.-]+)\/variables$/.exec(url.pathname);
-      if (!match && !audit && !policy && !activity && !inventory && !deployment && !variables) return problem(response, 404, 'Resource not found');
-      const [, project, id, graphPath] = match ?? audit ?? policy ?? activity ?? inventory ?? deployment ?? variables;
+      const environment = vault ? /^\/v1\/projects\/([\w.-]+)\/environments(?:\/([a-z0-9][a-z0-9-]{0,39}))?$/.exec(url.pathname) : null;
+      if (!match && !audit && !policy && !activity && !inventory && !deployment && !variables && !environment) return problem(response, 404, 'Resource not found');
+      const [, project, id, graphPath] = match ?? audit ?? policy ?? activity ?? inventory ?? deployment ?? variables ?? environment;
       const write = request.method === 'POST' && Boolean(match || inventory || deployment) && !id;
       const editPolicy = request.method === 'PATCH' && Boolean(policy);
-      if (!write && !editPolicy && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
+      // Making an environment names none; renaming or deleting one names it.
+      const editEnvironment = Boolean(environment) && (request.method === 'POST' ? !id : ['PATCH', 'DELETE'].includes(request.method) && Boolean(id));
+      if (!write && !editPolicy && !editEnvironment && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
       const credentials = auth.get(project);
       const token = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
       const action = write ? 'report.publish' : editPolicy ? 'policy.write' : policy ? 'policy.read'
-        : activity ? 'project_activity.read' : 'report.read';
+        : editEnvironment ? 'environment.write' : environment ? 'names.read' : activity ? 'project_activity.read' : 'report.read';
       const resource = {project};
       // Who is asking, in the order they are tried: a file credential, a signed-in person, an oidc.json member.
       // The first to be allowed wins; a person who cannot see the project is told what a missing one is told.
@@ -195,7 +201,7 @@ export function application({
       }
       // Browsers never publish; a person's cookie is checked for origin on every change, like the account routes.
       if (decision !== 'allow' && accounts && directory && !write
-        && !(request.method !== 'GET' && changeProblem(request, accounts.origin, {json: false}))) {
+        && !(request.method !== 'GET' && changeProblem(request, accounts.origin, {json: editEnvironment && request.method !== 'DELETE'}))) {
         const userId = await accounts.userOf(request);
         if (userId) {
           const found = await directory.roleOf(userId, project);
@@ -207,7 +213,7 @@ export function application({
       if (decision !== 'allow') {
         await oidc?.refresh?.(request);
         // oidc.json grants are decided by the provider session; the answer that fits this action becomes the role.
-        const oidcRole = write || !oidc ? null
+        const oidcRole = write || editEnvironment || !oidc ? null
           : editPolicy ? (oidc.canEditPolicy(request, project) ? 'maintainer' : null)
             : activity ? (oidc.canViewActivity?.(request, project) ? 'maintainer' : null)
               : oidc.canRead(request, project) ? 'viewer' : null;
@@ -224,6 +230,10 @@ export function application({
       if (policy) {
         const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
         return await servePolicy({request, response, project, store, reply, problem, parseBody, principal, address});
+      }
+      if (environment && vault) {
+        const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
+        return await serveEnvironments({request, response, project, slug: id, vault, principal, address, reply, problem, parseBody});
       }
       if (write) {
         const scanId = /** @type {string | undefined} */ (request.headers['idempotency-key']);
