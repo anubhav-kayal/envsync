@@ -1515,6 +1515,90 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/projects/{project}/environments:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: The environments of a project, with the targets each covers and how many variables are stored in it
+      description: Only when the server runs with `ENVSYNC_VAULT=true`; otherwise this path does not exist. Names only, for anyone who can see the project, including a file credential with the reader role.
+      tags: [Vault]
+      responses:
+        '200':
+          description: The environments, in the order they were made
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: object, properties: {slug: {type: string}, name: {type: string}, position: {type: integer}, revision: {type: integer, description: Counts saves of values; a save sends it back in If-Match}, targets: {type: array, items: {type: string, example: web/production}}, keys: {type: integer, description: Variables stored in it}, updatedAt: {type: string, format: date-time}, updatedBy: {type: string}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    post:
+      summary: Make an environment
+      description: Maintainers, administrators and the owner, signed in. At most 20 per project, counted under a lock. A target ("component/environment") belongs to one environment at most. The change is recorded in the project's activity.
+      tags: [Vault]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}, slug: {type: string, description: 'Up to 40 lower-case letters, digits and hyphens; made from the name when left out'}, targets: {type: array, items: {type: string}}}}
+      responses:
+        '201':
+          description: The environment
+          content:
+            application/json:
+              schema: {type: object, properties: {slug: {type: string}, name: {type: string}, position: {type: integer}, revision: {type: integer, description: Counts saves of values; a save sends it back in If-Match}, targets: {type: array, items: {type: string, example: web/production}}, keys: {type: integer, description: Variables stored in it}, updatedAt: {type: string, format: date-time}, updatedBy: {type: string}}}
+        '400': {description: A field is not valid. The code names it (name, slug, targets), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: 'The address is taken (slug_taken), a target belongs to another environment (target_taken) or the project has 20 (environment_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+  /v1/projects/{project}/environments/{environment}:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - {in: path, name: environment, required: true, schema: {type: string}, description: The environment's address}
+    get:
+      summary: One environment
+      tags: [Vault]
+      responses:
+        '200':
+          description: The environment
+          content:
+            application/json:
+              schema: {type: object, properties: {slug: {type: string}, name: {type: string}, position: {type: integer}, revision: {type: integer, description: Counts saves of values; a save sends it back in If-Match}, targets: {type: array, items: {type: string, example: web/production}}, keys: {type: integer, description: Variables stored in it}, updatedAt: {type: string, format: date-time}, updatedBy: {type: string}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '404': {$ref: '#/components/responses/Hidden'}
+    patch:
+      summary: Rename an environment or change its targets
+      description: The stored values and the address stay as they are. Targets sent replace the old list.
+      tags: [Vault]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string, maxLength: 100}, targets: {type: array, items: {type: string}}}}
+      responses:
+        '200':
+          description: The environment
+          content:
+            application/json:
+              schema: {type: object, properties: {slug: {type: string}, name: {type: string}, position: {type: integer}, revision: {type: integer, description: Counts saves of values; a save sends it back in If-Match}, targets: {type: array, items: {type: string, example: web/production}}, keys: {type: integer, description: Variables stored in it}, updatedAt: {type: string, format: date-time}, updatedBy: {type: string}}}
+        '400': {description: A field is not valid, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {description: A target belongs to another environment, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    delete:
+      summary: Delete an environment with the values stored in it
+      tags: [Vault]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
   /v1/projects/{project}/variables:
     parameters:
       - $ref: '#/components/parameters/Project'
