@@ -142,7 +142,8 @@ test('removing the authenticator needs Verify, ends the factor, and the recovery
   assert.equal((await app.send('DELETE', '/v1/me/factors/authenticator')).status, 200);
   assert.deepEqual(await (await app.get('/v1/me/factors')).json(), {available: true, authenticator: {enabled: false, waiting: false}, recovery: {left: 0, low: false}});
   assert.equal((await app.post('/v1/me/factors/recovery')).status, 409, 'no codes without a factor');
-  assert.equal((await app.post('/v1/me/keys', readKey)).status, 201, 'without a factor a key needs only a recent sign-in');
+  const refused = await app.post('/v1/me/keys', readKey);
+  assert.deepEqual([refused.status, (await refused.json()).code], [403, 'factor_required'], 'without a factor no key may read values');
 });
 
 test('five wrong Verify codes lock that session even against the right code', async () => {
