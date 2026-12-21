@@ -1,5 +1,6 @@
 // The CLI's side of the vault: reads one environment's stored values from an EnvSync server with an access key. A value
 // goes from the response into the caller's hands and nowhere else, and no error here is built from a response body.
+import {writeFileSync} from 'node:fs';
 import {EnvSyncError} from './errors.mjs';
 import {serverFailure, serverRequest, serverUrl} from './provider.mjs';
 import {maxResponseBytes, nameShape} from './vault-limits.mjs';
@@ -70,4 +71,19 @@ export async function readValues(where, request = fetch) {
   const entries = Object.entries(body.values);
   for (const [name, value] of entries) if (!nameShape.test(name) || typeof value !== 'string') throw wrong();
   return {revision: body.revision, entries};
+}
+
+/**
+ * Writes a file that does not exist yet, readable by its owner only. An existing file, or a link in its place, is
+ * never written through, and nothing is created when the text is not ready.
+ * @param {string} file
+ * @param {string} text
+ */
+export function writeNewFile(file, text) {
+  try {
+    writeFileSync(file, text, {flag: 'wx', mode: 0o600});
+  } catch (error) {
+    if (error?.code === 'EEXIST') throw new EnvSyncError('Refusing to overwrite ' + JSON.stringify(file) + '. Choose a new file name or remove it first.');
+    throw new EnvSyncError('Could not create ' + JSON.stringify(file) + '. Check that its folder exists and can be written.');
+  }
 }

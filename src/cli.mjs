@@ -12,6 +12,8 @@ import {randomUUID} from 'node:crypto';
 import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolicyRequest, projectInventoryRequest} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {runtimeEnvironment, runChild} from './runtime.mjs';
+import {formatDotenv, readsBackInNode} from './dotenv.mjs';
+import {readValues, writeNewFile} from './vault-client.mjs';
 import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import {EnvSyncError, parseJson} from './errors.mjs';
@@ -63,6 +65,7 @@ async function run(command, args) {
     diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
     history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
+    pull: {address: {type: 'string'}, project: {type: 'string'}, environment: {type: 'string'}, out: {type: 'string'}},
     deployments: {address: {type: 'string'}, project: {type: 'string'}},
     snapshots: {address: {type: 'string'}, project: {type: 'string'}, id: {type: 'string'}},
 
@@ -172,6 +175,17 @@ async function run(command, args) {
       token: process.env.ENVSYNC_PROJECT_TOKEN, kind: command === 'deployments' ? 'deployment' : 'inventory',
     });
     console.log(JSON.stringify(values.id ? safeInventory(result) : result, null, 2));
+    return 0;
+  }
+
+  if (command === 'pull') {
+    const {entries} = await readValues({address: values.address, project: values.project, environment: values.environment, key: process.env.ENVSYNC_ACCESS_KEY ?? ''});
+    const text = formatDotenv(entries);
+    const inexact = entries.filter(([, value]) => !readsBackInNode(value)).map(([name]) => name);
+    if (values.out) writeNewFile(values.out, text);
+    else process.stdout.write(text);
+    if (inexact.length) console.error('EnvSync: Node\'s own --env-file would read these differently, because the value holds a carriage return or a quote mix no single form carries: ' + inexact.join(', '));
+    if (values.out) console.error('EnvSync: wrote ' + entries.length + ' variable(s) to ' + JSON.stringify(values.out) + ' (owner-only).');
     return 0;
   }
 

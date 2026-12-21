@@ -13,6 +13,7 @@ const commands = {
   deployments: ['--address URL --project NAME', 'List deployment events shared by trusted workflows.'],
   snapshots: ['--address URL --project NAME [--id UUID]', 'List or retrieve project inventory snapshots.'],
   inventory: ['--config FILE', 'Collect metadata from a supported provider.'],
+  pull: ['--address URL --project NAME --environment SLUG [--out FILE]', 'Write an environment\'s stored values as dotenv to standard output or a new owner-only file. Needs ENVSYNC_ACCESS_KEY.'],
   policy: ['--address URL --project NAME [--patch FILE --if-version N]', 'Read or edit the shared project policy.'],
   publish: ['--address URL --project NAME --file REPORT [--kind scan|inventory|deployment] [--id UUID]', 'Send a metadata report to a self-hosted instance.'],
   diagnose: ['--log FILE [--environment NAME] [--inventory FILE] [--max-age HOURS] [--json]', 'Match sanitized logs against known configuration failure patterns.'],

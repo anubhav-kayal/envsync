@@ -22,6 +22,12 @@ export function quoteDotenv(value) {
   return text.includes('`') ? escaped() : '`' + text + '`';
 }
 
+/** Whether `quoteDotenv` writes the value in a form Node's own loader reads back exactly (see the last case there). */
+export const readsBackInNode = value => {
+  const text = String(value);
+  return !text.includes('\r') && !(/[\\"$]/.test(text) && text.includes("'") && text.includes('`'));
+};
+
 /**
  * The text of a dotenv file, one `NAME="value"` line each in the order given, ending in a newline (empty for no entries).
  * A multi-line value stays on one line, with `\n`.
