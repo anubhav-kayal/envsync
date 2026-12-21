@@ -48,6 +48,10 @@
 .group-head .tag { align-self: center; }
 .plist .none { padding: 18px; color: var(--muted); }
 .orgs { margin-bottom: 8px; }
+.nextstep { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--sunken); }
+.nextstep p { margin: 0; flex: 1 1 220px; color: var(--ink-2); }
+.nextstep strong { color: var(--ink); }
+.nextstep .g { flex: none; }
 @media (max-width: 900px) { .prow { grid-template-columns: 1fr auto; } .prow .when { display: none; } .prow .envs { grid-column: 1 / -1; grid-row: 2; } }
 
 /* ---------- account ---------- */

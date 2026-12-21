@@ -3,6 +3,8 @@ import {explain, roleName} from '../api';
 import {Button, ButtonLink} from '../components/Button';
 import {Chips} from '../components/Chips';
 import {Empty} from '../components/Empty';
+import {NextStep} from '../components/NextStep';
+import {nextStep} from '../nextStep';
 import {Notice} from '../components/Form';
 import {Glyph} from '../components/State';
 import {Tabs} from '../components/Tabs';
@@ -19,6 +21,7 @@ import {Start} from './Start';
 import {DeleteWorkspace, WorkspaceSettings} from './WorkspaceSettings';
 
 const remembered = 'envsync-organization';
+const dismissedKey = 'envsync-next-step';
 const admin = (role: string) => ['owner', 'administrator'].includes(role);
 
 interface Group {
@@ -48,6 +51,7 @@ export function Directory({address, onOrganization}: {address: string | null; on
   const [filter, setFilter] = useState('all');
   const [sheet, setSheet] = useState<{kind: 'project'; workspaceId: string | null} | {kind: 'workspace'} | {kind: 'settings'} | {kind: 'delete'} | {kind: 'space'; workspace: Workspace} | {kind: 'delete-space'; workspace: Workspace} | null>(null);
   const [version, setVersion] = useState(0);
+  const [dismissed, setDismissed] = useState<string | null>(() => storage.read(dismissedKey));
   const heading = useRef<HTMLHeadingElement>(null);
   const reload = useCallback(() => setVersion(value => value + 1), []);
   const announce = useRef(onOrganization);
@@ -123,6 +127,7 @@ export function Directory({address, onOrganization}: {address: string | null; on
   const count = (id: string) => rows.filter(row => id === 'all' || (id === 'not-ready' ? row.ready.rank < 2 : id === 'ready' ? row.ready.rank === 2 : row.ready.rank === 3)).length;
   const writable = groups.map(item => item.workspace).filter(item => canAdd(item.role));
   const people = hrefFor('org', current.address, 'people');
+  const step = failure ? null : nextStep({administrator: admin(current.role), workspaces: groups.length, writable: writable.length, rows});
   return (
     <>
       <div className="head">
@@ -142,6 +147,9 @@ export function Directory({address, onOrganization}: {address: string | null; on
       {organizations.length > 1 ? <div className="orgs"><Tabs label="Organizations" current={current.address}
         items={organizations.map(item => ({id: item.address, label: item.name, href: hrefFor('org', item.address)}))} /></div> : null}
       {failure ? <Notice kind="error">{failure}</Notice> : null}
+      {step && step.id !== dismissed ? <NextStep step={step}
+        onAct={action => setSheet(action === 'workspace' ? {kind: 'workspace'} : {kind: 'project', workspaceId: null})}
+        onDismiss={() => { storage.write(dismissedKey, step.id); setDismissed(step.id); }} /> : null}
       {failure || !groups.length ? null : <p className={'summary ' + summary.kind}><Glyph kind={summary.kind} /><span><b>{summary.bold}</b>{summary.rest ? ' ' + summary.rest : ''}</span></p>}
       {rows.length ? <Chips label="Filter projects" value={filter} onChange={setFilter} items={[
         {id: 'all', label: 'All', count: count('all')},
