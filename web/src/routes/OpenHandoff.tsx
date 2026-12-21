@@ -82,7 +82,7 @@ export function OpenHandoff({token, secret}: {token: string; secret: string}) {
     </>;
   }
   return (
-    <div className="offer">
+    <div className="offer handoff-offer">
       <h2 id="handoff-title" tabIndex={-1} ref={heading}>A handoff for you</h2>
       {body}
     </div>
