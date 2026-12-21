@@ -19,7 +19,7 @@ const loopbackHost = /^(?:localhost|\[::1\]|127(?:\.\d{1,3}){3})$/;
  * Address of an EnvSync server. HTTPS, or plain http on a loopback address for
  * local development. Secret providers never use this: they always need HTTPS.
  */
-function serverUrl(address, route) {
+export function serverUrl(address, route) {
   let url;
   try {
     url = new URL(address);
@@ -36,7 +36,7 @@ function serverUrl(address, route) {
 }
 
 /** Calls an EnvSync server and names the kind of failure without echoing addresses or credentials. */
-async function serverRequest(request, url, options) {
+export async function serverRequest(request, url, options) {
   try {
     return await request(url, options);
   } catch (error) {
@@ -56,7 +56,7 @@ async function serverJson(response) {
   }
 }
 
-async function serverFailure(response, fallback) {
+export async function serverFailure(response, fallback) {
   await response.body?.cancel();
   const {status} = response;
   if (status === 401) throw new EnvSyncError('The EnvSync server did not accept the credential.');
@@ -67,7 +67,7 @@ async function serverFailure(response, fallback) {
   throw new EnvSyncError(fallback);
 }
 
-async function jsonBody(response) {
+async function jsonBody(response, limit = maxResponse) {
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
@@ -76,7 +76,7 @@ async function jsonBody(response) {
       const {done, value} = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxResponse) throw new EnvSyncError('Provider response limit exceeded.');
+      if (size > limit) throw new EnvSyncError('Provider response limit exceeded.');
       chunks.push(value);
     }
   } finally {

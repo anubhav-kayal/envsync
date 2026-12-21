@@ -16,3 +16,8 @@ export const portableName = name => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
 
 /** Bytes one variable adds to its environment's size: its name and value as JSON, the colon and a comma. The braces add one more byte in all. */
 export const entryBytes = (name, value) => Buffer.byteLength(JSON.stringify(name)) + Buffer.byteLength(JSON.stringify(value)) + 2;
+
+/** Bytes of an answer the CLI reads from a vault route: a whole environment at its limit, and a little over for the wrapper around it. */
+export const maxResponseBytes = maxEnvironmentBytes + 64 * 1024;
+/** Bytes of a dotenv file `push` reads. Quoting can write a character as two, so this is twice an environment. */
+export const maxDotenvBytes = 2 * maxEnvironmentBytes;
