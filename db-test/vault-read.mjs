@@ -109,6 +109,18 @@ test('an access key needs values:read and never reaches further than its owner, 
   assert.equal((await withKey(viewers)).status, 403, 'a viewer\'s key cannot read what a viewer cannot');
 });
 
+test('a person without a second factor can neither make a key that reads values nor read through one', async () => {
+  await fixture.db.admin.query("UPDATE envsync_users SET has_factor = false WHERE id = 'consumer'");
+  app.jar.clear();
+  app.jar.set(sessionCookieName, fixture.people.consumer);
+  const refused = await app.post('/v1/me/keys', {name: 'No factor', permissions: ['values:read']});
+  assert.equal(refused.status, 403);
+  assert.equal((await refused.json()).code, 'factor_required');
+  assert.equal((await app.post('/v1/me/keys', {name: 'Reports', permissions: ['reports:read']})).status, 201, 'other keys are unaffected');
+  app.jar.clear();
+  await fixture.db.admin.query("UPDATE envsync_users SET has_factor = true WHERE id = 'consumer'");
+});
+
 test('a person reads values only with a second factor that passed Verify on this session in the last ten minutes', async () => {
   await fixture.db.admin.query("UPDATE envsync_sessions SET verified_until = NULL");
   await fixture.db.admin.query("UPDATE envsync_users SET has_factor = false");

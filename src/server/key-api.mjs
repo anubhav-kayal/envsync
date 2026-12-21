@@ -16,9 +16,13 @@ export function createKeyApi({data, sessions, origin, trustedProxies, limits, fa
     if (result.decision === 'forbid') return fail(403, forbidden, 'forbidden');
     return done(200, {items: result.items});
   };
+  // Without a second factor a person cannot read values, so they cannot make a key that reads them either.
+  const lacksFactor = async (userId, input) => readsValues(input) && factors && !await factors.hasFactor(userId);
+  const needsFactor = 'Set up a second factor to make a key that reads stored values';
   const routes = [
     {method: 'GET', pattern: /^\/v1\/me\/keys$/, body: false, run: async ({userId, done}) => done(200, {items: await data.listPersonal(userId)})},
     {method: 'POST', pattern: /^\/v1\/me\/keys$/, body: true, recent: true, verify: readsValues, spend: 'createKey', async run({userId, input, done, fail}) {
+      if (await lacksFactor(userId, input)) return fail(403, needsFactor, 'factor_required');
       const read = readKeyInput(input);
       if ('wrong' in read) return fail(400, /** @type {string} */ (read.title), /** @type {string} */ (read.wrong));
       const made = await data.createPersonal(userId, read);
@@ -27,6 +31,7 @@ export function createKeyApi({data, sessions, origin, trustedProxies, limits, fa
     }},
     {method: 'GET', pattern: new RegExp('^/v1/projects/' + identifier + '/keys$'), body: false, run: async ({userId, id, done, fail}) => outcome(done, fail)(await data.listService(userId, id))},
     {method: 'POST', pattern: new RegExp('^/v1/projects/' + identifier + '/keys$'), body: true, recent: true, verify: readsValues, spend: 'createKey', async run({userId, id, input, from, done, fail}) {
+      if (await lacksFactor(userId, input)) return fail(403, needsFactor, 'factor_required');
       const read = readKeyInput(input);
       if ('wrong' in read) return fail(400, /** @type {string} */ (read.title), /** @type {string} */ (read.wrong));
       const made = await data.createService(userId, id, read, from);

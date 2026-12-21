@@ -82,6 +82,14 @@ test('a person without a factor is asked only for what they were before: a recen
   for (const [name, method, url, body, ran] of actions) {
     if (name === 'removing the authenticator' || name === 'renewing recovery codes') continue;
     const {change, calls} = serve({factor: false});
+    if (name.includes('key that reads values')) {
+      // A key that reads values is held to the same second factor as reading them: without one it is refused.
+      const refused = await change(method, url, 'fresh', body);
+      assert.equal(refused.status, 403, name);
+      assert.equal(refused.body.code, 'factor_required', name);
+      assert.ok(!calls.includes(ran), name + ' did not run');
+      continue;
+    }
     const needsRecent = !name.includes('project');
     assert.equal((await change(method, url, 'fresh', body)).status < 300, true, name + ' with a fresh sign-in');
     assert.ok(calls.includes(ran), name);
