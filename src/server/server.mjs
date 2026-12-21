@@ -10,7 +10,7 @@ import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
 import {keyDigest, permittedActions} from './tokens.mjs';
-import {serveEnvironments} from './vault-api.mjs';
+import {serveEnvironments, serveValues} from './vault-api.mjs';
 import {parseVariableQuery, projectVariables} from './variables.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -31,12 +31,12 @@ function reply(response, status, data, contentType = 'application/json', headers
   response.end(JSON.stringify(data));
 }
 
-async function parseBody(request) {
+async function parseBody(request, max = limit) {
   let size = 0;
   const chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > limit) return null;
+    if (size > max) return null;
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -156,18 +156,20 @@ export function application({
       const inventory = /^\/v1\/projects\/([\w.-]+)\/inventory-snapshots(?:\/([a-f0-9-]+))?$/.exec(url.pathname);
       const deployment = /^\/v1\/projects\/([\w.-]+)\/deployments$/.exec(url.pathname);
       const variables = /^\/v1\/projects\/([\w.-]+)\/variables$/.exec(url.pathname);
-      const environment = vault ? /^\/v1\/projects\/([\w.-]+)\/environments(?:\/([a-z0-9][a-z0-9-]{0,39}))?$/.exec(url.pathname) : null;
+      const environment = vault ? /^\/v1\/projects\/([\w.-]+)\/environments(?:\/([a-z0-9][a-z0-9-]{0,39})(\/values)?)?$/.exec(url.pathname) : null;
       if (!match && !audit && !policy && !activity && !inventory && !deployment && !variables && !environment) return problem(response, 404, 'Resource not found');
       const [, project, id, graphPath] = match ?? audit ?? policy ?? activity ?? inventory ?? deployment ?? variables ?? environment;
       const write = request.method === 'POST' && Boolean(match || inventory || deployment) && !id;
       const editPolicy = request.method === 'PATCH' && Boolean(policy);
       // Making an environment names none; renaming or deleting one names it.
-      const editEnvironment = Boolean(environment) && (request.method === 'POST' ? !id : ['PATCH', 'DELETE'].includes(request.method) && Boolean(id));
-      if (!write && !editPolicy && !editEnvironment && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
+      const valuesRoute = Boolean(environment) && graphPath === '/values';
+      const saveValues = valuesRoute && request.method === 'PATCH';
+      const editEnvironment = Boolean(environment) && !valuesRoute && (request.method === 'POST' ? !id : ['PATCH', 'DELETE'].includes(request.method) && Boolean(id));
+      if (!write && !editPolicy && !editEnvironment && !saveValues && (request.method !== 'GET' || valuesRoute)) return problem(response, 405, 'Method not allowed');
       const credentials = auth.get(project);
       const token = /^Bearer ([a-zA-Z0-9_-]{32,128})$/.exec(request.headers.authorization ?? '');
       const action = write ? 'report.publish' : editPolicy ? 'policy.write' : policy ? 'policy.read'
-        : editEnvironment ? 'environment.write' : environment ? 'names.read' : activity ? 'project_activity.read' : 'report.read';
+        : saveValues ? 'values.write' : editEnvironment ? 'environment.write' : environment ? 'names.read' : activity ? 'project_activity.read' : 'report.read';
       const resource = {project};
       // Who is asking, in the order they are tried: a file credential, a signed-in person, an oidc.json member.
       // The first to be allowed wins; a person who cannot see the project is told what a missing one is told.
@@ -201,7 +203,7 @@ export function application({
       }
       // Browsers never publish; a person's cookie is checked for origin on every change, like the account routes.
       if (decision !== 'allow' && accounts && directory && !write
-        && !(request.method !== 'GET' && changeProblem(request, accounts.origin, {json: editEnvironment && request.method !== 'DELETE'}))) {
+        && !(request.method !== 'GET' && changeProblem(request, accounts.origin, {json: (editEnvironment || saveValues) && request.method !== 'DELETE'}))) {
         const userId = await accounts.userOf(request);
         if (userId) {
           const found = await directory.roleOf(userId, project);
@@ -213,7 +215,7 @@ export function application({
       if (decision !== 'allow') {
         await oidc?.refresh?.(request);
         // oidc.json grants are decided by the provider session; the answer that fits this action becomes the role.
-        const oidcRole = write || editEnvironment || !oidc ? null
+        const oidcRole = write || editEnvironment || saveValues || !oidc ? null
           : editPolicy ? (oidc.canEditPolicy(request, project) ? 'maintainer' : null)
             : activity ? (oidc.canViewActivity?.(request, project) ? 'maintainer' : null)
               : oidc.canRead(request, project) ? 'viewer' : null;
@@ -233,6 +235,7 @@ export function application({
       }
       if (environment && vault) {
         const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
+        if (saveValues) return await serveValues({request, response, project, slug: id, vault, principal, address, reply, problem, parseBody});
         return await serveEnvironments({request, response, project, slug: id, vault, principal, address, reply, problem, parseBody});
       }
       if (write) {

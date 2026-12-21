@@ -1,4 +1,6 @@
+import {maxEnvironmentBytes} from '../vault-limits.mjs';
 import {readEnvironmentInput} from './environments.mjs';
+import {readValuesInput} from './values.mjs';
 
 const notFound = 'Environment not found';
 
@@ -48,4 +50,44 @@ export async function serveEnvironments({request, response, project, slug, vault
   if (!body) return;
   const changed = await environments.update(project, slug, body, principal, address);
   return 'problem' in changed ? refuse(changed) : reply(response, 200, changed.item);
+}
+
+/** A save may carry the whole environment, and a little over for its structure. */
+const saveLimit = maxEnvironmentBytes + 256 * 1024;
+
+const saveProblems = {
+  key_missing: [409, 'A name to rename is not stored in this environment'],
+  name_taken: [409, 'A name to rename to is stored already'],
+  too_many: [409, 'An environment holds at most 1000 variables'],
+  too_large: [413, 'An environment holds at most 4 MiB of names and values'],
+};
+
+/**
+ * Serves the values of one environment. A save (PATCH) changes names and values and answers with counts only; it needs
+ * the revision the caller saw in If-Match, and a stale one writes nothing. The caller has already decided the principal may.
+ * @param {{request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse, project: string, slug: string,
+ *   vault: {values: ReturnType<typeof import('./values.mjs').postgresValues>}, principal: import('./principal.mjs').Principal,
+ *   address: string | null, reply: Function, problem: Function, parseBody: Function}} call
+ */
+export async function serveValues({request, response, project, slug, vault, principal, address, reply, problem, parseBody}) {
+  const tag = request.headers['if-match'];
+  if (tag === undefined) return problem(response, 428, 'An If-Match revision is required', {}, 'revision_required');
+  const given = /^"(\d{1,9})"$/.exec(String(tag));
+  if (!given) return problem(response, 400, 'If-Match is the revision in quotes, such as "3"', {}, 'if_match');
+  let body;
+  try {
+    body = await parseBody(request, saveLimit);
+  } catch {
+    body = undefined;
+  }
+  if (body === null) return problem(response, 413, 'A save is at most 4 MiB', {}, 'too_large');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return problem(response, 400, 'Send a JSON object', {}, 'body');
+  const changes = readValuesInput(body);
+  if ('wrong' in changes) return problem(response, 400, changes.title, {}, changes.wrong);
+  const saved = await vault.values.save(project, slug, changes, Number(given[1]), principal, address);
+  if (!('problem' in saved)) return reply(response, 200, saved, 'application/json', {etag: '"' + saved.revision + '"'});
+  if (saved.problem === 'missing') return problem(response, 404, notFound, {}, 'not_found');
+  if (saved.problem === 'stale') return problem(response, 412, 'This environment changed since you read it', {etag: '"' + saved.revision + '"'}, 'revision_stale');
+  const [status, title] = saveProblems[saved.problem];
+  return problem(response, status, title, {}, saved.problem);
 }
