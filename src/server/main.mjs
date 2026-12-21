@@ -103,7 +103,7 @@ async function start() {
   }
   accounts = settings.accounts ? createAccounts({
     people, sessions, factors, hasher: createPasswordHasher(), limits: store.limits,
-    origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup,
+    origin: /** @type {string} */ (settings.origin), trustedProxies, signup: settings.signup, landing: settings.landing,
     onSignOut: request => oidc?.endSession(request), listed: subject => oidc?.listed(subject) ?? false, oidc,
   }) : undefined;
   const vault = settings.vault && keyring ? {environments: postgresEnvironments(store), values: postgresValues(store, keyring)} : undefined;

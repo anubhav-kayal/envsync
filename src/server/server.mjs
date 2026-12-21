@@ -141,7 +141,7 @@ export function application({
       if (organizations && await organizations.route({request, response, url, parseBody, reply, problem})) return;
       if (oidc && await oidc.route(request, response, url)) return;
       if (request.method === 'GET' && url.pathname === '/v1/auth/methods') {
-        return reply(response, 200, accounts ? {oidc: Boolean(oidc), password: true, signup: accounts.signup} : {oidc: Boolean(oidc)});
+        return reply(response, 200, accounts ? {oidc: Boolean(oidc), password: true, signup: accounts.signup, landing: accounts.landing} : {oidc: Boolean(oidc)});
       }
       if (request.method === 'GET' && url.pathname === '/v1/me/projects') {
         await oidc?.refresh?.(request);

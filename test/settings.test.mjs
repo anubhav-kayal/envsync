@@ -53,3 +53,11 @@ test('oidc.json and ENVSYNC_ORIGIN must name the same origin', async () => {
     assert.throws(() => checkOidcOrigin(config, 'https://envsync.example.org'), ConfigError, JSON.stringify(config));
   }
 });
+
+test('the product page is shown to signed-out visitors unless ENVSYNC_LANDING=false, and never in today\'s mode', () => {
+  assert.equal(readSettings(accounts).landing, true);
+  assert.equal(readSettings({...accounts, ENVSYNC_LANDING: 'FALSE'}).landing, false);
+  assert.equal(readSettings({...accounts, ENVSYNC_LANDING: 'true'}).landing, true);
+  assert.throws(() => readSettings({...accounts, ENVSYNC_LANDING: 'off'}), /ENVSYNC_LANDING/);
+  assert.equal(readSettings({ENVSYNC_LANDING: 'true'}).landing, false);
+});

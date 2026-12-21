@@ -1954,6 +1954,7 @@ paths:
                   oidc: {type: boolean}
                   password: {type: boolean, description: Present only in accounts mode}
                   signup: {enum: [invite, open], description: Present only in accounts mode}
+                  landing: {type: boolean, description: 'Present only in accounts mode. False when ENVSYNC_LANDING=false: signed-out visitors go straight to the sign-in.'}
   /auth/password:
     post:
       summary: Sign in with an email address and password
