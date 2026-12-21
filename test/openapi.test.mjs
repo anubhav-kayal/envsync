@@ -22,7 +22,7 @@ function operations() {
 const accountRoutes = [
   'GET /v1/auth/methods',
   'POST /auth/password', 'POST /auth/second', 'POST /auth/second/passkey', 'GET /v1/auth/second', 'POST /auth/register', 'POST /auth/recover', 'POST /auth/logout',
-  'GET /auth/login', 'GET /auth/callback', 'POST /auth/oidc/start', 'GET /auth/oidc/pending', 'POST /auth/oidc/continue', 'POST /auth/oidc/link',
+  'GET /auth/login', 'GET /auth/callback', 'POST /auth/oidc/start', 'GET /v1/auth/oidc/pending', 'POST /auth/oidc/continue', 'POST /auth/oidc/link',
   'GET /v1/me', 'PATCH /v1/me', 'PUT /v1/me/password', 'POST /v1/me/password', 'POST /v1/me/reauth',
   'GET /v1/me/security', 'GET /v1/me/sessions', 'DELETE /v1/me/sessions', 'DELETE /v1/me/sessions/{id}',
   'POST /v1/me/identities/link', 'DELETE /v1/me/identities/{id}',
@@ -36,7 +36,7 @@ test('every account route and method is described, and nothing undeclared sits b
   }
   const listed = new Set(accountRoutes);
   for (const [path, methods] of documented) {
-    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects' || path.startsWith('/v1/me/keys') || path.startsWith('/v1/me/factors') || path.startsWith('/v1/me/verify')) continue;
+    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects' || path.startsWith('/v1/me/keys') || path.startsWith('/v1/me/handoffs') || path.startsWith('/v1/me/factors') || path.startsWith('/v1/me/verify')) continue;
     for (const method of Object.keys(methods)) assert.ok(listed.has(method.toUpperCase() + ' ' + path), method + ' ' + path + ' is documented but not a known account route');
   }
 });

@@ -1104,6 +1104,99 @@ paths:
               schema: {type: object, properties: {items: {type: array, items: {type: object}}, next: {type: [string, 'null']}}}
         '400': {$ref: '#/components/responses/Invalid'}
         '401': {$ref: '#/components/responses/SignInRequired'}
+  /v1/handoffs:
+    post:
+      summary: Make a handoff of text that was sealed by the sender
+      description: >
+        The payload is AES-256-GCM ciphertext made in the sender's browser or the CLI, as base64url; the key is never sent and
+        stays in the link's fragment. A person has 20 live handoffs (code `handoff_limit`). Send a session cookie with the exact origin,
+        or a personal access key with `handoffs:write` as a bearer token and no origin. A lifetime is 300 to 86400 seconds.
+      tags: [Handoffs]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HandoffRequest'}
+      responses:
+        '201': {description: The handoff, with the token its link carries and the id that withdraws it, content: {application/json: {schema: {$ref: '#/components/schemas/HandoffMade'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '409': {description: The person has as many live handoffs as one may have, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/handoffs/public:
+    post:
+      summary: Make a handoff without an account
+      description: Exists only when the operator sets `ENVSYNC_PUBLIC_HANDOFF=true`; otherwise it answers 404. Ten an hour for one address.
+      tags: [Handoffs]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HandoffRequest'}
+      responses:
+        '201': {description: The handoff, content: {application/json: {schema: {$ref: '#/components/schemas/HandoffMade'}}}}
+        '400': {$ref: '#/components/responses/BadOrganizationRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/CreationLimited'}
+  /v1/handoffs/status:
+    post:
+      summary: Look at a handoff without using it up
+      description: >
+        Anyone with the token may ask. The token is in the body, never in an address. 404 (`handoff_unknown`) matches nothing; 410 says
+        `handoff_expired`, `handoff_withdrawn` or `handoff_opened`. Unknown tokens are counted per address (429).
+      tags: [Handoffs]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [token], properties: {token: {type: string}}}
+      responses:
+        '200': {description: The handoff is ready, content: {application/json: {schema: {type: object, properties: {state: {type: string, enum: [ready]}, expiresAt: {type: string, format: date-time}, singleOpen: {type: boolean}}}}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '410': {description: Expired, withdrawn or opened already, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /v1/handoffs/open:
+    post:
+      summary: Open a handoff and receive its sealed payload
+      description: A single-open handoff is used up by the first open, and the payload is erased in the same step. Opening needs this call, so a link preview does not use it up.
+      tags: [Handoffs]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [token], properties: {token: {type: string}}}
+      responses:
+        '200': {description: The sealed payload, content: {application/json: {schema: {type: object, properties: {payload: {type: string}, expiresAt: {type: string, format: date-time}}}}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '410': {description: Expired, withdrawn or opened already, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /v1/me/handoffs:
+    get:
+      summary: The handoffs you made, newest first, with their state
+      description: Never the payload. A marker stays for seven days after a handoff expires.
+      tags: [Handoffs]
+      security: [{browserSession: []}]
+      responses:
+        '200': {description: Up to 50 handoffs, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {type: object}}}}}}}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+  /v1/me/handoffs/{handoff}:
+    delete:
+      summary: Withdraw one of your handoffs
+      description: Only its creator can. Anyone else is told it does not exist. The sealed text is erased.
+      tags: [Handoffs]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}, {in: path, name: handoff, required: true, schema: {type: string}}]
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
+        '404': {$ref: '#/components/responses/Hidden'}
   /v1/me/keys:
     get:
       summary: Your personal access keys, newest first, revoked and expired ones included
@@ -1417,6 +1510,46 @@ paths:
           $ref: '#/components/responses/ProjectForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/projects/{project}/deployments:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: List deployment events shared by trusted workflows
+      responses:
+        '200':
+          description: Recent deployment events, newest first
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      summary: Publish a deployment event using project writer credentials
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '201':
+          $ref: '#/components/responses/Created'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ProjectForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/audit-events:
@@ -2099,7 +2232,7 @@ paths:
               schema: {type: object, properties: {url: {type: string}}}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
-  /auth/oidc/pending:
+  /v1/auth/oidc/pending:
     get:
       summary: What a provider sign-in that is waiting for a choice contains
       description: Needs the short-lived sign-in cookie. Shows only the address and name the provider gave, never the subject.
@@ -2199,6 +2332,20 @@ components:
     ResourceId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
     IdempotencyKey: {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
   schemas:
+    HandoffRequest:
+      type: object
+      required: [payload, lifetime]
+      properties:
+        payload: {type: string, description: The sealed text as base64url, at most about 43 KiB}
+        lifetime: {type: integer, minimum: 300, maximum: 86400, description: Seconds}
+        singleOpen: {type: boolean, default: false}
+    HandoffMade:
+      type: object
+      properties:
+        id: {type: string}
+        token: {type: string, description: Shown once; only its digest is stored}
+        expiresAt: {type: string, format: date-time}
+        singleOpen: {type: boolean}
     Problem:
       type: object
       required: [title, status]
