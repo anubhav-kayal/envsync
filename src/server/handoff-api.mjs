@@ -46,6 +46,7 @@ export function createHandoffApi({data, keys, sessions, origin, trustedProxies, 
 
   /** The routes that need no cookie: the link's holder, a key, and (when allowed) nobody. */
   const open = {
+    routes: ['status', 'open', 'public'].map(name => ({method: 'POST', pattern: new RegExp('^/v1/handoffs/' + name + '$')})),
     async route({request, response, url, parseBody, reply, problem}) {
       const bearer = /^Bearer (esk1_[A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? '')?.[1];
       const named = /^\/v1\/handoffs\/(status|open|public)$/.exec(url.pathname)?.[1];

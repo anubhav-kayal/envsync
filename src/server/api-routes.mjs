@@ -41,6 +41,8 @@ export function createRouteRunner({routes, sessions, origin, trustedProxies, lim
     return route.recent ? recentProblem(session) : null;
   }
   return {
+    /** The routes, so a test can compare them with the published description. */
+    routes,
     /** Answers a request one of the routes matches and returns true; returns false for any other request. */
     async route({request, response, url, parseBody, reply, problem}) {
       const matching = routes.filter(route => route.pattern.test(url.pathname));
@@ -104,6 +106,7 @@ export function createRouteRunner({routes, sessions, origin, trustedProxies, lim
 /** One set of routes made of several: each is tried in order until one answers. */
 export function combineRoutes(...apis) {
   return {
+    routes: apis.flatMap(api => api.routes ?? []),
     async route(call) {
       for (const api of apis) if (await api.route(call)) return true;
       return false;
