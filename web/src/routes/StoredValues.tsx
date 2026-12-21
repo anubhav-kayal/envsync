@@ -227,7 +227,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
           return next;
         })} />
       <LeaveGuard count={Object.keys(pending).length} where={env.name} />
-      <ReviewSheet open={reviewing} where={env.name} pending={pending} onClose={() => setReviewing(false)} store={store} />
+      <ReviewSheet open={reviewing} project={project} where={env.name} targets={env.targets} pending={pending} onClose={() => setReviewing(false)} store={store} />
       <UseFromJob project={project} slug={env.slug} targets={env.targets} />
       {!list && !problem ? <p className="muted" role="status">Loading…</p> : null}
     </section>
