@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {recordProjectEvent} from './activity.mjs';
-import {maxEnvironments} from '../vault-limits.mjs';
+import {maxEnvironments, portableName} from '../vault-limits.mjs';
 
 /** A target is a component and an environment of the project's contracts, such as "web/production". */
 const targetShape = /^[A-Za-z0-9_.@-]{1,100}\/[A-Za-z0-9_.@-]{1,100}$/;
@@ -49,6 +49,18 @@ const columns = `e.slug, e.name, e.position, e.revision, e.updated_at AS "update
 const refused = problem => ({problem});
 
 /**
+ * The live key list of an environment as an inventory snapshot, the shape doctor, guard and drift read. Only portable
+ * names are listed: a name with a dot or hyphen is stored but no contract, scan or inventory can name it, so it is left out.
+ * The snapshot is complete, because the vault holds every name the environment has, and carries no value.
+ * @param {string} scope
+ * @param {string[]} names
+ * @param {number} [now]
+ */
+export const inventoryOf = (scope, names, now = Date.now()) => ({
+  scope, observedAt: new Date(now).toISOString(), complete: true, keys: names.filter(portableName).sort(),
+});
+
+/**
  * Environments of a project, in PostgreSQL. Who may do what was decided by the caller. Every call runs in one
  * transaction with the project scope set; a change is recorded in activity in that same transaction.
  * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
@@ -70,6 +82,14 @@ export function postgresEnvironments(store) {
     list: project => inProject(project, async client => (await client.query(`SELECT ${columns} FROM envsync_environments e WHERE e.project = $1 ORDER BY e.position, e.slug`, [project])).rows),
 
     get: (project, slug) => inProject(project, client => find(client, project, slug)),
+
+    /** The live key list of an environment as an inventory snapshot (see `inventoryOf`), or `{problem: 'missing'}`. Reads names only. */
+    inventory: (project, slug, scope = slug, now = Date.now()) => inProject(project, async client => {
+      const {rows: [env]} = await client.query('SELECT id FROM envsync_environments WHERE project = $1 AND slug = $2', [project, slug]);
+      if (!env) return refused('missing');
+      const {rows} = await client.query('SELECT key FROM envsync_values WHERE environment_id = $1', [env.id]);
+      return {snapshot: inventoryOf(scope, rows.map(row => row.key), now)};
+    }),
 
     /** Makes an environment. Environments of one project are counted under one lock, so parallel requests cannot pass the limit. */
     create: (project, {name, slug, targets = []}, actor, address = null) => inProject(project, async client => {

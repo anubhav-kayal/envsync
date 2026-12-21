@@ -120,3 +120,17 @@ export async function readValues({request, response, project, slug, format, vaul
   }
   return reply(response, 200, {revision: result.revision, values: Object.fromEntries(result.entries)}, 'application/json', {etag});
 }
+
+/**
+ * Serves the live key list of an environment as an inventory snapshot, so doctor, guard and drift can read it without
+ * values. `?scope=` names the scope the snapshot answers to and defaults to the environment's address. It needs only
+ * the right to read names, and a name with a dot or hyphen is left out because no contract can name it.
+ * @param {{response: import('node:http').ServerResponse, project: string, slug: string, scope: string | null,
+ *   vault: {environments: ReturnType<typeof import('./environments.mjs').postgresEnvironments>}, reply: Function, problem: Function}} call
+ */
+export async function serveInventory({response, project, slug, scope, vault, reply, problem}) {
+  if (scope !== null && !/^[\w.-]{1,100}$/.test(scope)) return problem(response, 400, 'A scope is 1 to 100 letters, digits, dots, hyphens or underscores', {}, 'scope');
+  const found = await vault.environments.inventory(project, slug, scope ?? slug);
+  if ('problem' in found) return problem(response, 404, notFound, {}, 'not_found');
+  return reply(response, 200, found.snapshot);
+}

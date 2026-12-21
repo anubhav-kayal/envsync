@@ -29,3 +29,11 @@ test('a change needs a name or targets, and the address cannot change', () => {
   assert.equal(/** @type {any} */ (readEnvironmentInput({}, {create: false})).wrong, 'body');
   assert.equal(/** @type {any} */ (readEnvironmentInput({name: ''}, {create: false})).wrong, 'name');
 });
+
+test('the live key list is an inventory of portable names only, complete, and sorted', async () => {
+  const {inventoryOf} = await import('../src/server/environments.mjs');
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  assert.deepEqual(inventoryOf('web-production', ['ZED', 'my.dotted', 'with-hyphen', 'ALPHA', '_UNDER'], now), {
+    scope: 'web-production', observedAt: '2026-12-10T12:00:00.000Z', complete: true, keys: ['ALPHA', 'ZED', '_UNDER'],
+  });
+});

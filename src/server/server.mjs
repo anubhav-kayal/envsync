@@ -10,7 +10,7 @@ import {metadataMetrics, metricRoute} from './metrics.mjs';
 import {servePolicy} from './project-policy.mjs';
 import {graph, safeDeployment, safeInventory, safeReport} from './report.mjs';
 import {keyDigest, permittedActions} from './tokens.mjs';
-import {readValues, serveEnvironments, serveValues} from './vault-api.mjs';
+import {readValues, serveEnvironments, serveInventory, serveValues} from './vault-api.mjs';
 import {parseVariableQuery, projectVariables} from './variables.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -156,15 +156,16 @@ export function application({
       const inventory = /^\/v1\/projects\/([\w.-]+)\/inventory-snapshots(?:\/([a-f0-9-]+))?$/.exec(url.pathname);
       const deployment = /^\/v1\/projects\/([\w.-]+)\/deployments$/.exec(url.pathname);
       const variables = /^\/v1\/projects\/([\w.-]+)\/variables$/.exec(url.pathname);
-      const environment = vault ? /^\/v1\/projects\/([\w.-]+)\/environments(?:\/([a-z0-9][a-z0-9-]{0,39})(\/values)?)?$/.exec(url.pathname) : null;
+      const environment = vault ? /^\/v1\/projects\/([\w.-]+)\/environments(?:\/([a-z0-9][a-z0-9-]{0,39})(\/values|\/inventory)?)?$/.exec(url.pathname) : null;
       if (!match && !audit && !policy && !activity && !inventory && !deployment && !variables && !environment) return problem(response, 404, 'Resource not found');
       const [, project, id, graphPath] = match ?? audit ?? policy ?? activity ?? inventory ?? deployment ?? variables ?? environment;
       const write = request.method === 'POST' && Boolean(match || inventory || deployment) && !id;
       const editPolicy = request.method === 'PATCH' && Boolean(policy);
       // Making an environment names none; renaming or deleting one names it.
       const valuesRoute = Boolean(environment) && graphPath === '/values';
+      const inventoryRoute = Boolean(environment) && graphPath === '/inventory';
       const saveValues = valuesRoute && request.method === 'PATCH';
-      const editEnvironment = Boolean(environment) && !valuesRoute && (request.method === 'POST' ? !id : ['PATCH', 'DELETE'].includes(request.method) && Boolean(id));
+      const editEnvironment = Boolean(environment) && !valuesRoute && !inventoryRoute && (request.method === 'POST' ? !id : ['PATCH', 'DELETE'].includes(request.method) && Boolean(id));
       if (!write && !editPolicy && !editEnvironment && !saveValues && request.method !== 'GET') return problem(response, 405, 'Method not allowed');
       // Names need only the right to see the project; stored values need the right to read them.
       const namesOnly = valuesRoute && url.searchParams.get('format') === 'names';
@@ -246,6 +247,7 @@ export function application({
       }
       if (environment && vault) {
         const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
+        if (inventoryRoute) return await serveInventory({response, project, slug: id, scope: url.searchParams.get('scope'), vault, reply, problem});
         if (valuesRoute && request.method === 'GET') return await readValues({request, response, project, slug: id, format: url.searchParams.get('format'), vault, principal, address, reply, problem});
         if (saveValues) return await serveValues({request, response, project, slug: id, vault, principal, address, reply, problem, parseBody});
         return await serveEnvironments({request, response, project, slug: id, vault, principal, address, reply, problem, parseBody});
