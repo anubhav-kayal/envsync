@@ -6,8 +6,8 @@ import {lifetimes, maxPayloadLength} from '../envelope.mjs';
 /** A person has at most this many live handoffs; a withdrawn, spent or expired one no longer counts. */
 export const handoffLimit = 20;
 const live = "payload IS NOT NULL AND withdrawn_at IS NULL AND expires_at > now() AND NOT (single_open AND opened_at IS NOT NULL)";
-const stateOf = `CASE WHEN withdrawn_at IS NOT NULL THEN 'withdrawn' WHEN expires_at <= now() THEN 'expired'
-  WHEN single_open AND opened_at IS NOT NULL THEN 'opened' ELSE 'ready' END`;
+const stateOf = `CASE WHEN withdrawn_at IS NOT NULL THEN 'withdrawn' WHEN single_open AND opened_at IS NOT NULL THEN 'opened'
+  WHEN expires_at <= now() THEN 'expired' ELSE 'ready' END`;
 
 /** The token of a link: 128 random bits, never stored; only this digest is. */
 export const newToken = () => 'hand-' + randomBytes(16).toString('base64url');

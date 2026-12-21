@@ -23,7 +23,7 @@ envsync handoff open --out got.txt < link.txt                                   
 
 Opening a link in a browser shows a page that only looks at the handoff, and uses it up only when the person presses **Open this handoff**, so a chat's link preview cannot spend it. A single-open handoff is used up by the first open, even when several arrive together, and its sealed text is erased in the same step.
 
-A link that cannot be opened says why, in different words and shapes: not found, expired, withdrawn, or opened already. The sealed text is erased at expiry. A marker stays for seven days so the page can say what happened, then is removed.
+A link that cannot be opened says why, in different words and shapes: not found, expired, withdrawn, or opened already. The sealed text is erased when it is opened for the last time, and within an hour of expiry otherwise. A marker stays for seven days so the page can say what happened, then is removed.
 
 ## Who may
 

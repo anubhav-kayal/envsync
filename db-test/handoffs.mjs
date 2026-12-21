@@ -53,6 +53,13 @@ test('a handoff that is not single-open opens again until it expires', async () 
   assert.equal((await handoffs.open(item.token)).payload, sealed);
 });
 
+test('a single-open handoff that was opened and then expired still says it was opened', async () => {
+  const {item} = await handoffs.create('u-ola', input({singleOpen: true}));
+  assert.equal((await handoffs.open(item.token)).state, 'ready');
+  await db.admin.query("UPDATE envsync_handoffs SET expires_at = now() - interval '1 minute' WHERE id = $1", [item.id]);
+  assert.deepEqual(await handoffs.status(item.token), {state: 'opened'});
+});
+
 test('expired, withdrawn, opened and unknown read differently, and expiry erases the payload', async () => {
   const expired = (await handoffs.create('u-ola', input())).item;
   const withdrawn = (await handoffs.create('u-ola', input())).item;
