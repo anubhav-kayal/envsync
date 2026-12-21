@@ -43,8 +43,10 @@ const reasons: Record<string, string> = {
  * setup code or an invitation, and recovery. `invitation` is the code of the invitation being answered, if any, and
  * `returnTo` the page a provider sign-in should come back to.
  */
-export function SignIn({reason, invitation = null, returnTo = null, offer, onSignedIn}: {
+export function SignIn({reason, invitation = null, returnTo = null, offer, start, onSignedIn}: {
   reason?: string | null;
+  /** Open on account creation instead of the sign-in, as the product page's Get started does. */
+  start?: 'register';
   invitation?: string | null;
   returnTo?: string | null;
   /** What to show on the dark side beside the sample, such as the invitation being answered. */
@@ -52,7 +54,7 @@ export function SignIn({reason, invitation = null, returnTo = null, offer, onSig
   onSignedIn: (joined?: Joined) => Promise<void>;
 }) {
   const {call, methods, assign} = useServices();
-  const [mode, setMode] = useState<Mode>(reason === 'choose' ? 'choose' : reason === 'second-step' ? 'second' : 'sign-in');
+  const [mode, setMode] = useState<Mode>(reason === 'choose' ? 'choose' : reason === 'second-step' ? 'second' : start === 'register' ? 'register' : 'sign-in');
   const [notes, setNotes] = useState<Note[]>(reason && reasons[reason] ? [{kind: 'error', text: reasons[reason]}] : []);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

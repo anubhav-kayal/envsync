@@ -51,7 +51,7 @@ test('a provider without accounts does not ask who is signed in', async () => {
 });
 
 test('a signed-out visitor with accounts sees the showcase and the sign-in form', async () => {
-  start('');
+  start('#/sign-in');
   const s = server({person: null});
   render(<App fetch={fetcher(s)} />);
   await screen.findByRole('heading', {level: 2, name: 'Sign in'});
@@ -60,7 +60,7 @@ test('a signed-out visitor with accounts sees the showcase and the sign-in form'
 });
 
 test('signing in shows the directory, with the person and a sign-out form in the top bar', async () => {
-  start('');
+  start('#/sign-in');
   const s = server({person: null});
   render(<App fetch={fetcher(s)} />);
   fireEvent.change(await screen.findByLabelText('Email address'), {target: {value: 'ann@example.test'}});
@@ -184,7 +184,7 @@ test('every request the app makes is to the same origin', async () => {
 });
 
 test('the sign-in is checked once, not again on every render', async () => {
-  start('');
+  start('#/sign-in');
   const s = server({person: null});
   render(<App fetch={fetcher(s)} />);
   await screen.findByRole('heading', {level: 2, name: 'Sign in'});

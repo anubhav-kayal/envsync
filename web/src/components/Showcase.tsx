@@ -28,10 +28,10 @@ export function Showcase({headline, children}: {headline?: string; children?: Re
   return (
     <section className="showcase">
       <Ambient />
-      <span className="brand">
+      <a className="brand" href="#/" aria-label="EnvSync home">
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#fff" /><rect x="6" y="8" width="12" height="2.6" rx="1.3" fill="#0b0f17" /><rect x="6" y="13.4" width="7" height="2.6" rx="1.3" fill="#0b0f17" /><circle cx="16.7" cy="14.7" r="1.7" fill="#2ccb8c" /></svg>
         EnvSync
-      </span>
+      </a>
       <h1>{headline ?? 'Know every environment is ready before you ship.'}</h1>
       <p>EnvSync reads your code, your config and your cloud, and shows which variable is missing, where, and who reads it.</p>
       <div className="specimen" role="group" aria-label="Sample project: Billing">
