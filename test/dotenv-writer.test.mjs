@@ -17,3 +17,10 @@ test('a line is the name, an equals sign and one double-quoted value, and the fi
   assert.equal(formatDotenv([]), '');
   assert.equal(quoteDotenv('$X'), '"\\$X"');
 });
+
+test('names with dots and hyphens and values with line separators read back unchanged', () => {
+  const entries = [['spring.datasource.url', 'jdbc:x'], ['MY-KEY', 'v'], ['U', 'a\u2028b\u2029c']];
+  const {values, findings} = parseDotenv(formatDotenv(entries));
+  assert.deepEqual(findings, []);
+  assert.deepEqual([...values], entries);
+});

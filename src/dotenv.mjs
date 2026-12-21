@@ -56,7 +56,7 @@ export function parseDotenv(text, {flagHash = false} = {}) {
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? '';
     if (!line.trim() || /^\s*#/.test(line)) continue;
-    const match = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
+    const match = /^\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*([\s\S]*)$/.exec(line);
     let raw = match ? (match[2] ?? '').trimEnd() : '';
     const start = index;
     const structure = raw.startsWith('"') ? doubleQuoted : raw.startsWith("'") ? singleQuoted : undefined;
