@@ -110,6 +110,21 @@ test('verifying one session leaves the person\'s other sessions locked', async (
   assert.deepEqual([locked.status, (await locked.json()).code], [403, 'verify_required']);
 });
 
+test('lock now ends Verify on this session at once and leaves the other sessions as they were', async () => {
+  const app = await bootServer(store, {factors});
+  const person = await enrolled(app);
+  const other = await otherBrowser(app, person.recovery[0]);
+  assert.equal((await app.post('/v1/me/verify', {code: person.code(1)})).status, 200);
+  assert.equal((await app.send('DELETE', '/v1/me/verify')).status, 200);
+  const locked = await app.post('/v1/me/keys', readKey);
+  assert.deepEqual([locked.status, (await locked.json()).code], [403, 'verify_required']);
+  assert.equal((await as(app, other, () => app.post('/v1/me/keys', readKey))).status, 201, 'the other session stays verified');
+  assert.equal((await app.send('DELETE', '/v1/me/verify')).status, 200, 'locking twice is not an error');
+  assert.equal((await app.send('DELETE', '/v1/me/verify', undefined, {origin: 'https://evil.example.test'})).status, 403);
+  app.jar.clear();
+  assert.equal((await app.send('DELETE', '/v1/me/verify')).status, 401);
+});
+
 test('signing in with the second step counts as a check on that session, for ten minutes', async () => {
   const app = await bootServer(store, {factors});
   const person = await enrolled(app);

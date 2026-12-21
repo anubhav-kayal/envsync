@@ -282,3 +282,18 @@ test('authenticator setup and confirmation are protected actions, and a second f
   assert.equal((await first.change('POST', '/v1/me/factors/authenticator')).status, 200, 'first-time setup needs only a recent sign-in');
   assert.deepEqual((await first.change('POST', '/v1/me/factors/authenticator/confirm', {code: '123456'})).body.recovery, ['aaaa-1111', 'bbbb-2222']);
 });
+
+test('lock now asks the sessions store to lock this session by its digest, and answers a missing session with 401', async () => {
+  const locked = [];
+  const make = alive => {
+    const sessions = {find: async token => token === 'c'.repeat(30) ? {userId: 'u1', digest: 'd1', authenticatedAt: new Date()} : null, lock: async digest => { locked.push(digest); return alive; }};
+    const server = application({projects: new Map(), store: {}, organizations: createFactorApi({factors: {available: true, hasFactor: async () => true}, people: {account: async () => ({})}, sessions, origin})});
+    return () => new Promise(resolve => {
+      const request = Object.assign(Readable.from([]), {method: 'DELETE', url: '/v1/me/verify', headers: {cookie, origin}});
+      server.emit('request', request, {writeHead(status) { this.status = status; }, end(text) { resolve({status: this.status, body: text ? JSON.parse(text) : null}); }});
+    });
+  };
+  assert.deepEqual(await make(true)(), {status: 200, body: {ok: true}});
+  assert.equal((await make(false)()).status, 401);
+  assert.deepEqual(locked, ['d1', 'd1']);
+});

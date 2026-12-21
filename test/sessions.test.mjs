@@ -108,6 +108,15 @@ test('verifying names one session by its digest and sets only that row, for ten 
   assert.equal(await postgresSessions(scripted(() => ({rows: [], rowCount: 0}))).verify('e'.repeat(64)), false);
 });
 
+test('locking names one session by its digest and clears only that row\'s Verify time', async () => {
+  const store = scripted(() => ({rows: [], rowCount: 1}));
+  assert.equal(await postgresSessions(store).lock('d'.repeat(64)), true);
+  assert.deepEqual(store.calls[0], ['scope', {'envsync.credential': 'd'.repeat(64)}]);
+  assert.deepEqual(store.calls[1], ['UPDATE', ['d'.repeat(64)]]);
+  assert.match(store.calls[1][0], /^UPDATE/);
+  assert.equal(await postgresSessions(scripted(() => ({rows: [], rowCount: 0}))).lock('e'.repeat(64)), false);
+});
+
 test('a return route is a dashboard fragment and nothing else', async () => {
   const {returnRoute} = await import('../src/server/sessions.mjs');
   for (const good of ['#/', '#/projects/billing', '#/account', '#/a.b-c_d/e']) assert.equal(returnRoute(good), good);

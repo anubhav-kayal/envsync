@@ -57,6 +57,11 @@ export function createFactorApi({factors, people, sessions, origin, trustedProxi
       if (!await sessions.verify(session.digest)) return fail(401, 'Sign in to continue', 'signin');
       done(200, {ok: true, ...(sent[0] === 'recovery' ? {recovery: await factors.recovery.remaining(userId)} : {})});
     }},
+    // Lock now: this session must pass the second factor again for anything protected, whatever time was left. Needs no factor, so it can never be refused.
+    {method: 'DELETE', pattern: /^\/v1\/me\/verify$/, body: false, async run({session, done, fail}) {
+      if (!await sessions.lock(session.digest)) return fail(401, 'Sign in to continue', 'signin');
+      done(200, {ok: true});
+    }},
     // The one-time challenge a passkey signs to check it is you. It is tied to this session and counts against the same limits.
     {method: 'POST', pattern: /^\/v1\/me\/verify\/passkey$/, body: false, async run({userId, session, done, fail}) {
       if (!factors.passkeys) return fail(503, 'Passkeys are not set up on this server', 'unavailable');

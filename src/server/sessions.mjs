@@ -164,6 +164,13 @@ export function postgresSessions(store) {
       return rowCount === 1;
     },
 
+    /** Locks this session again at once ("lock now"): protected actions ask for the second factor again. Other sessions are untouched. False when it is gone. */
+    async lock(digest) {
+      const {rowCount} = await store.within({'envsync.credential': digest}, client => client.query(
+        'UPDATE envsync_sessions SET verified_until = NULL WHERE digest = $1 AND NOT ' + sessionExpired, [digest]));
+      return rowCount === 1;
+    },
+
     /** Ends one of a person's sessions by its digest. False when it is not theirs. */
     async endOne(userId, digest) {
       const {rowCount} = await store.within({'envsync.user': userId}, client => client.query(

@@ -1039,6 +1039,16 @@ paths:
         '403': {$ref: '#/components/responses/WrongOrigin'}
         '409': {description: The person has no second factor, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
         '429': {$ref: '#/components/responses/CreationLimited'}
+    delete:
+      summary: Lock this session now
+      description: Ends Verify on this session at once, so protected actions ask for the second factor again. Other sessions are not changed. It needs no second factor and is not an error when the session is locked already.
+      tags: [Second factors]
+      security: [{browserSession: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '200': {description: This session is locked}
+        '401': {$ref: '#/components/responses/SignInRequired'}
+        '403': {$ref: '#/components/responses/WrongOrigin'}
   /v1/me/verify/passkey:
     post:
       summary: Start checking your second factor with a passkey

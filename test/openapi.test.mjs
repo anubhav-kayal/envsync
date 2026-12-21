@@ -67,7 +67,7 @@ test('the access key, file-credential and removal routes are described, with the
 
 test('the second-factor routes are described', () => {
   const documented = operations();
-  for (const route of ['GET /v1/me/factors', 'POST /v1/me/factors/authenticator', 'DELETE /v1/me/factors/authenticator', 'POST /v1/me/factors/authenticator/confirm', 'POST /v1/me/factors/recovery', 'POST /v1/me/verify', 'POST /v1/me/verify/passkey',
+  for (const route of ['GET /v1/me/factors', 'POST /v1/me/factors/authenticator', 'DELETE /v1/me/factors/authenticator', 'POST /v1/me/factors/authenticator/confirm', 'POST /v1/me/factors/recovery', 'POST /v1/me/verify', 'DELETE /v1/me/verify', 'POST /v1/me/verify/passkey',
     'POST /v1/me/factors/passkeys/options', 'POST /v1/me/factors/passkeys', 'DELETE /v1/me/factors/passkeys/{passkey}']) {
     const [method, path] = route.split(' ');
     assert.ok(documented.get(path)?.[method.toLowerCase()], route + ' is missing from docs/openapi.yaml');
