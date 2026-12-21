@@ -84,7 +84,7 @@ export function Invitations({org}: {org: Organization}) {
               );
             })}
           </ul>
-        ) : items ? <p className="plain">No invitations yet.</p> : <p role="status" className="muted">Loading…</p>}
+        ) : items ? <p className="plain">No invitations yet.</p> : error ? null : <p role="status" className="muted">Loading…</p>}
       </div>
       <SheetForm open={making} title="Make an invitation" purpose="Anyone with the link can join, until it is used up, expires or you revoke it." submit="Make invitation" busy="Making…"
         onClose={() => setMaking(false)} onDone={() => setMaking(false)}

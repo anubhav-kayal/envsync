@@ -81,7 +81,7 @@ export function Keys({project, title, purpose}: {project?: string; title: string
               );
             })}
           </ul>
-        ) : items ? <p className="plain">No {label} yet.</p> : <p role="status" className="muted">Loading…</p>}
+        ) : items ? <p className="plain">No {label} yet.</p> : error ? null : <p role="status" className="muted">Loading…</p>}
       </div>
       <SheetForm open={making} title={'Make a ' + (project ? 'service' : 'personal') + ' key'} purpose="The key is shown once, when you make it. EnvSync keeps only a digest of it." submit="Make key" busy="Making…"
         onClose={() => setMaking(false)} onDone={() => setMaking(false)}
