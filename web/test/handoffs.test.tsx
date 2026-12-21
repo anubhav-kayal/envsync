@@ -62,3 +62,20 @@ test('making a handoff seals the text in the browser, sends only the sealed form
   cleanup();
 });
 
+
+test('a signed-out or refused list says so, and a refused make says why and shows no link', async () => {
+  showCard(fakeServer({'GET /v1/me/handoffs': problem(401, 'Sign in to continue', 'signin')}));
+  assert.ok(await screen.findByText(/Sign in to continue/));
+  cleanup();
+  const server = fakeServer({'GET /v1/me/handoffs': {items: []}, 'POST /v1/handoffs': problem(409, 'You have as many live handoffs as one may have. Withdraw one first', 'handoff_limit')});
+  showCard(server);
+  const card = await screen.findByRole('region', {name: 'Handoffs'});
+  await within(card).findByText('No handoffs yet.');
+  fireEvent.click(within(card).getByRole('button', {name: 'Share a handoff'}));
+  const sheet = screen.getByRole('dialog', {name: 'Share a handoff'});
+  fireEvent.change(within(sheet).getByLabelText('Text to share'), {target: {value: 'one secret ' + canary}});
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Make link'}));
+  await within(sheet).findByText(/as many live handoffs as one may have/);
+  assert.equal(within(card).queryByRole('group', {name: 'Handoff link'}), null);
+  cleanup();
+});
