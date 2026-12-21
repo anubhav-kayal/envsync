@@ -5,7 +5,7 @@ const commands = {
   trace: ['KEY [--component NAME] [--ref SHA] [--json]', 'Find source references to a variable.'],
   doctor: ['[--environment NAME] [--component NAME] [--inventory FILE] [--max-age HOURS] [--gitleaks FILE] [--ref SHA] [--json]', 'Review target readiness and show the evidence behind each finding.'],
   validate: ['--component NAME --environment NAME --dotenv FILE [--json]', 'Validate values against the target contract without printing them.'],
-  run: ['--component NAME --environment NAME --dotenv FILE|- -- COMMAND [ARGS...]', 'Validate configuration and pass it directly to a child process.'],
+  run: ['--component NAME --environment NAME (--dotenv FILE|- | --pull --address URL --project NAME [--vault-environment SLUG]) -- COMMAND [ARGS...]', 'Validate configuration and pass it directly to a child process. With --pull the values come from the vault (ENVSYNC_ACCESS_KEY), and the key is not passed on.'],
   diff: ['(--from FILE --to FILE [--exceptions FILE] | --base-ref SHA --head-ref SHA --component NAME --environment NAME) [--json]', 'Compare inventory observations or configuration contracts.'],
   guard: ['--base SHA --head SHA [--policy FILE] [--inventory FILE] [--max-age HOURS] [--base-gitleaks FILE --head-gitleaks FILE] [--block] [--json]', 'Review configuration changes between Git commits.'],
   impact: ['KEY [--environment NAME] [--inventory FILE] [--max-age HOURS] [--json]', 'Inspect references and target checks for a variable.'],

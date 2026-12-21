@@ -11,7 +11,7 @@ import {formatSection} from './format.mjs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolicyRequest, projectInventoryRequest} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
-import {runtimeEnvironment, runChild} from './runtime.mjs';
+import {environmentFromInput, runtimeEnvironment, runChild} from './runtime.mjs';
 import {formatDotenv, readsBackInNode} from './dotenv.mjs';
 import {pushEntries, pushPlan, readDotenvFile, readNames, readValues, saveValues, writeNewFile} from './vault-client.mjs';
 import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
@@ -79,7 +79,7 @@ async function run(command, args) {
     trace: {...scans, component: filters.component},
     doctor: {...scans, ...filters, ...inventories, gitleaks: {type: 'string'}},
     validate: {...filters, dotenv: {type: 'string'}, 'env-file': {type: 'string'}},
-    run: {...filters, dotenv: {type: 'string'}},
+    run: {...filters, dotenv: {type: 'string'}, pull: {type: 'boolean'}, address: {type: 'string'}, project: {type: 'string'}, 'vault-environment': {type: 'string'}},
     diff: {from: {type: 'string'}, to: {type: 'string'}, exceptions: {type: 'string'}, 'base-ref': {type: 'string'}, 'head-ref': {type: 'string'}, ...filters},
     guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, 'base-gitleaks': {type: 'string'}, 'head-gitleaks': {type: 'string'}, ...inventories},
   };
@@ -347,8 +347,17 @@ async function run(command, args) {
   }
   if (command === 'run') {
     if (targets.length !== 1 || !values.component || !values.environment) throw new EnvSyncError('Select one explicit target.');
-    const contents = values.dotenv === '-' ? inputStdin() : input(values.dotenv);
-    const {env, findings} = runtimeEnvironment(targets[0], contents);
+    if (values.pull && values.dotenv) throw new EnvSyncError('Use --pull or --dotenv, not both.');
+    if (!values.pull && (values.address || values.project || values['vault-environment'])) throw new EnvSyncError('--address, --project and --vault-environment go with --pull.');
+    let result;
+    if (values.pull) {
+      // The values go from the server into the child's environment and never through a file. The access key stays out of it.
+      const {entries} = await readValues({address: values.address, project: values.project, environment: values['vault-environment'] ?? values.environment, key: process.env.ENVSYNC_ACCESS_KEY ?? ''});
+      result = environmentFromInput(targets[0], {values: new Map(entries), findings: []}, process.env, ['ENVSYNC_ACCESS_KEY']);
+    } else {
+      result = runtimeEnvironment(targets[0], values.dotenv === '-' ? inputStdin() : input(values.dotenv));
+    }
+    const {env, findings} = result;
     if (findings.length) {
       report({findings});
       return 1;
