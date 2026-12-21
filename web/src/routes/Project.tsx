@@ -159,7 +159,7 @@ export function Project({id, tab, explicit = true, selected, onRecord}: {id: str
       ) : <p className="muted">There is no scan to show evidence from yet.</p>}
       <GuardPolicy project={record.id} canEdit={['owner', 'administrator', 'maintainer'].includes(record.role)} /></> : null}
       {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} /> : null}
-      {tab === 'values' && environments ? <ProjectValues project={record.id} environments={environments} canWrite={canWriteVault(record.role)} onChanged={reloadEnvironments} /> : null}
+      {tab === 'values' && environments ? <ProjectValues project={record.id} environments={environments} selected={selected} canWrite={canWriteVault(record.role)} onChanged={reloadEnvironments} /> : null}
       {tab === 'values' && !environments ? <Notice kind="info">This server keeps no stored values, or you cannot see them.</Notice> : null}
       {tab === 'releases' ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} report={report} onPick={setScanId} /> : null}
       {tab === 'activity' ? <Activity base={base + '/activity'} file={'activity-' + record.id + '.csv'} label="Activity in this project, newest first" /> : null}

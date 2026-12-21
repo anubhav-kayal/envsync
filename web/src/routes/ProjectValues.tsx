@@ -6,8 +6,10 @@ import {ConfirmSheet} from '../components/ConfirmSheet';
 import {SheetForm} from '../components/SheetForm';
 import {useToast} from '../components/Toast';
 import {ago} from '../readiness';
+import {hrefFor} from '../router';
 import {useServices} from '../services';
 import type {StoredEnvironment} from '../types';
+import {StoredValues} from './StoredValues';
 
 const usual = [{value: 'development', label: 'development'}, {value: 'staging', label: 'staging'}, {value: 'production', label: 'production'}];
 type Sheet = {kind: 'make'} | {kind: 'usual'} | {kind: 'rename' | 'delete'; env: StoredEnvironment} | null;
@@ -17,7 +19,7 @@ type Sheet = {kind: 'make'} | {kind: 'usual'} | {kind: 'rename' | 'delete'; env:
  * Maintainers and above change them; everyone who can open the project sees the names and counts, never a value.
  * A project with none starts from the usual three, ticked and optional.
  */
-export function ProjectValues({project, environments, canWrite, onChanged}: {project: string; environments: StoredEnvironment[]; canWrite: boolean; onChanged: () => void}) {
+export function ProjectValues({project, environments, selected, canWrite, onChanged}: {project: string; environments: StoredEnvironment[]; selected: string | null; canWrite: boolean; onChanged: () => void}) {
   const {call} = useServices();
   const toast = useToast();
   const base = '/v1/projects/' + encodeURIComponent(project) + '/environments';
@@ -28,6 +30,7 @@ export function ProjectValues({project, environments, canWrite, onChanged}: {pro
   const open = (next: Sheet, text = '') => { setName(text); setSlug(''); setSheet(next); };
   const close = () => setSheet(null);
   const done = (message: string) => { close(); onChanged(); toast({message}); };
+  const chosenEnv = environments.find(env => env.slug === selected);
   const add = canWrite ? <Button variant="primary" onClick={() => open({kind: 'make'})}>New environment</Button> : null;
   return (
     <section className="stored" aria-label="Stored environments">
@@ -36,7 +39,7 @@ export function ProjectValues({project, environments, canWrite, onChanged}: {pro
         <ul className="card envlist">
           {environments.map(env => (
             <li key={env.slug} className="envrow">
-              <span className="who"><b>{env.name}</b><code>{env.slug}</code></span>
+              <span className="who"><a href={hrefFor('project', project, 'values', env.slug)} aria-current={env.slug === selected ? 'true' : undefined}><b>{env.name}</b></a><code>{env.slug}</code></span>
               <span className="muted">{env.keys} {env.keys === 1 ? 'name' : 'names'} · saved {ago(env.updatedAt)}</span>
               {canWrite ? <span className="rowx">
                 <Button small variant="ghost" aria-label={'Rename ' + env.name} onClick={() => open({kind: 'rename', env}, env.name)}>Rename</Button>
@@ -66,6 +69,7 @@ export function ProjectValues({project, environments, canWrite, onChanged}: {pro
       <ConfirmSheet open={sheet?.kind === 'delete'} name={sheet?.kind === 'delete' ? sheet.env.name : ''}
         consequence="Its names and values are deleted for good, and so is every pending edit to it. Restore from a backup is the only way back."
         run={async () => { if (sheet?.kind === 'delete') await call('DELETE', base + '/' + sheet.env.slug); }} onClose={close} onDone={() => done('Environment deleted.')} />
+      {chosenEnv ? <StoredValues key={chosenEnv.slug} project={project} env={chosenEnv} /> : null}
     </section>
   );
 }
