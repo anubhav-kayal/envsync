@@ -96,3 +96,14 @@ test('Back with edits waiting asks first and leaves no extra history entry, and 
   await waitFor(() => assert.equal(window.location.hash, '#/before'));
   assert.equal(window.history.length, entries, 'leaving was one step through history, not a new entry');
 });
+
+test('history entries are numbered by when they were made, not counted, so a full history list (the browser keeps 50) still tells which way a step went', async () => {
+  const at = () => (window.history.state as {envsyncAt: number} | null)?.envsyncAt ?? 0;
+  window.location.hash = '#/first';
+  await settle();
+  const first = at();
+  window.location.hash = '#/second';
+  await settle();
+  assert.ok(first > window.history.length, 'not a count of entries');
+  assert.ok(at() > first, 'a later entry has a higher number');
+});
