@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useState} from 'react';
 import {explain, when} from '../api';
 import {Button} from '../components/Button';
-import {ConfirmSheet} from '../components/ConfirmSheet';
 import {Area, Choices, Select} from '../components/Field';
 import {Notice} from '../components/Form';
 import {KeyOnce} from '../components/KeyOnce';
@@ -93,14 +92,16 @@ export function Handoffs() {
         <Select label="How long it lasts" name="lifetime" options={lifetimes} value={lifetime} onChange={event => setLifetime(event.target.value)} hint="From 5 minutes to 24 hours." />
         <Choices legend="Who can open it" options={[{value: 'once', label: 'Open once', note: 'The first person to open it uses it up.'}]} chosen={once ? ['once'] : []} onChange={next => setOnce(next.includes('once'))} />
       </SheetForm>
-      <ConfirmSheet open={withdrawing !== null} name="handoff" verb="Withdraw"
-        consequence="The link stops working at once and EnvSync erases the sealed text. It cannot be turned back on; make a new handoff instead."
+      <SheetForm open={withdrawing !== null} danger title="Withdraw this handoff" submit="Withdraw handoff" busy="Withdrawing…"
+        purpose="The link stops working at once and EnvSync erases the sealed text. It cannot be turned back on; make a new handoff instead."
         run={async () => {
           await call('DELETE', '/v1/me/handoffs/' + encodeURIComponent(withdrawing?.id ?? ''));
           await load();
           toast({message: 'The handoff is withdrawn.'});
         }}
-        onClose={() => setWithdrawing(null)} onDone={() => setWithdrawing(null)} />
+        onClose={() => setWithdrawing(null)} onDone={() => setWithdrawing(null)}>
+        <p className="plain">Withdraw the handoff{withdrawing ? ' made ' + when(withdrawing.createdAt) : ''}?</p>
+      </SheetForm>
     </section>
   );
 }

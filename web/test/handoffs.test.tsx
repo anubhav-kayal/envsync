@@ -79,3 +79,17 @@ test('a signed-out or refused list says so, and a refused make says why and show
   assert.equal(within(card).queryByRole('group', {name: 'Handoff link'}), null);
   cleanup();
 });
+
+test('withdrawing asks a plain question, with nothing to type, and sends the withdrawal when confirmed', async () => {
+  const server = fakeServer({'GET /v1/me/handoffs': {items: mine}, 'DELETE /v1/me/handoffs/h1': {ok: true}});
+  showCard(server);
+  const card = await screen.findByRole('region', {name: 'Handoffs'});
+  fireEvent.click(await within(card).findByRole('button', {name: /Withdraw the handoff/}));
+  const sheet = screen.getByRole('dialog', {name: 'Withdraw this handoff'});
+  assert.equal(within(sheet).queryAllByRole('textbox').length, 0, 'no name to type');
+  assert.equal(server.seen.some(item => item.method === 'DELETE'), false, 'asking sends nothing');
+  fireEvent.click(within(sheet).getByRole('button', {name: 'Withdraw handoff'}));
+  await waitFor(() => assert.ok(server.paths().includes('DELETE /v1/me/handoffs/h1')));
+  await waitFor(() => assert.equal(screen.queryAllByRole('dialog').length, 0));
+  cleanup();
+});
