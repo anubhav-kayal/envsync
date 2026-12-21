@@ -79,3 +79,20 @@ test('a router that listens to the address never shows the new page while the qu
   fireEvent.click(await screen.findByRole('button', {name: 'Leave and drop 2 edits'}));
   await waitFor(() => assert.equal(screen.getByTestId('route').textContent, 'there'));
 });
+
+test('Back with edits waiting asks first and leaves no extra history entry, and Leave takes the one step back', async () => {
+  window.location.hash = '#/before';
+  await settle();
+  show();
+  await wait();
+  await settle();
+  const entries = window.history.length;
+  window.history.back();
+  await settle();
+  const ask = await screen.findByRole('dialog', {name: 'Leave without storing?'});
+  assert.equal(window.location.hash, home, 'the page stays where it was');
+  assert.equal(window.history.length, entries, 'the held step added no entry');
+  fireEvent.click(within(ask).getByRole('button', {name: 'Leave and drop the edit'}));
+  await waitFor(() => assert.equal(window.location.hash, '#/before'));
+  assert.equal(window.history.length, entries, 'leaving was one step through history, not a new entry');
+});
