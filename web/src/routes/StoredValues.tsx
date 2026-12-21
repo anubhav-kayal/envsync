@@ -10,6 +10,7 @@ import {State} from '../components/State';
 import {useToast} from '../components/Toast';
 import {useServices} from '../services';
 import type {StoredEnvironment} from '../types';
+import {formatDotenv} from '../../../src/dotenv.mjs';
 import {nameShape, maxValueLength} from '../../../src/vault-limits.mjs';
 import {PendingRail} from './PendingRail';
 import {ImportSheet} from './ImportSheet';
@@ -27,7 +28,7 @@ export const keepMs = 10 * 60 * 1000;
  * session at once, and they are dropped after ten minutes anyway. Nothing is written to browser storage.
  */
 export function StoredValues({project, env, canWrite = false, onSaved}: {project: string; env: StoredEnvironment; canWrite?: boolean; onSaved?: () => void}) {
-  const {call} = useServices();
+  const {call, download} = useServices();
   const act = useAct();
   const toast = useToast();
   const path = '/v1/projects/' + encodeURIComponent(project) + '/environments/' + encodeURIComponent(env.slug) + '/values';
@@ -77,6 +78,28 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
       setShown(list => list.includes(name) ? list : [...list, name]);
     }).catch(error => setProblem(explain(error))).finally(() => setBusy(null));
   }
+  /** The stored environment as dotenv text. Reading it is what the second-factor check guards, and it is recorded once. */
+  async function exported(use: (text: string, count: number) => Promise<void> | void) {
+    setProblem(null);
+    setBusy('*');
+    await act(async () => {
+      const read = values ?? (await call<{values: Record<string, string>}>('GET', path + '?format=json')).values;
+      setValues(read);
+      await use(formatDotenv(Object.entries(read)), Object.keys(read).length);
+    }).catch(error => setProblem(explain(error))).finally(() => setBusy(null));
+  }
+  const copyAll = () => exported(async (text, count) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({message: 'Copied ' + count + (count === 1 ? ' value' : ' values') + ' as dotenv text. Waiting edits are not included. The clipboard keeps them until you copy something else.'});
+    } catch {
+      setProblem('Copying was refused by the browser. Use Download instead.');
+    }
+  });
+  const downloadAll = () => exported((text, count) => {
+    download(env.slug + '.env', text);
+    toast({message: 'Downloaded ' + count + (count === 1 ? ' value' : ' values') + ' as ' + env.slug + '.env. Waiting edits are not included.'});
+  });
   async function lock() {
     forget();
     try {
@@ -142,6 +165,8 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
         <h3>{env.name}</h3>
         <span className="rowx">
           {shown.length ? <Button small onClick={() => setShown([])}>Hide all</Button> : null}
+          {list?.length ? <Button small disabled={busy === '*'} onClick={() => void copyAll()}>Copy all</Button> : null}
+          {list?.length ? <Button small disabled={busy === '*'} onClick={() => void downloadAll()}>Download .env</Button> : null}
           {canWrite ? <Button small onClick={() => { setDraft(''); setLabel(''); setEditing({name: '', fresh: true}); }}>Add variable</Button> : null}
           {canWrite ? <Button small onClick={() => setImporting(true)}>Import .env</Button> : null}
           {values ? <Button small onClick={() => void lock()}>Lock values</Button> : null}
