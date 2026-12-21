@@ -35,6 +35,7 @@ test('an unquoted # is flagged before import, by line and name, and held back un
   assert.match(flagged, /Line 3: BAD is not plain dotenv/);
   assert.ok(!(sheet().getByRole('list', {name: 'Names to add'}).textContent ?? '').includes(secret) && !flagged.includes(secret), 'the preview never shows a value');
   assert.deepEqual([...screen.getByRole('list', {name: 'Names to add'}).querySelectorAll('li')].map(item => item.textContent), ['NEW_ONETo be added']);
+  assert.match(document.body.textContent ?? '', /kept only up to the #/);
   fireEvent.click(screen.getByLabelText('Also add the names whose value has an unquoted #'));
   assert.deepEqual([...screen.getByRole('list', {name: 'Names to add'}).querySelectorAll('li')].map(item => item.textContent), ['NEW_ONETo be added', 'TOKENReplaces the stored value']);
 });

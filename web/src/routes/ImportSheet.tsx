@@ -53,7 +53,7 @@ export function ImportSheet({open, stored, onClose, onAdd}: {
       <div className="field"><label htmlFor={fileId}>Or choose a file</label>
         <input id={fileId} type="file" className="input" accept=".env,.txt,text/plain" onChange={event => void pick(event.target.files?.[0])} /></div>
       {problem ? <Notice kind="error">{problem}</Notice> : null}
-      {held.size ? <Choices legend="Unquoted #" options={hashOption} chosen={hash} onChange={setHash} /> : null}
+      {held.size ? <Choices legend="Unquoted #" options={hashOption} chosen={hash} onChange={setHash} hint="The value is kept only up to the #. Quote it in the file to keep the whole value." /> : null}
       {read.findings.length ? (
         <ul className="changes flags" aria-label="Lines to check">
           {read.findings.map((item, index) => <li key={index}><span>Line {item.line}: {flags[item.rule]?.(item.key) ?? item.rule}</span></li>)}

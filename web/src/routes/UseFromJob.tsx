@@ -16,9 +16,9 @@ export function UseFromJob({project, slug}: {project: string; slug: string}) {
           Make an access key with the permission to read stored values under <a href="#/account">your account</a>, keep it in the job's secret store as
           ENVSYNC_ACCESS_KEY, and never put it in a repository. Reading values this way needs no second-factor check, and each read is recorded.
         </p>
-        <h4>Write a new .env file</h4>
+        <h4>Write a new .env file (needs the command line tool of the next release)</h4>
         <Cmd command={'envsync pull ' + target + ' --out .env'} />
-        <h4>Run a command with the variables, without a file</h4>
+        <h4>Run a command with the variables, without a file (next release)</h4>
         <Cmd command={'envsync run --pull ' + target + ' -- npm start'} />
         <h4>With curl</h4>
         <Cmd command={'curl -sS -H "Authorization: Bearer $ENVSYNC_ACCESS_KEY" "' + origin + '/v1/projects/' + encodeURIComponent(project) + '/environments/' + encodeURIComponent(slug) + '/values?format=dotenv"'} />
