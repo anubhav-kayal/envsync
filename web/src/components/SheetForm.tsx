@@ -50,7 +50,10 @@ export function SheetForm({open, title, purpose, submit, busy, danger, run, onCl
       <Button onClick={onClose}>Cancel</Button>
       <Button variant={danger ? 'danger-solid' : 'primary'} disabled={waiting} onClick={() => void go()}>{waiting ? busy : submit}</Button>
     </>}>
-      <form id={id} className="stack-form" onSubmit={go}>
+      <form id={id} className="stack-form" onSubmit={go} onKeyDown={event => {
+        // Ctrl or Command with Enter submits from anywhere in the form, a multi-line box included, where plain Enter adds a line.
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.stopPropagation(); void go(); }
+      }}>
         {children}
         {error ? <Notice kind="error">{error}</Notice> : null}
         <button type="submit" hidden tabIndex={-1} aria-hidden="true" />

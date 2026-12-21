@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useState} from 'react';
+import type {KeyboardEvent} from 'react';
 import {ApiError, explain} from '../api';
 import {Button} from '../components/Button';
 import {Empty} from '../components/Empty';
@@ -17,6 +18,7 @@ import {ImportSheet} from './ImportSheet';
 import {LeaveGuard} from './LeaveGuard';
 import {Conflict, ReviewSheet} from './ReviewSheet';
 import type {Pending} from './PendingRail';
+import {UseFromJob} from './UseFromJob';
 import {useAct} from './useAct';
 
 /** How long values stay in the page once read: the same ten minutes the second-factor check lasts. */
@@ -159,9 +161,16 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
     setLabel(name);
     setEditing({name, fresh});
   }
+  // Ctrl or Command with Enter opens the review. A sheet that is open handles the keys itself.
+  function keys(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return;
+    if (!canWrite || !Object.keys(pending).length || document.body.classList.contains('sheet-open')) return;
+    event.preventDefault();
+    setReviewing(true);
+  }
   const exists = (name: string) => Boolean(list?.includes(name));
   return (
-    <section className="values" aria-label={'Values in ' + env.name}>
+    <section className="values" aria-label={'Values in ' + env.name} onKeyDown={keys}>
       <div className="stored-head">
         <h3>{env.name}</h3>
         <span className="rowx">
@@ -219,6 +228,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
         })} />
       <LeaveGuard count={Object.keys(pending).length} where={env.name} />
       <ReviewSheet open={reviewing} where={env.name} pending={pending} onClose={() => setReviewing(false)} store={store} />
+      <UseFromJob project={project} slug={env.slug} />
       {!list && !problem ? <p className="muted" role="status">Loading…</p> : null}
     </section>
   );
