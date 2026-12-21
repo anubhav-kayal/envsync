@@ -74,7 +74,9 @@ test('every read is recorded before the values are sent, naming who and how many
 test('a viewer sees names and cannot read values, even after Verify', async () => {
   const names = await get('viewer', '?format=names');
   assert.equal(names.status, 200);
-  assert.deepEqual((await names.json()).names, [{name: 'DATABASE_URL', portable: true}, {name: 'API.KEY', portable: false}, {name: 'MULTI', portable: true}]);
+  const listed = (await names.json()).names;
+  assert.deepEqual(listed.map(/** @param {any} item */ item => [item.name, item.portable]), [['DATABASE_URL', true], ['API.KEY', false], ['MULTI', true]]);
+  for (const item of listed) assert.match(item.updatedAt, /^\d{4}-\d\d-\d\dT[\d:]+\.\d{6}Z$/, 'each name says when it was last stored');
   for (const query of ['', '?format=dotenv']) {
     const answer = await get('viewer', query);
     assert.equal(answer.status, 403);
@@ -167,4 +169,17 @@ test('a stored value appears nowhere but in the answer to a permitted read', asy
   const metrics = await (await fetch(app.base + '/metrics', {headers: {authorization: 'Bearer ' + metricsToken}})).text();
   assert.equal(metrics.includes(canary), false, 'metrics');
   assert.match(metrics, /route="values"/);
+});
+
+test('a save moves the stamp of the names it touched and leaves the others as they were', async () => {
+  const stamps = async () => Object.fromEntries((await (await get('viewer', '?format=names')).json()).names.map(/** @param {any} item */ item => [item.name, item.updatedAt]));
+  const before = await stamps();
+  const next = await fixture.make('Stamps');
+  await fixture.values.save('billing', next.slug, /** @type {any} */ ({sets: [['ONE', '1'], ['TWO', '2']], renames: [], removes: []}), null, {kind: 'person', id: 'maintainer', label: 'maintainer'});
+  const first = (await fixture.values.names('billing', next.slug)).names;
+  await fixture.values.save('billing', next.slug, /** @type {any} */ ({sets: [['TWO', 'changed']], renames: [], removes: []}), null, {kind: 'person', id: 'maintainer', label: 'maintainer'});
+  const second = (await fixture.values.names('billing', next.slug)).names;
+  assert.equal(second.find(/** @param {any} item */ item => item.name === 'ONE').updatedAt, first.find(/** @param {any} item */ item => item.name === 'ONE').updatedAt);
+  assert.notEqual(second.find(/** @param {any} item */ item => item.name === 'TWO').updatedAt, first.find(/** @param {any} item */ item => item.name === 'TWO').updatedAt);
+  assert.deepEqual(await stamps(), before, 'another environment is not touched');
 });

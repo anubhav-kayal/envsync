@@ -63,15 +63,16 @@ export function postgresValues(store, keyring) {
   const shared = (client, project, slug) => client.query('SELECT id, name, revision FROM envsync_environments WHERE project = $1 AND slug = $2 FOR SHARE', [project, slug]).then(result => result.rows[0]);
   return {
     /**
-     * The names stored in an environment, in entry order, and whether each is portable. No value is opened.
+     * The names stored in an environment, in entry order, whether each is portable, and when each was last stored (to the
+     * microsecond, as text, so two saves never share a stamp). No value is opened.
      * @param {string} project
      * @param {string} slug
      */
     names: (project, slug) => inProject(project, async client => {
       const env = await shared(client, project, slug);
       if (!env) return {problem: 'missing'};
-      const {rows} = await client.query('SELECT key FROM envsync_values WHERE environment_id = $1 ORDER BY position', [env.id]);
-      return {revision: env.revision, names: rows.map(row => ({name: row.key, portable: portableName(row.key)}))};
+      const {rows} = await client.query(`SELECT key, to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS stamp FROM envsync_values WHERE environment_id = $1 ORDER BY position`, [env.id]);
+      return {revision: env.revision, names: rows.map(row => ({name: row.key, portable: portableName(row.key), updatedAt: row.stamp}))};
     }),
 
     /**
