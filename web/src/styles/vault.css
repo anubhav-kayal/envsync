@@ -19,3 +19,4 @@
 .changes code { font: 12.5px var(--mono); overflow-wrap: anywhere; }
 .vwrap { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
 @media (max-width: 900px) { .vwrap { grid-template-columns: 1fr; } }
+.review { margin: 0; }

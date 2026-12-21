@@ -1,26 +1,23 @@
-import {useRef} from 'react';
 import {Button} from '../components/Button';
 import {PendingBar} from '../components/PendingBar';
 import {State} from '../components/State';
+import {words} from './ReviewSheet';
 
 /** A change waiting to be stored: a new or changed value, or a removal. Held in the page's memory only. */
 export type Pending = {kind: 'set'; value: string; added: boolean} | {kind: 'remove'};
 
-const words = (change: Pending) => change.kind === 'remove' ? 'To be removed' : change.added ? 'To be added' : 'To be changed';
-
 /**
  * The rail beside an environment's names: how many edits are waiting and which names they touch. It lists names and
- * what happens to each, never a value, and each can be undone. "Review and store" brings the list into focus.
+ * what happens to each, never a value, and each can be undone. "Review and store" opens the review.
  */
-export function PendingRail({where, pending, onUndo, onDiscard}: {where: string; pending: Record<string, Pending>; onUndo: (name: string) => void; onDiscard: () => void}) {
-  const heading = useRef<HTMLHeadingElement>(null);
+export function PendingRail({where, pending, onUndo, onDiscard, onReview}: {where: string; pending: Record<string, Pending>; onUndo: (name: string) => void; onDiscard: () => void; onReview: () => void}) {
   const names = Object.keys(pending).sort();
   return (
     <aside className="rail" aria-label={'Pending edits in ' + where}>
       <div className="rail-head">
-        <h2 tabIndex={-1} ref={heading} id="pending-title">Pending edits</h2>
+        <h2 id="pending-title">Pending edits</h2>
         {names.length
-          ? <PendingBar count={names.length} where={where} onReview={() => heading.current?.focus()} />
+          ? <PendingBar count={names.length} where={where} onReview={onReview} />
           : <p className="muted">Nothing is waiting. Edits you make here wait in this page until you store them.</p>}
       </div>
       {names.length ? (

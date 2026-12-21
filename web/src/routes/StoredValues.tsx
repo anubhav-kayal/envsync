@@ -12,6 +12,7 @@ import {useServices} from '../services';
 import type {StoredEnvironment} from '../types';
 import {nameShape, maxValueLength} from '../../../src/vault-limits.mjs';
 import {PendingRail} from './PendingRail';
+import {ReviewSheet} from './ReviewSheet';
 import type {Pending} from './PendingRail';
 import {useAct} from './useAct';
 
@@ -24,7 +25,7 @@ export const keepMs = 10 * 60 * 1000;
  * live only in this component's memory: Hide drops one from the page, Lock drops them all and ends the check on this
  * session at once, and they are dropped after ten minutes anyway. Nothing is written to browser storage.
  */
-export function StoredValues({project, env, canWrite = false}: {project: string; env: StoredEnvironment; canWrite?: boolean}) {
+export function StoredValues({project, env, canWrite = false, onSaved}: {project: string; env: StoredEnvironment; canWrite?: boolean; onSaved?: () => void}) {
   const {call} = useServices();
   const act = useAct();
   const toast = useToast();
@@ -38,11 +39,17 @@ export function StoredValues({project, env, canWrite = false}: {project: string;
   const [editing, setEditing] = useState<{name: string; fresh: boolean} | null>(null);
   const [draft, setDraft] = useState('');
   const [label, setLabel] = useState('');
+  const [revision, setRevision] = useState(env.revision);
+  const [reviewing, setReviewing] = useState(false);
 
   useEffect(() => {
     let current = true;
-    call<{names: string[]}>('GET', path + '?format=names').then(
-      data => { if (current) setNames([...data.names].sort()); },
+    call<{revision?: number; names: (string | {name: string})[]}>('GET', path + '?format=names').then(
+      data => {
+        if (!current) return;
+        setNames(data.names.map(item => typeof item === 'string' ? item : item.name).sort());
+        setRevision(data.revision ?? env.revision);
+      },
       error => { if (current) setProblem(explain(error)); });
     return () => { current = false; };
   }, [call, path, env.revision]);
@@ -73,6 +80,23 @@ export function StoredValues({project, env, canWrite = false}: {project: string;
     } catch (error) {
       setProblem(explain(error));
     }
+  }
+  /** Stores every waiting change at the revision this page last saw. The server writes nothing if it moved. */
+  async function store() {
+    const set: Record<string, string> = {};
+    const remove: string[] = [];
+    for (const [name, change] of Object.entries(pending)) {
+      if (change.kind === 'set') set[name] = change.value; else remove.push(name);
+    }
+    const count = Object.keys(pending).length;
+    await act(async () => {
+      const saved = await call<{revision: number}>('PATCH', path, {...(Object.keys(set).length && {set}), ...(remove.length && {remove})}, {'If-Match': '"' + revision + '"'});
+      setRevision(saved.revision);
+      setPending({});
+      forget();
+      toast({message: 'Stored ' + count + (count === 1 ? ' change' : ' changes') + ' in ' + env.name + '.'});
+      onSaved?.();
+    });
   }
   const stored = values ? Object.keys(values).sort() : names;
   const list = stored && [...new Set([...stored, ...Object.keys(pending)])].sort();
@@ -118,7 +142,7 @@ export function StoredValues({project, env, canWrite = false}: {project: string;
             </div>
           ) : null}
         </div>
-        {canWrite ? <PendingRail where={env.name} pending={pending} onUndo={name => change(name, null)} onDiscard={() => setPending({})} /> : null}
+        {canWrite ? <PendingRail where={env.name} pending={pending} onUndo={name => change(name, null)} onDiscard={() => setPending({})} onReview={() => setReviewing(true)} /> : null}
       </div>
       <SheetForm open={editing !== null} title={editing?.fresh ? 'Add a variable' : 'Edit ' + (editing?.name ?? '')} submit="Keep this edit" busy="Keeping…"
         purpose="The edit waits in this page until you store it. A multi-line value is kept as typed."
@@ -135,6 +159,7 @@ export function StoredValues({project, env, canWrite = false}: {project: string;
         <Area label="Value" name="value" autoComplete="off" spellCheck={false} value={draft} onChange={event => setDraft(event.target.value)}
           hint={editing && !editing.fresh && !values ? 'The current value stays hidden; what you type replaces it.' : undefined} />
       </SheetForm>
+      <ReviewSheet open={reviewing} where={env.name} pending={pending} onClose={() => setReviewing(false)} store={store} />
       {!list && !problem ? <p className="muted" role="status">Loading…</p> : null}
     </section>
   );

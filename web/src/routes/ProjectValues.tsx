@@ -69,7 +69,7 @@ export function ProjectValues({project, environments, selected, canWrite, onChan
       <ConfirmSheet open={sheet?.kind === 'delete'} name={sheet?.kind === 'delete' ? sheet.env.name : ''}
         consequence="Its names and values are deleted for good, and so is every pending edit to it. Restore from a backup is the only way back."
         run={async () => { if (sheet?.kind === 'delete') await call('DELETE', base + '/' + sheet.env.slug); }} onClose={close} onDone={() => done('Environment deleted.')} />
-      {chosenEnv ? <StoredValues key={chosenEnv.slug} project={project} env={chosenEnv} canWrite={canWrite} /> : null}
+      {chosenEnv ? <StoredValues key={chosenEnv.slug} project={project} env={chosenEnv} canWrite={canWrite} onSaved={onChanged} /> : null}
     </section>
   );
 }
