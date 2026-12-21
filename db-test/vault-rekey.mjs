@@ -82,3 +82,12 @@ test('rekey also seals authenticator secrets again, and leaves what it cannot op
   assert.equal(lines.join('\n').includes('unreachable'), false);
   await assert.rejects(runOperator(['rekey'], fixture.db.admin, () => {}), /ENVSYNC_KEYS_FILE/);
 });
+
+test('rekey refuses a key file whose active key has the id of a recorded key but other bytes, and seals nothing', async () => {
+  const env = await seed('Rekey wrong file', 2);
+  const other = createKeyring(parseKeyFile({active: 'k2', keys: {k1, k2: k3}}));
+  await rekey(fixture.db.admin, newRing, {batch: 2});
+  const before = await idsOf(env.slug);
+  await assert.rejects(rekey(fixture.db.admin, other), /not the key this database was set up with/);
+  assert.deepEqual(await idsOf(env.slug), before);
+});

@@ -12,6 +12,30 @@ const context = id => ({purpose: 'key-check', scope: id});
 export const sealedSources = [{table: 'envsync_totp'}, {table: 'envsync_values', vault: true}];
 
 /**
+ * What is wrong with the recorded key checks against a key file: a recorded key the file lacks, or one whose bytes
+ * differ from the ones that made the record. Empty when they agree.
+ * @param {{id: string, sealed: string}[]} rows
+ * @param {import('./keyring.mjs').Keyring} keyring
+ */
+export function keyMismatches(rows, keyring) {
+  const problems = [];
+  for (const {id, sealed} of rows) {
+    if (!keyring.has(id)) {
+      problems.push('The key file has no key named ' + id + ', which sealed data in this database. Put the key back in the file.');
+      continue;
+    }
+    let text = null;
+    try {
+      text = keyring.open(sealed, context(id)).toString();
+    } catch (error) {
+      if (!(error instanceof SealError)) throw error;
+    }
+    if (text !== known) problems.push('The key named ' + id + ' in the key file is not the key this database was set up with. Use the original key file.');
+  }
+  return problems;
+}
+
+/**
  * Compares the key file with what the database remembers. Every key already recorded must be in the file and open
  * its check, and keys new to the database are recorded. Returns plain instructions for each problem, empty when the
  * file matches.
@@ -21,23 +45,7 @@ export const sealedSources = [{table: 'envsync_totp'}, {table: 'envsync_values',
 export async function keyProblems(store, keyring) {
   return store.within({}, async client => {
     const read = async () => (await client.query('SELECT key_id AS id, sealed FROM envsync_key_checks')).rows;
-    const wrong = rows => {
-      const problems = [];
-      for (const {id, sealed} of rows) {
-        if (!keyring.has(id)) {
-          problems.push('The key file has no key named ' + id + ', which sealed data in this database. Put the key back in the file.');
-          continue;
-        }
-        let text = null;
-        try {
-          text = keyring.open(sealed, context(id)).toString();
-        } catch (error) {
-          if (!(error instanceof SealError)) throw error;
-        }
-        if (text !== known) problems.push('The key named ' + id + ' in the key file is not the key this database was set up with. Use the original key file.');
-      }
-      return problems;
-    };
+    const wrong = rows => keyMismatches(rows, keyring);
     let rows = await read();
     if (!rows.length && await sealedDataExists(store)) {
       return ['The database holds sealed data but has no record of which key sealed it. Restore envsync_key_checks from the backup that matches the data.'];

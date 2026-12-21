@@ -1,3 +1,4 @@
+import {keyMismatches} from './key-checks.mjs';
 import {SealError} from './keyring.mjs';
 import {sealContext} from './values.mjs';
 
@@ -34,6 +35,9 @@ export async function rekey(admin, keyring, {batch = 200, maxBatches = Infinity,
     }
   };
   try {
+    // A key file whose bytes differ from what the database was sealed with must not seal anything.
+    const problems = keyMismatches((await client.query('SELECT key_id AS id, sealed FROM envsync_key_checks')).rows, keyring);
+    if (problems.length) throw new Error(problems.join(' '));
     // The key check comes first, so the active key is recorded as soon as anything is sealed with it.
     await client.query('INSERT INTO envsync_key_checks(key_id, sealed) VALUES ($1, $2) ON CONFLICT DO NOTHING',
       [active, keyring.seal('envsync key check v1', {purpose: 'key-check', scope: active})]);
