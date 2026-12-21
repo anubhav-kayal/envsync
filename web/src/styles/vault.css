@@ -20,3 +20,4 @@
 .vwrap { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
 @media (max-width: 900px) { .vwrap { grid-template-columns: 1fr; } }
 .review { margin: 0; }
+.flags li { display: block; font-size: 13px; line-height: 1.45; }

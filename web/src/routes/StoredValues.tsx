@@ -12,6 +12,7 @@ import {useServices} from '../services';
 import type {StoredEnvironment} from '../types';
 import {nameShape, maxValueLength} from '../../../src/vault-limits.mjs';
 import {PendingRail} from './PendingRail';
+import {ImportSheet} from './ImportSheet';
 import {Conflict, ReviewSheet} from './ReviewSheet';
 import type {Pending} from './PendingRail';
 import {useAct} from './useAct';
@@ -42,6 +43,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
   const [revision, setRevision] = useState(env.revision);
   const [stamps, setStamps] = useState<Record<string, string>>({});
   const [reviewing, setReviewing] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   /** Reads the names again with when each was stored, and keeps them as what this page has seen. */
   const readNames = useCallback(async () => {
@@ -141,6 +143,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
         <span className="rowx">
           {shown.length ? <Button small onClick={() => setShown([])}>Hide all</Button> : null}
           {canWrite ? <Button small onClick={() => { setDraft(''); setLabel(''); setEditing({name: '', fresh: true}); }}>Add variable</Button> : null}
+          {canWrite ? <Button small onClick={() => setImporting(true)}>Import .env</Button> : null}
           {values ? <Button small onClick={() => void lock()}>Lock values</Button> : null}
         </span>
       </div>
@@ -182,6 +185,12 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
         <Area label="Value" name="value" autoComplete="off" spellCheck={false} value={draft} onChange={event => setDraft(event.target.value)}
           hint={editing && !editing.fresh && !values ? 'The current value stays hidden; what you type replaces it.' : undefined} />
       </SheetForm>
+      <ImportSheet open={importing} stored={stored ?? []} onClose={() => setImporting(false)}
+        onAdd={entries => setPending(current => {
+          const next = {...current};
+          for (const [name, value] of entries) next[name] = {kind: 'set', value, added: !stored?.includes(name) || (current[name]?.kind === 'set' && (current[name] as {added: boolean}).added)};
+          return next;
+        })} />
       <ReviewSheet open={reviewing} where={env.name} pending={pending} onClose={() => setReviewing(false)} store={store} />
       {!list && !problem ? <p className="muted" role="status">Loading…</p> : null}
     </section>
