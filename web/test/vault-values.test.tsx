@@ -98,3 +98,15 @@ test('a shown value is copied and never written to browser storage', async () =>
   await waitFor(() => assert.equal(copied, canary));
   assert.ok(![localStorage, sessionStorage].some(store => JSON.stringify({...store}).includes(canary)));
 });
+
+test('Hide all drops what was read, so showing a value again reads the server again', async () => {
+  const server = show();
+  await screen.findByText('TOKEN');
+  reveal('TOKEN');
+  await within(row('TOKEN')).findByText(canary);
+  fireEvent.click(screen.getByRole('button', {name: 'Hide all'}));
+  assert.ok(!document.body.innerHTML.includes(canary));
+  reveal('TOKEN');
+  await within(row('TOKEN')).findByText(canary);
+  assert.equal(server.paths().filter(path => path === values).length, 2);
+});

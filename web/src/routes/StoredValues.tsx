@@ -174,7 +174,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
       <div className="stored-head">
         <h3>{env.name}</h3>
         <span className="rowx">
-          {shown.length ? <Button small onClick={() => setShown([])}>Hide all</Button> : null}
+          {shown.length ? <Button small onClick={forget}>Hide all</Button> : null}
           {list?.length ? <Button small disabled={busy === '*'} onClick={() => void copyAll()}>Copy all</Button> : null}
           {list?.length ? <Button small disabled={busy === '*'} onClick={() => void downloadAll()}>Download .env</Button> : null}
           {canWrite ? <Button small onClick={() => { setDraft(''); setLabel(''); setEditing({name: '', fresh: true}); }}>Add variable</Button> : null}
