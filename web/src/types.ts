@@ -214,3 +214,15 @@ export interface Passkey {
   deviceType: string;
   backedUp: boolean;
 }
+
+/** One environment of the vault, as the environments route lists it: names and counts, never a value. */
+export interface StoredEnvironment {
+  slug: string;
+  name: string;
+  position: number;
+  revision: number;
+  updatedAt: string;
+  updatedBy: string | null;
+  targets: string[];
+  keys: number;
+}
