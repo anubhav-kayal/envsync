@@ -1,9 +1,10 @@
 // The CLI's side of the vault: reads one environment's stored values from an EnvSync server with an access key. A value
 // goes from the response into the caller's hands and nowhere else, and no error here is built from a response body.
-import {writeFileSync} from 'node:fs';
+import {readFileSync, statSync, writeFileSync} from 'node:fs';
+import {parseDotenv} from './dotenv.mjs';
 import {EnvSyncError} from './errors.mjs';
 import {serverFailure, serverRequest, serverUrl} from './provider.mjs';
-import {maxResponseBytes, nameShape} from './vault-limits.mjs';
+import {entryBytes, maxDotenvBytes, maxEnvironmentBytes, maxKeys, maxResponseBytes, maxValueLength, nameShape} from './vault-limits.mjs';
 
 const projectShape = /^[A-Za-z0-9_.-]{1,100}$/;
 const slugShape = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -86,4 +87,104 @@ export function writeNewFile(file, text) {
     if (error?.code === 'EEXIST') throw new EnvSyncError('Refusing to overwrite ' + JSON.stringify(file) + '. Choose a new file name or remove it first.');
     throw new EnvSyncError('Could not create ' + JSON.stringify(file) + '. Check that its folder exists and can be written.');
   }
+}
+
+/**
+ * The names an environment stores, with its revision. No value is read, so a key that may only see names can plan a push.
+ * @param {{address: string, project: string, environment: string, key: string}} where
+ * @param {typeof fetch} [request]
+ * @returns {Promise<{revision: number, names: string[]}>}
+ */
+export async function readNames(where, request = fetch) {
+  const response = await serverRequest(request, environmentUrl(where, '/values?format=names'), {
+    headers: {authorization: 'Bearer ' + where.key, accept: 'application/json'}, redirect: 'error', signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) await serverFailure(response, 'Could not read the stored names.');
+  const body = await readJson(response, maxResponseBytes);
+  if (!isObject(body) || !Number.isSafeInteger(body.revision) || !Array.isArray(body.names) || body.names.some(item => typeof item?.name !== 'string')) {
+    throw new EnvSyncError('The EnvSync server sent names in a shape this version does not read.');
+  }
+  return {revision: body.revision, names: body.names.map(item => item.name)};
+}
+
+/**
+ * The text of a dotenv file for `push`, which must be a regular file of a size an environment can come to.
+ * @param {string | undefined} file
+ */
+export function readDotenvFile(file) {
+  if (!file) throw new EnvSyncError('Select the dotenv file to push with --file.');
+  const info = statSync(file, {throwIfNoEntry: false});
+  if (!info?.isFile() || info.size > maxDotenvBytes) throw new EnvSyncError('Cannot read ' + JSON.stringify(file) + '. Expected a regular file of at most ' + maxDotenvBytes / 1048576 + ' MiB.');
+  return readFileSync(file, 'utf8');
+}
+
+/**
+ * Reads dotenv text for `push`. A line whose meaning depends on the loader stops everything: nothing is guessed. The
+ * answer carries names and line numbers, never a value, and whatever the vault would refuse is refused here first.
+ * @param {string} text
+ * @returns {[string, string][]}
+ */
+export function pushEntries(text) {
+  const {values, findings} = parseDotenv(text, {flagHash: true});
+  if (findings.length) {
+    const shown = findings.slice(0, 10).map(({rule, key, line}) => 'line ' + line + ' (' + rule + (key ? ', ' + key : '') + ')');
+    throw new EnvSyncError('Stopped: these lines are ambiguous and nothing was stored: ' + shown.join('; ') + (findings.length > 10 ? '; and ' + (findings.length - 10) + ' more' : '')
+      + '. Quote the value or remove the line.');
+  }
+  const entries = [...values];
+  if (!entries.length) throw new EnvSyncError('The file holds no variables.');
+  if (entries.length > maxKeys) throw new EnvSyncError('An environment holds at most ' + maxKeys + ' variables.');
+  let size = 1;
+  for (const [name, value] of entries) {
+    if (!nameShape.test(name)) throw new EnvSyncError(name.slice(0, 40) + ': a name is up to 128 letters, digits, underscores, dots and hyphens.');
+    if (value.length > maxValueLength || value.includes('\0')) throw new EnvSyncError(name + ': a value is up to ' + maxValueLength + ' characters, without a NUL character.');
+    size += entryBytes(name, value);
+  }
+  if (size > maxEnvironmentBytes) throw new EnvSyncError('An environment holds at most 4 MiB of names and values.');
+  return entries;
+}
+
+/**
+ * What a push would do, by name: names the environment does not hold yet are added, names it holds are overwritten (the
+ * file's value is stored; whether it differs is not looked at, because that would mean reading values), and the stored
+ * names the file does not mention are left alone.
+ * @param {string[]} stored
+ * @param {[string, string][]} entries
+ */
+export function pushPlan(stored, entries) {
+  const have = new Set(stored);
+  const incoming = new Set(entries.map(([name]) => name));
+  return {
+    add: entries.map(([name]) => name).filter(name => !have.has(name)),
+    overwrite: entries.map(([name]) => name).filter(name => have.has(name)),
+    untouched: stored.filter(name => !incoming.has(name)).length,
+  };
+}
+
+/**
+ * Stores values in an environment as one save against the revision the plan was made on. A newer revision stores nothing.
+ * @param {{address: string, project: string, environment: string, key: string}} where
+ * @param {number} revision
+ * @param {[string, string][]} entries
+ * @param {typeof fetch} [request]
+ * @returns {Promise<{revision: number, keys: number}>}
+ */
+export async function saveValues(where, revision, entries, request = fetch) {
+  const response = await serverRequest(request, environmentUrl(where), {
+    method: 'PATCH', redirect: 'error', signal: AbortSignal.timeout(30000),
+    headers: {authorization: 'Bearer ' + where.key, 'content-type': 'application/json', 'if-match': '"' + revision + '"', accept: 'application/json'},
+    body: JSON.stringify({set: Object.fromEntries(entries)}),
+  });
+  if (response.status === 412) {
+    await response.body?.cancel();
+    throw new EnvSyncError('The environment changed after the plan was made, so nothing was stored. Run push again to see the new plan.');
+  }
+  if ([409, 413].includes(response.status)) {
+    await response.body?.cancel();
+    throw new EnvSyncError('The environment cannot hold these changes: at most ' + maxKeys + ' variables and 4 MiB. Nothing was stored.');
+  }
+  if (!response.ok) await serverFailure(response, 'The values were not stored.');
+  const body = await readJson(response, 64 * 1024);
+  if (!isObject(body) || !Number.isSafeInteger(body.revision) || !Number.isSafeInteger(body.keys)) throw new EnvSyncError('The EnvSync server sent an answer this version does not read.');
+  return {revision: body.revision, keys: body.keys};
 }

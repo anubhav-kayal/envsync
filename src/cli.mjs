@@ -13,7 +13,7 @@ import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolic
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
 import {runtimeEnvironment, runChild} from './runtime.mjs';
 import {formatDotenv, readsBackInNode} from './dotenv.mjs';
-import {readValues, writeNewFile} from './vault-client.mjs';
+import {pushEntries, pushPlan, readDotenvFile, readNames, readValues, saveValues, writeNewFile} from './vault-client.mjs';
 import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import {EnvSyncError, parseJson} from './errors.mjs';
@@ -66,6 +66,7 @@ async function run(command, args) {
     history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
     pull: {address: {type: 'string'}, project: {type: 'string'}, environment: {type: 'string'}, out: {type: 'string'}},
+    push: {address: {type: 'string'}, project: {type: 'string'}, environment: {type: 'string'}, file: {type: 'string'}, apply: {type: 'boolean'}},
     deployments: {address: {type: 'string'}, project: {type: 'string'}},
     snapshots: {address: {type: 'string'}, project: {type: 'string'}, id: {type: 'string'}},
 
@@ -186,6 +187,24 @@ async function run(command, args) {
     else process.stdout.write(text);
     if (inexact.length) console.error('EnvSync: Node\'s own --env-file would read these differently, because the value holds a carriage return or a quote mix no single form carries: ' + inexact.join(', '));
     if (values.out) console.error('EnvSync: wrote ' + entries.length + ' variable(s) to ' + JSON.stringify(values.out) + ' (owner-only).');
+    return 0;
+  }
+
+  if (command === 'push') {
+    const where = {address: values.address, project: values.project, environment: values.environment, key: process.env.ENVSYNC_ACCESS_KEY ?? ''};
+    // The file is read and checked first, so a file that is wrong never reaches the server.
+    const entries = pushEntries(readDotenvFile(values.file));
+    const {revision, names} = await readNames(where);
+    const plan = pushPlan(names, entries);
+    const apply = values.apply === true;
+    const saved = apply ? await saveValues(where, revision, entries) : undefined;
+    if (values.json) console.log(JSON.stringify({version: 1, applied: apply, revision: saved?.revision ?? revision, ...plan}, null, 2));
+    else {
+      console.log(where.project + '/' + where.environment + ' (revision ' + revision + '): ' + plan.add.length + ' to add, ' + plan.overwrite.length + ' to overwrite, ' + plan.untouched + ' stored name(s) not in the file stay as they are.');
+      for (const name of plan.add) console.log('  add        ' + name);
+      for (const name of plan.overwrite) console.log('  overwrite  ' + name);
+      console.log(saved ? 'Stored. The environment is now at revision ' + saved.revision + '.' : 'Nothing was stored. Add --apply to store these values.');
+    }
     return 0;
   }
 
