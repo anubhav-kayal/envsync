@@ -21,6 +21,7 @@ export function UseFromJob({project, slug, targets = []}: {project: string; slug
         </p>
         <h4>Write a new .env file</h4>
         <Cmd command={'envsync pull ' + where + ' --environment ' + slug + ' --out .env'} />
+        <p className="section-note">The file is for an env loader, such as node --env-file or a dotenv library. Do not source it in a shell: it is not shell syntax.</p>
         <h4>Run a command with the variables, without a file</h4>
         <Cmd command={'envsync run --pull ' + where + ' --vault-environment ' + slug + ' ' + contract + ' -- npm start'} />
         <p className="section-note">

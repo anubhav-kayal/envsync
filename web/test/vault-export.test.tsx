@@ -60,3 +60,9 @@ test('an export that needs the second factor opens the check and shows nothing w
   await screen.findByRole('dialog', {name: 'Check it is you'});
   assert.equal(downloads.length, 0);
 });
+
+test('the download says its file is for an env loader and not for sourcing in a shell', async () => {
+  show();
+  await screen.findByText('PLAIN');
+  assert.match(document.body.textContent ?? '', /for an env loader such as node --env-file or a dotenv library\. It is not for sourcing in a shell\./);
+});

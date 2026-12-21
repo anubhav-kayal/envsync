@@ -62,6 +62,12 @@ test('Use from a job shows the commands for this environment, with the key only 
   assert.match(text, /envsync run --pull --address http:\/\/localhost:8080 --project billing --vault-environment staging --component COMPONENT --environment ENVIRONMENT -- npm start/);
 });
 
+test('Use from a job says the written file is for an env loader and not for sourcing in a shell', async () => {
+  show();
+  await screen.findByText('TOKEN');
+  assert.match(screen.getByRole('region', {name: 'Use from a job'}).textContent ?? '', /for an env loader, such as node --env-file or a dotenv library\. Do not source it in a shell/);
+});
+
 test('Use from a job names the contract target of the environment in the run command', async () => {
   show(['web/production']);
   await screen.findByText('TOKEN');

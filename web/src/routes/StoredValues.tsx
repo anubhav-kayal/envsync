@@ -185,6 +185,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
         </span>
       </div>
       {problem ? <Notice kind="error">{problem}</Notice> : null}
+      {list?.length ? <p className="section-note">The .env file from Copy all and Download .env is for an env loader such as node --env-file or a dotenv library. It is not for sourcing in a shell.</p> : null}
       {list && !list.length ? <Empty title="No names in this environment yet">Names and values you add here are stored sealed, and shown only after a second-factor check.</Empty> : null}
       <div className="vwrap">
         <div>
