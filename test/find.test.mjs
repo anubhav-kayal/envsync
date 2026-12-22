@@ -47,3 +47,16 @@ test('find asks the store for the name and reads only the reports that have it',
   assert.deepEqual(items.map(item => item.project.id), ['visible']);
   assert.deepEqual(asked.sort(), [['hidden', 'stripe'], ['visible', 'stripe']], 'the name is lower-cased once, for the database');
 });
+
+test('a project whose report already matched costs one read of the report, one of its stored names and one of its inventories, and no second read of the report', async () => {
+  const calls = {scan: 0, whole: 0, stored: 0, inventories: 0};
+  const counting = {
+    latestScanMentioning: async id => { calls.scan++; return reports.get(id) ?? null; },
+    latestScan: async () => { calls.whole++; return null; },
+    latestInventories: async () => { calls.inventories++; return []; },
+  };
+  const find = createFind({visible: {projects: async () => ({projects: [project('visible', 'Billing')], truncated: false})}, store: counting,
+    stored: async () => { calls.stored++; return []; }});
+  assert.equal((await find.find('user', 'STRIPE')).items.length, 1);
+  assert.deepEqual(calls, {scan: 1, whole: 0, stored: 1, inventories: 1});
+});

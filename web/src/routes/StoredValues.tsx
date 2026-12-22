@@ -3,6 +3,7 @@ import type {KeyboardEvent} from 'react';
 import {ApiError, explain} from '../api';
 import {Button} from '../components/Button';
 import {Empty} from '../components/Empty';
+import {hrefFor} from '../router';
 import {Area, Field} from '../components/Field';
 import {Notice} from '../components/Form';
 import {SecretValue} from '../components/SecretValue';
@@ -137,7 +138,8 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
         setRevision(saved.revision);
         setPending({});
         forget();
-        toast({message: 'Stored ' + count + (count === 1 ? ' change' : ' changes') + ' in ' + env.name + '.'});
+        toast({message: 'Stored ' + count + (count === 1 ? ' change' : ' changes') + ' in ' + env.name + '.',
+          link: {label: 'See it in activity', href: hrefFor('project', project, 'activity') + '?action=values.saved&revision=' + saved.revision + '&environment=' + encodeURIComponent(env.slug)}});
         onSaved?.();
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 412) throw error;
@@ -183,6 +185,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
         </span>
       </div>
       {problem ? <Notice kind="error">{problem}</Notice> : null}
+      {list?.length ? <p className="section-note">The .env file from Copy all and Download .env is for an env loader such as node --env-file or a dotenv library. It is not for sourcing in a shell.</p> : null}
       {list && !list.length ? <Empty title="No names in this environment yet">Names and values you add here are stored sealed, and shown only after a second-factor check.</Empty> : null}
       <div className="vwrap">
         <div>
@@ -227,8 +230,8 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
           return next;
         })} />
       <LeaveGuard count={Object.keys(pending).length} where={env.name} />
-      <ReviewSheet open={reviewing} where={env.name} pending={pending} onClose={() => setReviewing(false)} store={store} />
-      <UseFromJob project={project} slug={env.slug} />
+      <ReviewSheet open={reviewing} project={project} where={env.name} targets={env.targets} pending={pending} onClose={() => setReviewing(false)} store={store} />
+      <UseFromJob project={project} slug={env.slug} targets={env.targets} />
       {!list && !problem ? <p className="muted" role="status">Loading…</p> : null}
     </section>
   );

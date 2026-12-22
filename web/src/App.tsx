@@ -11,6 +11,7 @@ import {Account} from './routes/Account';
 import {Find} from './routes/Find';
 import {Directory} from './routes/Directory';
 import {Join} from './routes/Join';
+import {OpenHandoff} from './routes/OpenHandoff';
 import {OrgActivity} from './routes/OrgActivity';
 import {Project, tabs} from './routes/Project';
 import type {Tab} from './routes/Project';
@@ -18,6 +19,7 @@ import {Pending} from './routes/Pending';
 import {People} from './routes/People';
 import {ReauthProvider} from './routes/Reauth';
 import {Report} from './routes/Report';
+import {Landing} from './routes/Landing';
 import {SignIn} from './routes/SignIn';
 import type {Joined} from './routes/SignInForms';
 import {ServicesProvider, browserStorage, useServices} from './services';
@@ -25,7 +27,7 @@ import {useProjectCrumbs} from './projectCrumbs';
 import type {FindAnswer, Me, Methods, Organization, ProjectRecord} from './types';
 
 /** A route this page can return to after sign-in: a fragment path, nothing that could leave the page. */
-export const routePattern = /^#\/[\w\-./]*$/;
+export const routePattern = /^#\/(?!handoff\/)[\w\-./]*$/;
 /** The code of the invitation an address names, if it is one. */
 const invitationIn = (hash: string): string | null => /^#\/join\/(join-[A-Za-z0-9-]{8,40})$/.exec(hash)?.[1] ?? null;
 
@@ -80,7 +82,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     return () => { current = false; };
   }, [person, organizations.length, call, storage]);
 
-  if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/report') wanted.current = hash;
+  if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/get-started' && hash !== '#/report' && !hash.startsWith('#/handoff/')) wanted.current = hash;
   const target = wanted.current && routePattern.test(wanted.current) ? wanted.current : null;
   const signedIn = async (joined?: Joined) => {
     await refresh();
@@ -91,6 +93,7 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
     navigate(next);
   };
   const join = matchRoute(segments, 'join', ':code');
+  const handoff = matchRoute(segments, 'handoff', ':token', ':key');
   const here = useProjectCrumbs(located?.id === segments[1] && segments[0] === 'project' ? located : null, organizations);
 
   const lookup = useCallback((text: string) => call<FindAnswer>('GET', '/v1/find?q=' + encodeURIComponent(text)), [call]);
@@ -109,9 +112,19 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
       }} />));
     return <Join code={code} signedIn={false} returnTo={hash} onSignedIn={signedIn} joined={() => {}} />;
   }
+  // Anyone with a handoff link may open it, signed in or not.
+  if (segments[0] === 'handoff') {
+    const page = handoff && /^hand-[A-Za-z0-9_-]{22}$/.test(handoff.token ?? '') && /^[A-Za-z0-9_-]{43}$/.test(handoff.key ?? '')
+      ? <OpenHandoff key={handoff.token} token={handoff.token ?? ''} secret={handoff.key ?? ''} />
+      : <Pending title="Handoff" headline="This is not a handoff link">Check that the whole link was copied, including everything after the # sign, or ask the sender for a new one.</Pending>;
+    return person ? frame([{label: 'Handoff'}], page) : <Shell crumbs={[{label: 'Handoff'}]}>{page}</Shell>;
+  }
   if (!person) {
     if (hash === '#/report') return frame([{label: 'Sample report'}], <Report />);
-    return <SignIn reason={boot.unreachable ? 'unavailable' : arrived.second ? 'second-step' : arrived.reason} returnTo={target} invitation={invitationIn(target ?? '')} onSignedIn={signedIn} />;
+    const reason = boot.unreachable ? 'unavailable' : arrived.second ? 'second-step' : arrived.reason;
+    // The product page greets a visitor at the bare address, unless something needs saying or the operator turned it off.
+    if (segments.length === 0 && methods.landing !== false && !reason && !target) return <Landing signupOpen={methods.signup === 'open'} />;
+    return <SignIn key={hash} reason={reason} returnTo={target} invitation={invitationIn(target ?? '')} start={matchRoute(segments, 'get-started') ? 'register' : undefined} onSignedIn={signedIn} />;
   }
   const crumbsFor = (label: string): Crumb[] => [{label: organization ?? 'Directory', href: '#/'}, {label}];
   const org = matchRoute(segments, 'org', ':address');
@@ -124,9 +137,10 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   if (matchRoute(segments, 'account')) return frame(crumbsFor('Your account'), <Account result={arrived.link} />);
   if (matchRoute(segments, 'report')) return frame(crumbsFor('Report'), <Report />);
   if (projectId && segments.length <= 4) {
-    return frame(here ?? crumbsFor(located?.id === projectId ? located.name : projectId), <Project key={projectId} id={projectId} tab={tab} explicit={Boolean(projectTab)} selected={projectKey ?? null} onRecord={setLocated} />);
+    return frame(here ?? crumbsFor(located?.id === projectId ? located.name : projectId), <Project key={projectId} id={projectId} tab={tab} explicit={Boolean(projectTab)} selected={projectKey ?? null} onRecord={setLocated}
+      focus={query.get('action') && /^\d{1,9}$/.test(query.get('revision') ?? '') ? {action: query.get('action') ?? '', revision: query.get('revision') ?? '', environment: query.get('environment') ?? undefined} : null} />);
   }
-  if (org || segments.length === 0 || matchRoute(segments, 'sign-in')) return frame([{label: organization ?? 'Directory'}], <Directory address={org?.address ?? null} onOrganization={setOrganization} />);
+  if (org || segments.length === 0 || matchRoute(segments, 'sign-in') || matchRoute(segments, 'get-started')) return frame([{label: organization ?? 'Directory'}], <Directory address={org?.address ?? null} onOrganization={setOrganization} />);
   if (segments[0] === 'find') return frame(crumbsFor('Find a variable'), <Find query={query.get('q') ?? ''} />);
   return frame(crumbsFor('Page not found'), <Pending title="Page not found" headline="Nothing lives at this address">Nothing lives at this address. Go back to the directory and choose a project from there.</Pending>);
 }

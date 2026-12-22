@@ -86,3 +86,24 @@ test('a refused ledger says why', async () => {
   await screen.findByText(/You do not have permission/);
   assert.match(screen.getByRole('alert').textContent ?? '', /Problem\./);
 });
+
+test('arriving from a stored save filters to that action and marks the entry of that revision', async () => {
+  const items = [entry(3, {action: 'values.saved', detail: {revision: 5, set: ['TOKEN']}}), entry(2, {action: 'values.saved', detail: {revision: 4}})];
+  const server = fakeServer({['GET ' + base + '?limit=50&action=values.saved']: {items, next: null}});
+  render(withServices(<Activity base={base} file="x.csv" label="Activity in this project" focus={{action: 'values.saved', revision: '5'}} />, {fetch: server.fetch}));
+  await screen.findAllByText('values.saved');
+  assert.equal((screen.getByLabelText('Action') as HTMLInputElement).value, 'values.saved');
+  const rows = screen.getByRole('list', {name: 'Activity in this project'}).children;
+  assert.match(rows[0]?.textContent ?? '', /The save you just made/);
+  assert.doesNotMatch(rows[1]?.textContent ?? '', /The save you just made/);
+});
+
+test('the mark needs the same environment as well as the same revision', async () => {
+  const items = [entry(3, {action: 'values.saved', subject: {kind: 'environment', id: 'staging'}, detail: {revision: 3}}), entry(2, {action: 'values.saved', subject: {kind: 'environment', id: 'production'}, detail: {revision: 3}})];
+  const server = fakeServer({['GET ' + base + '?limit=50&action=values.saved']: {items, next: null}});
+  render(withServices(<Activity base={base} file="x.csv" label="Activity in this project" focus={{action: 'values.saved', revision: '3', environment: 'production'}} />, {fetch: server.fetch}));
+  await screen.findAllByText('values.saved');
+  const rows = screen.getByRole('list', {name: 'Activity in this project'}).children;
+  assert.doesNotMatch(rows[0]?.textContent ?? '', /The save you just made/);
+  assert.match(rows[1]?.textContent ?? '', /The save you just made/);
+});

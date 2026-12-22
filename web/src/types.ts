@@ -3,6 +3,8 @@ export interface Methods {
   oidc?: boolean;
   password?: boolean;
   signup?: string;
+  /** False when the operator turned the product page off: a signed-out visitor goes straight to the sign-in. */
+  landing?: boolean;
 }
 
 export interface Identity {

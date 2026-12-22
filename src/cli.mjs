@@ -11,7 +11,10 @@ import {formatSection} from './format.mjs';
 import {randomUUID} from 'node:crypto';
 import {openBaoInventory, openBaoVersions, publishScan, rollbackKV, projectPolicyRequest, projectInventoryRequest} from './provider.mjs';
 import {impact, diagnose, correlate, dependencyGraph} from './intelligence.mjs';
-import {runtimeEnvironment, runChild} from './runtime.mjs';
+import {environmentFromInput, runtimeEnvironment, runChild} from './runtime.mjs';
+import {formatDotenv, readsBackInNode} from './dotenv.mjs';
+import {createHandoffLink, openHandoffLink, readLifetime} from './handoff-client.mjs';
+import {envsyncInventory, pushEntries, pushPlan, readDotenvFile, readNames, readValues, saveValues, searchNames, writeNewFile} from './vault-client.mjs';
 import {safeDeployment, safeInventory, safeReport} from './server/report.mjs';
 import { parseArgs } from 'node:util';
 import {EnvSyncError, parseJson} from './errors.mjs';
@@ -63,6 +66,10 @@ async function run(command, args) {
     diagnose: {...scans, ...filters, ...inventories, log: {type: 'string'}},
     history: {events: {type: 'string'}, deployment: {type: 'string'}, 'provider-config': {type: 'string'}},
     inventory: {config: {type: 'string'}},
+    search: {address: {type: 'string'}, project: {type: 'string'}},
+    handoff: {address: {type: 'string'}, file: {type: 'string'}, lifetime: {type: 'string'}, 'single-open': {type: 'boolean'}, out: {type: 'string'}},
+    pull: {address: {type: 'string'}, project: {type: 'string'}, environment: {type: 'string'}, out: {type: 'string'}},
+    push: {address: {type: 'string'}, project: {type: 'string'}, environment: {type: 'string'}, file: {type: 'string'}, apply: {type: 'boolean'}},
     deployments: {address: {type: 'string'}, project: {type: 'string'}},
     snapshots: {address: {type: 'string'}, project: {type: 'string'}, id: {type: 'string'}},
 
@@ -75,7 +82,7 @@ async function run(command, args) {
     trace: {...scans, component: filters.component},
     doctor: {...scans, ...filters, ...inventories, gitleaks: {type: 'string'}},
     validate: {...filters, dotenv: {type: 'string'}, 'env-file': {type: 'string'}},
-    run: {...filters, dotenv: {type: 'string'}},
+    run: {...filters, dotenv: {type: 'string'}, pull: {type: 'boolean'}, address: {type: 'string'}, project: {type: 'string'}, 'vault-environment': {type: 'string'}},
     diff: {from: {type: 'string'}, to: {type: 'string'}, exceptions: {type: 'string'}, 'base-ref': {type: 'string'}, 'head-ref': {type: 'string'}, ...filters},
     guard: {base: {type: 'string'}, head: {type: 'string'}, block: {type: 'boolean'}, policy: {type: 'string'}, 'base-gitleaks': {type: 'string'}, 'head-gitleaks': {type: 'string'}, ...inventories},
   };
@@ -84,7 +91,7 @@ async function run(command, args) {
   const childArgs = separator < 0 ? [] : args.slice(separator + 1);
   if (command === 'run' && !childArgs.length) throw new EnvSyncError('Expected a command after --.');
   const parsedArgs = parseArgs({
-    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access'].includes(command),
+    args: separator < 0 ? args : args.slice(0, separator), options: {...common, ...options[command]}, allowPositionals: ['trace', 'impact', 'history', 'rollback', 'rotate', 'access', 'search', 'handoff'].includes(command),
   });
   // The option set depends on the command, so the parser cannot infer a type for the values.
   const values = /** @type {Record<string, any>} */ (parsedArgs.values);
@@ -175,12 +182,74 @@ async function run(command, args) {
     return 0;
   }
 
+  if (command === 'pull') {
+    const {entries} = await readValues({address: values.address, project: values.project, environment: values.environment, key: process.env.ENVSYNC_ACCESS_KEY ?? ''});
+    const text = formatDotenv(entries);
+    const inexact = entries.filter(([, value]) => !readsBackInNode(value)).map(([name]) => name);
+    if (values.out) writeNewFile(values.out, text);
+    else process.stdout.write(text);
+    if (inexact.length) console.error('EnvSync: Node\'s own --env-file would read these differently, because the value holds a carriage return or a quote mix no single form carries: ' + inexact.join(', '));
+    if (text.includes('`')) console.error('EnvSync: a value holds or is written with a backtick. Load this file with a dotenv loader or run --pull; a shell that sources it would run that text as a command.');
+    if (values.out) console.error('EnvSync: wrote ' + entries.length + ' variable(s) to ' + JSON.stringify(values.out) + ' (owner-only).');
+    return 0;
+  }
+
+  if (command === 'handoff') {
+    const action = positionals[0];
+    if (positionals.length !== 1 || !['create', 'open'].includes(action)) throw new EnvSyncError('Use handoff create or handoff open.');
+    // Text and links come from a file, standard input or the environment, never from an option, so they are not in a process list.
+    if (action === 'create') {
+      const text = values.file ? input(values.file) : inputStdin();
+      const made = await createHandoffLink({address: values.address, key: process.env.ENVSYNC_ACCESS_KEY ?? '', text, lifetime: readLifetime(values.lifetime), singleOpen: values['single-open'] === true});
+      console.log(made.link);
+      console.error('EnvSync: the link works until ' + made.expiresAt + (values['single-open'] ? ' and opens once' : '') + '. Send it only to the person who should read it.');
+      return 0;
+    }
+    const link = (process.env.ENVSYNC_HANDOFF_LINK ?? inputStdin()).trim();
+    const text = await openHandoffLink({link, address: values.address});
+    if (values.out) writeNewFile(values.out, text);
+    else process.stdout.write(text);
+    return 0;
+  }
+
+  if (command === 'search') {
+    if (positionals.length !== 1) throw new EnvSyncError('Search for one name, or part of one.');
+    const found = await searchNames({address: values.address, project: values.project, key: process.env.ENVSYNC_ACCESS_KEY ?? ''}, positionals[0] ?? '');
+    if (values.json) console.log(JSON.stringify({version: 1, ...found}, null, 2));
+    else {
+      for (const item of found.items) {
+        console.log(item.key.padEnd(32) + item.state.padEnd(10) + Object.entries(item.cells).map(([environment, status]) => environment + ': ' + (status ?? 'not tracked')).join('  '));
+      }
+      console.log(found.items.length + ' of ' + found.total + ' name(s) in ' + values.project + ' match.');
+    }
+    return 0;
+  }
+
+  if (command === 'push') {
+    const where = {address: values.address, project: values.project, environment: values.environment, key: process.env.ENVSYNC_ACCESS_KEY ?? ''};
+    // The file is read and checked first, so a file that is wrong never reaches the server.
+    const entries = pushEntries(readDotenvFile(values.file));
+    const {revision, names} = await readNames(where);
+    const plan = pushPlan(names, entries);
+    const apply = values.apply === true;
+    const saved = apply ? await saveValues(where, revision, entries) : undefined;
+    if (values.json) console.log(JSON.stringify({version: 1, applied: apply, revision: saved?.revision ?? revision, ...plan}, null, 2));
+    else {
+      console.log(where.project + '/' + where.environment + ' (revision ' + revision + '): ' + plan.add.length + ' to add, ' + plan.overwrite.length + ' to overwrite, ' + plan.untouched + ' stored name(s) not in the file stay as they are.');
+      for (const name of plan.add) console.log('  add        ' + name);
+      for (const name of plan.overwrite) console.log('  overwrite  ' + name);
+      console.log(saved ? 'Stored. The environment is now at revision ' + saved.revision + '.' : 'Nothing was stored. Add --apply to store these values.');
+    }
+    return 0;
+  }
+
   if (command === 'inventory') {
     const config = readJson(values.config);
     const provider = config.provider ?? 'openbao';
     let result;
     if (provider === 'aws-secrets-manager') result = awsInventory(config);
     else if (['gcp-secret-manager', 'azure-key-vault'].includes(provider)) result = cloudInventory(config);
+    else if (provider === 'envsync') result = await envsyncInventory(config, process.env.ENVSYNC_ACCESS_KEY ?? '');
     else if (['openbao', 'vault'].includes(provider)) result = await openBaoInventory(config, process.env.ENVSYNC_PROVIDER_TOKEN);
     else throw new EnvSyncError('Unknown inventory provider.');
     console.log(JSON.stringify(result, null, 2));
@@ -314,8 +383,17 @@ async function run(command, args) {
   }
   if (command === 'run') {
     if (targets.length !== 1 || !values.component || !values.environment) throw new EnvSyncError('Select one explicit target.');
-    const contents = values.dotenv === '-' ? inputStdin() : input(values.dotenv);
-    const {env, findings} = runtimeEnvironment(targets[0], contents);
+    if (values.pull && values.dotenv) throw new EnvSyncError('Use --pull or --dotenv, not both.');
+    if (!values.pull && (values.address || values.project || values['vault-environment'])) throw new EnvSyncError('--address, --project and --vault-environment go with --pull.');
+    let result;
+    if (values.pull) {
+      // The values go from the server into the child's environment and never through a file. The access key stays out of it.
+      const {entries} = await readValues({address: values.address, project: values.project, environment: values['vault-environment'] ?? values.environment, key: process.env.ENVSYNC_ACCESS_KEY ?? ''});
+      result = environmentFromInput(targets[0], {values: new Map(entries), findings: []}, process.env, ['ENVSYNC_ACCESS_KEY']);
+    } else {
+      result = runtimeEnvironment(targets[0], values.dotenv === '-' ? inputStdin() : input(values.dotenv));
+    }
+    const {env, findings} = result;
     if (findings.length) {
       report({findings});
       return 1;

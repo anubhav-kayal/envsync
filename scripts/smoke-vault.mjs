@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
+import {mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {base32Decode, hotp, stepAt} from '../src/server/totp.mjs';
 
 // Drives a running EnvSync with accounts and the vault on, through its public routes only, with synthetic data:
 // registers a person, sets up an authenticator, makes an organization, workspace, project and environment, stores a
 // value, reads it back after Verify, and checks that it appears nowhere it should not (inventory, activity, metrics).
+// It then makes an access key and drives the command line (pull, push, run --pull, search, inventory) against the same server.
 //
 //   ENVSYNC_SETUP_CODE=... ENVSYNC_METRICS_TOKEN=... node scripts/smoke-vault.mjs http://127.0.0.1:8080
 //
@@ -85,6 +91,61 @@ if (process.env.ENVSYNC_METRICS_TOKEN) {
   assert.equal(metrics.status, 200);
   assert(!(await metrics.text()).includes(canary), 'a value is in the metrics');
 }
+
+// The command line, as a pipeline would use it: an access key in the environment and the server's address.
+const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+const made = await json('/v1/me/keys', {method: 'POST', body: {name: 'smoke command line', permissions: ['reports:read', 'values:read', 'values:write'], expiresAt: null}}, 201);
+const scratch = mkdtempSync(join(tmpdir(), 'envsync-smoke-'));
+try {
+  execFileSync('git', ['init', '-q'], {cwd: scratch});
+  writeFileSync(join(scratch, 'envsync.json'), JSON.stringify({targets: [{component: 'web', environment: 'production', root: '.', scope: 'production', schema: 'env.schema.json'}]}));
+  writeFileSync(join(scratch, 'env.schema.json'), JSON.stringify({type: 'object', required: ['DATABASE_URL'], properties: {DATABASE_URL: {type: 'string', minLength: 4}}}));
+  const target = ['--address', address.origin, '--project', project.id];
+  const envsync = (args, {input = undefined, key = made.key} = {}) => {
+    const result = spawnSync(process.execPath, [cli, ...args], {cwd: scratch, encoding: 'utf8', input, env: {PATH: process.env.PATH, ENVSYNC_ACCESS_KEY: key}});
+    assert(!result.stderr.includes(canary) && !result.stderr.includes(made.key), 'a command printed a secret to its error output: ' + args[0]);
+    return result;
+  };
+
+  const pulled = envsync(['pull', ...target, '--environment', environment.slug]);
+  assert.equal(pulled.status, 0, pulled.stderr);
+  assert(pulled.stdout.includes(canary), 'pull writes the stored value');
+  const file = join(scratch, 'pulled.env');
+  assert.equal(envsync(['pull', ...target, '--environment', environment.slug, '--out', file]).status, 0);
+  assert.equal(statSync(file).mode & 0o777, 0o600, 'a pulled file is owner-only');
+  assert.equal(envsync(['pull', ...target, '--environment', environment.slug, '--out', file]).status, 2, 'pull does not overwrite');
+
+  const incoming = join(scratch, 'incoming.env');
+  writeFileSync(incoming, 'ADDED_BY_PUSH="pushed-' + canary + '"\n');
+  const plan = envsync(['push', ...target, '--environment', environment.slug, '--file', incoming]);
+  assert.equal(plan.status, 0, plan.stderr);
+  assert(plan.stdout.includes('ADDED_BY_PUSH') && !plan.stdout.includes(canary), 'a plan names the key and never the value');
+  assert(!envsync(['pull', ...target, '--environment', environment.slug]).stdout.includes('ADDED_BY_PUSH'), 'a push without --apply stores nothing');
+  assert.equal(envsync(['push', ...target, '--environment', environment.slug, '--file', incoming, '--apply']).status, 0);
+  assert(envsync(['pull', ...target, '--environment', environment.slug]).stdout.includes('pushed-' + canary), 'a push with --apply stores the value');
+
+  const ran = envsync(['run', '--component', 'web', '--environment', 'production', '--pull', ...target, '--vault-environment', environment.slug, '--', process.execPath, '-e',
+    'process.stdout.write(JSON.stringify({value: process.env.DATABASE_URL === process.argv[1], names: Object.keys(process.env)}))', canary]);
+  assert.equal(ran.status, 0, ran.stderr);
+  const child = JSON.parse(ran.stdout);
+  assert.equal(child.value, true, 'the child gets the stored value');
+  assert(!child.names.includes('ENVSYNC_ACCESS_KEY') && !child.names.includes('ADDED_BY_PUSH'), 'the child gets the contract keys only, and not the access key');
+
+  const found = envsync(['search', 'database', ...target]);
+  assert.equal(found.status, 0, found.stderr);
+  assert(found.stdout.includes('DATABASE_URL'), 'search finds a stored name');
+  const collector = join(scratch, 'collector.json');
+  writeFileSync(collector, JSON.stringify({provider: 'envsync', address: address.origin, project: project.id, environment: environment.slug}));
+  const snapshot = envsync(['inventory', '--config', collector]);
+  assert.equal(snapshot.status, 0, snapshot.stderr);
+  assert(JSON.parse(snapshot.stdout).keys.includes('DATABASE_URL') && !snapshot.stdout.includes(canary), 'the inventory lists names, not values');
+
+  await json('/v1/me/keys/' + made.id, {method: 'DELETE'}, 200);
+  assert.equal(envsync(['pull', ...target, '--environment', environment.slug]).status, 2, 'a revoked key reads nothing');
+} finally {
+  rmSync(scratch, {recursive: true, force: true});
+}
+console.log('The command line pulls, pushes, runs, searches and inventories through an access key, and no secret reached its output.');
 
 await call('/auth/logout', {method: 'POST', body: {}});
 assert.equal((await call(values)).status, 401, 'a signed-out caller reads nothing');

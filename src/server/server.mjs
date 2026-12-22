@@ -89,6 +89,18 @@ export function application({
     if (wait) return problem(response, 429, 'Too many failed attempts', {'retry-after': String(wait)});
     return problem(response, 401, 'Authorization required');
   }
+  /** Counts one request of this person or key in a named rule and says how long to wait, or 0. A limit store outage never stops anyone. */
+  async function spendRule(name, principal) {
+    try {
+      const key = bucketKey(name, principal.kind, principal.id);
+      const wait = await limits.check(key);
+      // The attempt that fills the bucket is still served; the next one waits.
+      if (!wait) await limits.fail(key, /** @type {Record<string, any>} */ (rules)[name]);
+      return wait;
+    } catch {
+      return 0;
+    }
+  }
   return createServer({requestTimeout: 10000, headersTimeout: 5000}, async (request, response) => {
     try {
       let url;
@@ -129,7 +141,7 @@ export function application({
       if (organizations && await organizations.route({request, response, url, parseBody, reply, problem})) return;
       if (oidc && await oidc.route(request, response, url)) return;
       if (request.method === 'GET' && url.pathname === '/v1/auth/methods') {
-        return reply(response, 200, accounts ? {oidc: Boolean(oidc), password: true, signup: accounts.signup} : {oidc: Boolean(oidc)});
+        return reply(response, 200, accounts ? {oidc: Boolean(oidc), password: true, signup: accounts.signup, landing: accounts.landing} : {oidc: Boolean(oidc)});
       }
       if (request.method === 'GET' && url.pathname === '/v1/me/projects') {
         await oidc?.refresh?.(request);
@@ -240,6 +252,13 @@ export function application({
       if (policy) {
         const address = trustedProxies ? clientAddress(request, trustedProxies) : null;
         return await servePolicy({request, response, project, store, reply, problem, parseBody, principal, address});
+      }
+      if (environment && vault) {
+        // Only what reaches the work is counted: a read of values, a save, and the making of an environment (not names, renames or deletes).
+        const rule = saveValues ? 'saveValue' : valuesRoute && request.method === 'GET' && !namesOnly && !inventoryRoute ? 'readValue'
+          : environment && !valuesRoute && !inventoryRoute && request.method === 'POST' ? 'createEnvironment' : null;
+        const wait = rule ? await spendRule(rule, principal) : 0;
+        if (wait) return problem(response, 429, 'Too many requests. Wait a while before trying again', {'retry-after': String(wait)}, 'rate_limited');
       }
       if (viaSession && action === 'values.read' && accounts) {
         const owed = await accounts.valuesProblem(request);

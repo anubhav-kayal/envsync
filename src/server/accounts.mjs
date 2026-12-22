@@ -316,12 +316,12 @@ const clip = (value, size) => String(value ?? '').slice(0, size);
  *   hasher: ReturnType<typeof import('./passwords.mjs').createPasswordHasher>,
  *   factors?: ReturnType<typeof import('./factors.mjs').postgresFactors>,
  *   limits: {check(key: string): Promise<number>, fail(key: string, rule: object): Promise<number>, clear(key: string): Promise<void>, forgive(key: string): Promise<void>},
- *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open',
+ *   origin: string, trustedProxies: {trusts(address: string): boolean} | undefined, signup: 'invite' | 'open', landing?: boolean,
  *   pause?: (seconds: number) => Promise<void>, onSignOut?: (request: object) => void, listed?: (subject: string) => boolean,
  *   oidc?: {startLink(userId: string): {location: string, cookie: string},
  *     startSignIn(options: {returnTo?: string | null, invitation?: string | null}): {location: string, cookie: string}}}} options
  */
-export function createAccounts({people, sessions, factors = undefined, hasher, limits, origin, trustedProxies, signup, onSignOut, listed = () => false, oidc = undefined, pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000))}) {
+export function createAccounts({people, sessions, factors = undefined, hasher, limits, origin, trustedProxies, signup, landing = true, onSignOut, listed = () => false, oidc = undefined, pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000))}) {
   /** Whether this person must pass a second step before a session is made. */
   const needsSecond = async userId => factors !== undefined && await factors.hasFactor(userId);
   /** What this person can answer the second step with: an authenticator app, a passkey, or a recovery code. */
@@ -545,6 +545,8 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
 
   return {
     signup,
+    /** Whether a signed-out visitor first sees the product page, or goes straight to the sign-in. */
+    landing,
     /** The origin every cookie-authenticated change must come from. */
     origin,
     /**

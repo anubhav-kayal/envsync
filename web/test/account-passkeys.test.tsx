@@ -16,7 +16,7 @@ function setup(state: {status: FactorStatus}, routes: Record<string, unknown> = 
   const made: unknown[] = [];
   const fake: Passkeys = {supported: true, create: async options => { made.push(options); return {id: 'new-cred', response: {}}; }, get: async () => ({}), ...passkeys};
   const server = fakeServer({
-    'GET /v1/me': ann, 'GET /v1/me/sessions': {items: []}, 'GET /v1/me/keys': {items: []},
+    'GET /v1/me': ann, 'GET /v1/me/sessions': {items: []}, 'GET /v1/me/keys': {items: []}, 'GET /v1/me/handoffs': {items: []},
     'GET /v1/me/factors': () => state.status, ...routes,
   });
   render(withServices(<ToastProvider><Account /></ToastProvider>, {fetch: server.fetch, passkeys: fake}));

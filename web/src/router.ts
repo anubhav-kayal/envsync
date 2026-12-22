@@ -42,16 +42,55 @@ export function matchRoute(segments: readonly string[], ...pattern: string[]): R
 const listeners = new Set<() => void>();
 let blocker: ((to: string) => boolean) | null = null;
 let accepted = '';
+/** The number of the entry on screen, and the step through history a held address would have taken (null: a new entry). */
+let position = 0;
+let held: {to: string; step: -1 | 1 | null} | null = null;
+
+/** The number this router gave a history entry, or null for one it has not seen (a new entry has none). */
+function numbered(): number | null {
+  const state: unknown = window.history.state;
+  const at = state !== null && typeof state === 'object' ? (state as {envsyncAt?: unknown}).envsyncAt : undefined;
+  return typeof at === 'number' ? at : null;
+}
+
+/**
+ * Numbers the entry on screen so a trip back or forward can be told from a new entry, and which way it went. A number is the
+ * time it was made, and always above the one before it: the browser keeps at most 50 entries, so a count of them would not do.
+ */
+function number(): void {
+  position = Math.max(Date.now(), position + 1);
+  const state: unknown = window.history.state;
+  window.history.replaceState({...(state !== null && typeof state === 'object' ? state : {}), envsyncAt: position}, '');
+}
 
 // One listener for the whole page, so a guard can answer before any component sees the new address.
 function changed(): void {
   const to = window.location.hash;
+  const at = numbered();
+  // A new entry has no number (or, in some browsers, the number of the one before it); a trip through history has another one.
+  const traveled = at !== null && at !== position;
   if (blocker && to !== accepted && blocker(to)) {
-    window.history.replaceState(window.history.state, '', accepted || '#');
+    // Step back to the entry that is on screen instead of rewriting the one landed on, so history keeps one entry for it.
+    const step = traveled ? (at > position ? 1 : -1) : null;
+    held = {to, step};
+    // One step back toward the entry on screen; a longer jump lands on another held entry and is stepped back again.
+    window.history.go(step === 1 ? -1 : step === -1 ? 1 : -1);
     return;
   }
+  const fresh = !traveled && (at === null || to !== accepted);
   accepted = to;
+  if (traveled) position = at;
+  else if (fresh) number();
   for (const listener of [...listeners]) listener();
+}
+
+/** Goes where the last held address was heading: by the same step through history, or to a new entry. A jump of several entries ends on the first of them. */
+export function continueNavigation(): void {
+  const next = held;
+  held = null;
+  if (!next) return;
+  if (next.step === null) window.location.hash = next.to;
+  else window.history.go(next.step);
 }
 
 let listening = false;
@@ -59,6 +98,9 @@ function listen(): void {
   if (listening) return;
   listening = true;
   accepted = window.location.hash;
+  const at = numbered();
+  if (at === null) number();
+  else position = at;
   window.addEventListener('hashchange', changed);
 }
 

@@ -32,7 +32,7 @@ export function createKeyApi({data, sessions, origin, trustedProxies, limits, fa
     {method: 'GET', pattern: new RegExp('^/v1/projects/' + identifier + '/keys$'), body: false, run: async ({userId, id, done, fail}) => outcome(done, fail)(await data.listService(userId, id))},
     {method: 'POST', pattern: new RegExp('^/v1/projects/' + identifier + '/keys$'), body: true, recent: true, verify: readsValues, spend: 'createKey', async run({userId, id, input, from, done, fail}) {
       if (await lacksFactor(userId, input)) return fail(403, needsFactor, 'factor_required');
-      const read = readKeyInput(input);
+      const read = readKeyInput(input, undefined, {service: true});
       if ('wrong' in read) return fail(400, /** @type {string} */ (read.title), /** @type {string} */ (read.wrong));
       const made = await data.createService(userId, id, read, from);
       if (made.problem === 'factor') return fail(403, 'This organization requires a second factor. Set one up on your account before you make a service key', 'factor_required');

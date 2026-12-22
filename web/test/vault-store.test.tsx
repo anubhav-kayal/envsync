@@ -43,11 +43,35 @@ async function review() {
 test('the review lists each change by name with a word, never a value, and stores nothing until asked', async () => {
   const server = show({[save]: {revision: 5, keys: 1, size: 10}});
   const dialog = await review();
-  const items = [...dialog.querySelectorAll('li')].map(item => item.textContent);
-  assert.deepEqual(items, ['API_KEYTo be removed', 'TOKENTo be changed']);
+  const items = [...dialog.querySelectorAll('li')].map(item => item.textContent ?? '');
+  assert.equal(items.length, 2);
+  assert.ok(items[0]?.startsWith('API_KEYTo be removed'), items[0]);
+  assert.ok(items[1]?.startsWith('TOKENTo be changed'), items[1]);
   assert.ok(!dialog.textContent?.includes(typed));
   assert.ok(!server.paths().includes(save));
   assert.ok(within(dialog).getByRole('button', {name: 'Store 2 changes'}));
+});
+
+const refs = (...lines: number[]) => lines.map(line => ({file: 'src/token.ts', line, column: 1}));
+const withReaders = (items: unknown[]) => ({'GET /v1/projects/billing/variables': {scan: null, environments: [], olderCli: false, total: items.length, items}});
+
+test('the review says for each change which targets it reaches and which files read the name', async () => {
+  show({...withReaders([{key: 'TOKEN', references: [...refs(3, 9, 14, 20), {file: 'src/other.ts', line: 1}]}]),
+    'GET /v1/projects/billing/environments': {items: [{...env, targets: ['web/staging', 'api/staging']}]}});
+  const dialog = await review();
+  await waitFor(() => assert.doesNotMatch(dialog.textContent ?? '', /Reading where it is used/));
+  const [removed, changed] = [...dialog.querySelectorAll('li')].map(item => item.textContent ?? '');
+  assert.match(changed ?? '', /Reaches web\/staging, api\/staging\. Read by src\/token\.ts:3, src\/token\.ts:9, src\/token\.ts:14 and 2 more\./);
+  assert.match(removed ?? '', /Reaches web\/staging, api\/staging\. No scanned file reads this name\./);
+});
+
+test('without targets or a readable scan the review says so, and storing still works', async () => {
+  const server = show({'GET /v1/projects/billing/variables': problem(500, 'The server could not complete this request.'), [save]: {revision: 5, keys: 1, size: 10}});
+  const dialog = await review();
+  await waitFor(() => assert.match(dialog.textContent ?? '', /Where it is used could not be read\./));
+  assert.match(dialog.textContent ?? '', /No targets are set for staging\./);
+  fireEvent.click(within(dialog).getByRole('button', {name: 'Store 2 changes'}));
+  await waitFor(() => assert.ok(server.paths().includes(save)));
 });
 
 test('storing sends the changes at the revision the page saw, then clears the rail and says how many', async () => {
@@ -61,6 +85,7 @@ test('storing sends the changes at the revision the page saw, then clears the ra
   await settle();
   assert.equal(screen.queryByRole('dialog'), null);
   assert.match(document.body.textContent ?? '', /Stored 2 changes in staging\./);
+  assert.equal(within(document.querySelector('.toasts') as HTMLElement).getByRole('link', {name: 'See it in activity'}).getAttribute('href'), '#/project/billing/activity?action=values.saved&revision=5&environment=staging');
   assert.match(screen.getByRole('complementary', {name: 'Pending edits in staging'}).textContent ?? '', /Nothing is waiting/);
   assert.ok(!document.body.innerHTML.includes(typed), 'the stored value is not left in the page');
 });

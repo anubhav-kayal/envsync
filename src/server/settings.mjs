@@ -34,12 +34,15 @@ export function parseOrigin(text) {
  * Accounts mode needs ENVSYNC_ORIGIN and ENVSYNC_TRUSTED_PROXIES; without ENVSYNC_ACCOUNTS=true
  * every account setting is ignored and nothing changes.
  * @param {Record<string, string | undefined>} env
+ * @param {(message: string) => void} [warn] told when a setting that today's mode does not use is ignored
  * The vault (stored values) is a third switch on top of accounts mode, and refuses to start without what protects it:
  * a key file, and a database role that cannot bypass row-level security.
- * @returns {{accounts: boolean, vault: boolean, origin: string | undefined, signup: 'invite' | 'open',
+ * `ENVSYNC_PUBLIC_HANDOFF=true` also lets a handoff be made without an account; it is off unless set.
+ * `ENVSYNC_LANDING=false` sends signed-out visitors straight to the sign-in instead of the product page; it is on unless set.
+ * @returns {{accounts: boolean, vault: boolean, publicHandoff: boolean, landing: boolean, origin: string | undefined, signup: 'invite' | 'open',
  *   trustedProxies: {trusts(address: string): boolean} | undefined}}
  */
-export function readSettings(env) {
+export function readSettings(env, warn = message => console.warn(message)) {
   const flag = (env.ENVSYNC_ACCOUNTS ?? '').trim().toLowerCase();
   if (!['', 'true', 'false'].includes(flag)) throw new ConfigError('ENVSYNC_ACCOUNTS must be true or false.');
   let trustedProxies;
@@ -49,11 +52,14 @@ export function readSettings(env) {
     throw error instanceof ProxyConfigError ? new ConfigError(error.message) : error;
   }
   const vaultFlag = (env.ENVSYNC_VAULT ?? '').trim().toLowerCase();
-  if (!['', 'true', 'false'].includes(vaultFlag)) throw new ConfigError('ENVSYNC_VAULT must be true or false.');
+  const vaultValid = ['', 'true', 'false'].includes(vaultFlag);
+  // Today's mode has never read this setting, so a stray value there is ignored with a warning rather than stopping startup.
+  if (!vaultValid && flag === 'true') throw new ConfigError('ENVSYNC_VAULT must be true or false.');
   const vault = vaultFlag === 'true';
   if (flag !== 'true') {
+    if (!vaultValid) warn('ENVSYNC_VAULT is ignored: it must be true or false, and only matters with ENVSYNC_ACCOUNTS=true.');
     if (vault) throw new ConfigError('ENVSYNC_VAULT needs ENVSYNC_ACCOUNTS=true: stored values belong to people and projects in the database.');
-    return {accounts: false, vault: false, origin: undefined, signup: 'invite', trustedProxies};
+    return {accounts: false, vault: false, publicHandoff: false, landing: false, origin: undefined, signup: 'invite', trustedProxies};
   }
   const origin = parseOrigin(env.ENVSYNC_ORIGIN?.trim());
   if (!trustedProxies) {
@@ -63,7 +69,11 @@ export function readSettings(env) {
   if (signup !== 'invite' && signup !== 'open') throw new ConfigError('ENVSYNC_SIGNUP must be invite or open.');
   if (vault && !env.ENVSYNC_KEYS_FILE?.trim()) throw new ConfigError('Set ENVSYNC_KEYS_FILE: the vault seals every value with it and cannot run without it.');
   if (vault && env.ENVSYNC_REQUIRE_RLS !== 'true') throw new ConfigError('Set ENVSYNC_REQUIRE_RLS=true: the vault runs only as a database role that cannot bypass row-level security.');
-  return {accounts: true, vault, origin, signup, trustedProxies};
+  const publicFlag = (env.ENVSYNC_PUBLIC_HANDOFF ?? '').trim().toLowerCase();
+  if (!['', 'true', 'false'].includes(publicFlag)) throw new ConfigError('ENVSYNC_PUBLIC_HANDOFF must be true or false.');
+  const landingFlag = (env.ENVSYNC_LANDING ?? '').trim().toLowerCase();
+  if (!['', 'true', 'false'].includes(landingFlag)) throw new ConfigError('ENVSYNC_LANDING must be true or false.');
+  return {accounts: true, vault, publicHandoff: publicFlag === 'true', landing: landingFlag !== 'false', origin, signup, trustedProxies};
 }
 
 /**

@@ -6,13 +6,14 @@ export function metricRoute(pathname) {
   if (pathname === '/v1/me/security') return 'security';
   if (pathname === '/v1/me/sessions' || pathname.startsWith('/v1/me/sessions/')) return 'sessions';
   if (['/v1/me', '/v1/me/password', '/v1/me/reauth', '/v1/me/identities/link'].includes(pathname) || pathname.startsWith('/v1/me/identities/')) return 'account';
-  if (pathname.startsWith('/auth/') || pathname === '/v1/me/projects' || pathname === '/v1/auth/methods' || pathname === '/v1/auth/second') return 'auth';
+  if (pathname.startsWith('/auth/') || pathname === '/v1/me/projects' || pathname === '/v1/auth/methods' || pathname === '/v1/auth/second' || pathname === '/v1/auth/oidc/pending') return 'auth';
   if (pathname === '/v1/organizations' || /^\/v1\/organizations\/[^/]+(?:\/(?:transfer|leave|activity))?$/.test(pathname)) return 'organizations';
   if (/^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+(?:\/reset-factors)?)?$/.test(pathname)) return 'members';
   if (/^\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+)?$/.test(pathname)) return 'invitations';
   if (/^\/v1\/me\/keys(?:\/[^/]+)?$/.test(pathname) || /^\/v1\/projects\/[^/]+\/keys(?:\/[^/]+)?$/.test(pathname)
     || /^\/v1\/organizations\/[^/]+\/members\/[^/]+\/service-keys$/.test(pathname)) return 'keys';
   if (/^\/v1\/me\/(?:verify(?:\/passkey)?$|factors(?:\/(?:authenticator(?:\/confirm)?|recovery|passkeys(?:\/options|\/[\w-]+)?))?$)/.test(pathname)) return 'factors';
+  if (/^\/v1\/handoffs(?:\/(?:status|open|public))?$/.test(pathname) || /^\/v1\/me\/handoffs(?:\/[^/]+)?$/.test(pathname)) return 'handoffs';
   if (pathname === '/v1/find') return 'find';
   if (pathname === '/v1/invitations/preview' || pathname === '/v1/invitations/accept') return 'join';
   if (/^\/v1\/organizations\/[^/]+\/workspaces$/.test(pathname) || /^\/v1\/workspaces\/[^/]+(?:\/members(?:\/[^/]+)?)?$/.test(pathname)) return 'workspaces';

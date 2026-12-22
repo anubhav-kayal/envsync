@@ -124,3 +124,15 @@ test('a refused revoke says why, and a stale sign-in asks to confirm it is you a
   await within(keys).findByRole('group', {name: 'Access key'});
   assert.equal(server.seen.filter(item => item.method === 'POST' && item.path === '/v1/me/keys').length, 2);
 });
+
+test('making handoffs is offered for a personal key and not for a project service key, where it has no effect', async () => {
+  show(keysServer({'GET /v1/projects/billing/keys': {items: []}}));
+  fireEvent.click(within(await card()).getByRole('button', {name: 'Make a key'}));
+  assert.ok(within(screen.getByRole('dialog', {name: 'Make a personal key'})).getByRole('checkbox', {name: /Make handoffs/}));
+  cleanup();
+  show(keysServer({'GET /v1/projects/billing/keys': {items: []}}), 'billing');
+  fireEvent.click(within(await card('Service keys')).getByRole('button', {name: 'Make a key'}));
+  const sheet = screen.getByRole('dialog', {name: 'Make a service key'});
+  assert.ok(within(sheet).getByRole('checkbox', {name: /Read stored values/}));
+  assert.equal(within(sheet).queryAllByRole('checkbox', {name: /Make handoffs/}).length, 0);
+});

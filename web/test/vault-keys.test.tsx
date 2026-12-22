@@ -10,10 +10,10 @@ import {projectServer, record} from '../test-support/project';
 const env = {slug: 'staging', name: 'staging', position: 1, revision: 4, updatedAt: new Date().toISOString(), updatedBy: 'u1', targets: [], keys: 2};
 const save = 'PATCH /v1/projects/billing/environments/staging/values';
 
-function show() {
+function show(targets: string[] = []) {
   const server = projectServer({
     'GET /v1/projects/billing': {...record, role: 'owner'},
-    'GET /v1/projects/billing/environments': {items: [env]},
+    'GET /v1/projects/billing/environments': {items: [{...env, targets}]},
     'GET /v1/projects/billing/environments/staging/values?format=names': {revision: 4, names: [{name: 'TOKEN', portable: true}, {name: 'API_KEY', portable: true}]},
     [save]: {revision: 5, keys: 1, size: 9},
   });
@@ -58,4 +58,20 @@ test('Use from a job shows the commands for this environment, with the key only 
   assert.match(text, /envsync run --pull .* -- npm start/);
   assert.match(text, /curl -sS -H "Authorization: Bearer \$ENVSYNC_ACCESS_KEY" "http:\/\/localhost:8080\/v1\/projects\/billing\/environments\/staging\/values\?format=dotenv"/);
   assert.ok(!/esk1_/.test(text));
+  assert.ok(!/next release/i.test(text), 'both commands exist now, so nothing is marked as coming');
+  assert.match(text, /envsync run --pull --address http:\/\/localhost:8080 --project billing --vault-environment staging --component COMPONENT --environment ENVIRONMENT -- npm start/);
+});
+
+test('Use from a job says the written file is for an env loader and not for sourcing in a shell', async () => {
+  show();
+  await screen.findByText('TOKEN');
+  assert.match(screen.getByRole('region', {name: 'Use from a job'}).textContent ?? '', /for an env loader, such as node --env-file or a dotenv library\. Do not source it in a shell/);
+});
+
+test('Use from a job names the contract target of the environment in the run command', async () => {
+  show(['web/production']);
+  await screen.findByText('TOKEN');
+  const text = screen.getByRole('region', {name: 'Use from a job'}).textContent ?? '';
+  assert.match(text, /envsync run --pull --address http:\/\/localhost:8080 --project billing --vault-environment staging --component web --environment production -- npm start/);
+  assert.match(text, /contract of web\/production/);
 });

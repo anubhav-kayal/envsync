@@ -8,6 +8,8 @@ export interface ToastOptions {
   message: string;
   /** Shown as an Undo button. Calling it dismisses the notice. */
   undo?: () => void;
+  /** A link to the thing the notice is about, such as the activity entry of what was just stored. */
+  link?: {label: string; href: string};
   kind?: StateKind;
   /** Milliseconds before it goes away. A notice with Undo stays longer by default. */
   duration?: number;
@@ -52,6 +54,7 @@ function ToastItem({item, dismiss}: {item: Item; dismiss: (id: number) => void})
     <div className="toast">
       <Glyph kind={item.kind ?? 'ok'} />
       <span>{item.message}</span>
+      {item.link ? <a href={item.link.href} onClick={() => dismiss(id)}>{item.link.label}</a> : null}
       {item.undo ? <button type="button" onClick={() => { item.undo?.(); dismiss(id); }}>Undo</button> : null}
     </div>
   );

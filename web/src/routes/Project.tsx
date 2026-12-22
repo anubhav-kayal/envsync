@@ -38,7 +38,7 @@ type Loaded =
  * Activity and Access. The report comes from the newest scan, or from the one chosen under Releases.
  * A project that is not in the directory (it has file credentials only) opens the plain report at its bare address, as before.
  */
-export function Project({id, tab, explicit = true, selected, onRecord}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onRecord?: (record: ProjectRecord) => void}) {
+export function Project({id, tab, explicit = true, selected, onRecord, focus}: {id: string; tab: Tab; explicit?: boolean; selected: string | null; onRecord?: (record: ProjectRecord) => void; focus?: {action: string; revision: string; environment?: string} | null}) {
   const {call} = useServices();
   const [loaded, setLoaded] = useState<Loaded>({state: 'loading'});
   const [scanId, setScanId] = useState<string | null>(null);
@@ -49,7 +49,7 @@ export function Project({id, tab, explicit = true, selected, onRecord}: {id: str
   const heading = useRef<HTMLHeadingElement>(null);
   const announce = useRef(onRecord);
   announce.current = onRecord;
-  const {environments, reload: reloadEnvironments} = useEnvironments(id);
+  const {environments, problem: valuesProblem, reload: reloadEnvironments} = useEnvironments(id);
   const reload = useCallback(() => setVersion(value => value + 1), []);
   const base = '/v1/projects/' + encodeURIComponent(id);
 
@@ -125,7 +125,7 @@ export function Project({id, tab, explicit = true, selected, onRecord}: {id: str
         <section className="lanes" aria-label="Readiness by environment">
           {strips.map(strip => <EnvCard key={strip.name} name={strip.name} cells={strip.cells} sources="Scan report" reported={received} />)}
         </section>
-      ) : (
+      ) : problem ? null : (
         <Empty title="No report has been published yet" action={<Cmd command={'envsync publish --project ' + record.id + ' --file report.json'} />}>
           Publish a scan from the EnvSync command line and the three environments appear here, each with its readiness.
         </Empty>
@@ -133,7 +133,7 @@ export function Project({id, tab, explicit = true, selected, onRecord}: {id: str
       <Tabs label="Project" current={tab} items={[
         {id: 'evidence', label: 'Evidence', href: hrefFor('project', record.id, 'evidence'), count: missing || undefined},
         {id: 'variables', label: 'Variables', href: hrefFor('project', record.id, 'variables'), count: variables},
-        ...(environments ? [{id: 'values', label: 'Values', href: hrefFor('project', record.id, 'values'), count: environments.length}] : []),
+        ...(environments || valuesProblem ? [{id: 'values', label: 'Values', href: hrefFor('project', record.id, 'values'), count: environments?.length}] : []),
         {id: 'releases', label: 'Releases', href: hrefFor('project', record.id, 'releases'), count: scans.length},
         {id: 'activity', label: 'Activity', href: hrefFor('project', record.id, 'activity')},
         {id: 'access', label: 'Access', href: hrefFor('project', record.id, 'access')},
@@ -156,13 +156,14 @@ export function Project({id, tab, explicit = true, selected, onRecord}: {id: str
             </ul></div>
           </section>
         </>
-      ) : <p className="muted">There is no scan to show evidence from yet.</p>}
+      ) : problem ? null : <p className="muted">There is no scan to show evidence from yet.</p>}
       <GuardPolicy project={record.id} canEdit={['owner', 'administrator', 'maintainer'].includes(record.role)} /></> : null}
       {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} /> : null}
       {tab === 'values' && environments ? <ProjectValues project={record.id} environments={environments} reported={report ? reportedTargets(report) : []} selected={selected} canWrite={canWriteVault(record.role)} onChanged={reloadEnvironments} /> : null}
-      {tab === 'values' && !environments ? <Notice kind="info">This server keeps no stored values, or you cannot see them.</Notice> : null}
-      {tab === 'releases' ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} report={report} onPick={setScanId} /> : null}
-      {tab === 'activity' ? <Activity base={base + '/activity'} file={'activity-' + record.id + '.csv'} label="Activity in this project, newest first" /> : null}
+      {tab === 'values' && !environments && valuesProblem ? <Notice kind="error">{valuesProblem}</Notice> : null}
+      {tab === 'values' && !environments && !valuesProblem ? <Notice kind="info">This server keeps no stored values.</Notice> : null}
+      {tab === 'releases' && !(problem && !scans.length) ? <ProjectReleases scans={scans} scanId={scanId} audit={audit} project={record.id} report={report} onPick={setScanId} /> : null}
+      {tab === 'activity' ? <Activity base={base + '/activity'} file={'activity-' + record.id + '.csv'} label="Activity in this project, newest first" focus={focus} /> : null}
       {tab === 'access' ? <Access project={record} onChanged={reload} /> : null}
     </>
   );

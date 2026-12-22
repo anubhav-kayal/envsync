@@ -2,6 +2,8 @@ import {postgresKeys} from './access-keys.mjs';
 import {combineRoutes} from './api-routes.mjs';
 import {createFactorApi} from './factor-api.mjs';
 import {createFind, createFindApi, postgresVisibility} from './find.mjs';
+import {createHandoffApi} from './handoff-api.mjs';
+import {postgresHandoffs} from './handoffs.mjs';
 import {createInvitationApi} from './invitation-api.mjs';
 import {createJoinApi} from './invitation-join.mjs';
 import {postgresInvitations} from './invitations.mjs';
@@ -20,10 +22,11 @@ import {postgresWorkspaces} from './workspaces.mjs';
  * Every route for signed-in people that works on organizations: the organizations, their people, workspaces and projects.
  * Accounts mode only. `store` is the PostgreSQL store.
  * `factors` and `people` serve the second-factor routes.
- * @param {{store: any, sessions: any, origin: string, trustedProxies?: any, limits?: any, factors?: any, people?: any, stored?: any}} options
+ * @param {{store: any, sessions: any, origin: string, trustedProxies?: any, limits?: any, factors?: any, people?: any, stored?: any, publicHandoff?: boolean}} options
+ * `publicHandoff` lets a handoff be made without an account (ENVSYNC_PUBLIC_HANDOFF).
  * `stored` reads the names a vault environment holds, so Find sees them; leave it out without the vault.
  */
-export function createSignedInApi({store, sessions, origin, trustedProxies, factors = undefined, people = undefined, stored = undefined}) {
+export function createSignedInApi({store, sessions, origin, trustedProxies, factors = undefined, people = undefined, stored = undefined, publicHandoff = false}) {
   const shared = {sessions, origin, trustedProxies, limits: store.limits, factors};
   const invitations = postgresInvitations(store);
   return combineRoutes(
@@ -31,6 +34,7 @@ export function createSignedInApi({store, sessions, origin, trustedProxies, fact
     createInvitationApi({data: invitations, ...shared}),
     createJoinApi({data: invitations, limits: store.limits, ...shared}),
     ...(factors && people ? [createFactorApi({factors, people, ...shared})] : []),
+    createHandoffApi({data: postgresHandoffs(store), keys: postgresKeys(store), publicCreate: publicHandoff, ...shared}),
     createKeyApi({data: postgresKeys(store), ...shared}),
     createSecurityApi({data: postgresSecurityRecord(store), ...shared}),
     createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),

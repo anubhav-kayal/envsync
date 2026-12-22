@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {Button} from '../components/Button';
 import {Sheet} from '../components/Sheet';
-import {blockNavigation} from '../router';
+import {blockNavigation, continueNavigation} from '../router';
 
 /**
  * Stops leaving a page with edits that are not stored. While `count` is above zero, a move to another address in the
@@ -26,9 +26,8 @@ export function LeaveGuard({count, where}: {count: number; where: string}) {
   const stay = () => setTarget(null);
   function leave() {
     allowed.current = true;
-    const to = target ?? '';
     setTarget(null);
-    window.location.hash = to;
+    continueNavigation();
   }
   return (
     <Sheet open={target !== null && count > 0} title="Leave without storing?" purpose={count + (count === 1 ? ' edit' : ' edits') + ' in ' + where + (count === 1 ? ' is' : ' are') + ' not stored yet. Leaving drops them.'}

@@ -378,7 +378,7 @@ test('without accounts the password routes do not exist and the methods answer i
 test('accounts mode adds password and sign-up to the methods answer', async () => {
   const app = await running({signup: 'open'});
   try {
-    assert.deepEqual(await (await fetch(app.base + '/v1/auth/methods')).json(), {oidc: false, password: true, signup: 'open'});
+    assert.deepEqual(await (await fetch(app.base + '/v1/auth/methods')).json(), {oidc: false, password: true, signup: 'open', landing: true});
   } finally {
     await app.close();
   }

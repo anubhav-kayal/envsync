@@ -12,7 +12,7 @@ const begun = {secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', uri: 'otpauth://totp/
 
 function setup(state: {status: FactorStatus}, routes: Record<string, unknown> = {}) {
   const server = fakeServer({
-    'GET /v1/me': ann, 'GET /v1/me/sessions': {items: []}, 'GET /v1/me/keys': {items: []},
+    'GET /v1/me': ann, 'GET /v1/me/sessions': {items: []}, 'GET /v1/me/keys': {items: []}, 'GET /v1/me/handoffs': {items: []},
     'GET /v1/me/factors': () => state.status, ...routes,
   });
   const saved: string[] = [];
@@ -30,7 +30,7 @@ test('without a key file the card says setup is off and offers nothing to press'
 });
 
 test('an account page on a server without factor routes shows no second-step card and no error', async () => {
-  const server = fakeServer({'GET /v1/me': ann, 'GET /v1/me/sessions': {items: []}, 'GET /v1/me/keys': {items: []}});
+  const server = fakeServer({'GET /v1/me': ann, 'GET /v1/me/sessions': {items: []}, 'GET /v1/me/keys': {items: []}, 'GET /v1/me/handoffs': {items: []}});
   render(withServices(<ToastProvider><Account /></ToastProvider>, {fetch: server.fetch}));
   await screen.findByRole('heading', {level: 3, name: 'You'});
   await waitFor(() => assert.ok(server.paths().includes('GET /v1/me/factors')));

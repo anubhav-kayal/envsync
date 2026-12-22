@@ -8,7 +8,18 @@ const inherited = [
 ];
 
 export function runtimeEnvironment(target, contents, parent = process.env) {
-  const input = parseDotenv(contents);
+  return environmentFromInput(target, parseDotenv(contents), parent);
+}
+
+/**
+ * The child's environment from values already read (`input.values`), for a target: the inherited basics plus the keys
+ * the contract declares, once they validate. `reserved` names a key that must never be passed on even if declared.
+ * @param {any} target
+ * @param {{values: Map<string, string>, findings: any[]}} input
+ * @param {Record<string, string | undefined>} [parent]
+ * @param {string[]} [reserved]
+ */
+export function environmentFromInput(target, input, parent = process.env, reserved = []) {
   const findings = validate(target, input);
   if (findings.length) return {findings};
   const env = Object.create(null);
@@ -18,7 +29,7 @@ export function runtimeEnvironment(target, contents, parent = process.env) {
   }
   for (const [key, value] of input.values) {
     if (!Object.hasOwn(target.properties, key)) continue;
-    if (inherited.includes(key.toUpperCase()) || /^(NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_)/i.test(key)) {
+    if (inherited.includes(key.toUpperCase()) || reserved.includes(key.toUpperCase()) || /^(NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_)/i.test(key)) {
       findings.push({rule: 'unsafe-process-environment', key});
       continue;
     }

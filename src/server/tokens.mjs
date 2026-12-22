@@ -14,7 +14,7 @@ export const maxLifetimeDays = 366;
 const keyShape = /^esk1_[A-Za-z0-9_-]{43}$/;
 
 /** What a key may be allowed to do. Each is a switch the creator turns on; none implies another. */
-export const keyPermissions = ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write'];
+export const keyPermissions = ['reports:read', 'reports:write', 'policy:write', 'values:read', 'values:write', 'handoffs:write'];
 
 // The actions of authorize() each permission opens. A key never gets more than its owner's own access on top of this.
 const opens = {
@@ -23,6 +23,7 @@ const opens = {
   'policy:write': ['policy.read', 'policy.write', 'project_activity.read'],
   'values:read': ['values.read'],
   'values:write': ['values.write'],
+  'handoffs:write': ['handoff.create'],
 };
 
 /** The actions a set of permissions opens. */
@@ -42,13 +43,14 @@ export const keyHint = key => key.slice(0, keyPrefix.length + 4);
  * year from now. Returns the input, or the code and title of what is wrong.
  * @param {any} input
  * @param {number} [now] milliseconds, for tests
+ * @param {{service?: boolean}} [options] service: a project service key, which cannot make handoffs, so that permission is refused
  */
-export function readKeyInput(input, now = Date.now()) {
+export function readKeyInput(input, now = Date.now(), {service = false} = {}) {
   const name = cleanName(input.name);
   if (!name) return {wrong: 'name', title: 'Use a name of 1 to 100 characters'};
   const list = input.permissions;
-  if (!Array.isArray(list) || !list.length || new Set(list).size !== list.length || !list.every(item => keyPermissions.includes(item))) {
-    return {wrong: 'permissions', title: 'Choose at least one permission, each once: ' + keyPermissions.join(', ')};
+  if (!Array.isArray(list) || !list.length || new Set(list).size !== list.length || !list.every(item => keyPermissions.includes(item)) || service && list.includes('handoffs:write')) {
+    return {wrong: 'permissions', title: 'Choose at least one permission, each once: ' + (service ? keyPermissions.filter(item => item !== 'handoffs:write') : keyPermissions).join(', ')};
   }
   let expiresAt = null;
   if (input.expiresAt !== undefined && input.expiresAt !== null) {

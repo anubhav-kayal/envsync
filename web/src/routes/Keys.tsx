@@ -22,6 +22,7 @@ export const permissionOptions = [
   {value: 'policy:write', label: 'Edit policy and read the project\'s activity'},
   {value: 'values:read', label: 'Read stored values', note: 'Takes effect when stored values are turned on.'},
   {value: 'values:write', label: 'Write stored values', note: 'Takes effect when stored values are turned on.'},
+  {value: 'handoffs:write', label: 'Make handoffs', note: 'For a personal key. envsync handoff create uses it.'},
 ];
 const wordsOf = (permissions: readonly string[]) => permissions.map(name => permissionOptions.find(option => option.value === name)?.label ?? name).join(', ');
 const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
@@ -80,7 +81,7 @@ export function Keys({project, title, purpose}: {project?: string; title: string
               );
             })}
           </ul>
-        ) : items ? <p className="plain">No {label} yet.</p> : <p role="status" className="muted">Loading…</p>}
+        ) : items ? <p className="plain">No {label} yet.</p> : error ? null : <p role="status" className="muted">Loading…</p>}
       </div>
       <SheetForm open={making} title={'Make a ' + (project ? 'service' : 'personal') + ' key'} purpose="The key is shown once, when you make it. EnvSync keeps only a digest of it." submit="Make key" busy="Making…"
         onClose={() => setMaking(false)} onDone={() => setMaking(false)}
@@ -91,7 +92,7 @@ export function Keys({project, title, purpose}: {project?: string; title: string
           toast({message: 'The key is made. Copy it now.'});
         })}>
         <Field label="Name" name="name" maxLength={100} autoComplete="off" value={name} onChange={event => setName(event.target.value)} hint="What it is used for, such as the pipeline that publishes." />
-        <Choices legend="What it may do" options={permissionOptions} chosen={chosen} onChange={setChosen}
+        <Choices legend="What it may do" options={project ? permissionOptions.filter(option => option.value !== 'handoffs:write') : permissionOptions} chosen={chosen} onChange={setChosen}
           hint={project ? 'A service key reaches this project only.' : 'A personal key never reaches more than you do, whatever you choose here.'} />
         <Field label="Expires on" name="expires" type="date" min={day(1)} max={day(365)} value={expires} onChange={event => setExpires(event.target.value)} hint="Optional. Up to one year ahead. Leave empty for no expiry." />
       </SheetForm>

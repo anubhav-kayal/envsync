@@ -120,5 +120,5 @@ test('locking names one session by its digest and clears only that row\'s Verify
 test('a return route is a dashboard fragment and nothing else', async () => {
   const {returnRoute} = await import('../src/server/sessions.mjs');
   for (const good of ['#/', '#/projects/billing', '#/account', '#/a.b-c_d/e']) assert.equal(returnRoute(good), good);
-  for (const bad of ['', '/', '#', '#projects', '//x', 'https://x', '#/a b', '#/a?b', '#/a#b', '#/\\x', '#/' + 'a'.repeat(199), null, undefined, 5, ['#/a']]) assert.equal(returnRoute(bad), null, String(bad));
+  for (const bad of ['', '/', '#', '#projects', '//x', 'https://x', '#/handoff/hand-x/key', '#/a b', '#/a?b', '#/a#b', '#/\\x', '#/' + 'a'.repeat(199), null, undefined, 5, ['#/a']]) assert.equal(returnRoute(bad), null, String(bad));
 });

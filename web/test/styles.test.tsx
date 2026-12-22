@@ -29,3 +29,17 @@ test('the name and address of a stored environment line up at the left of their 
   const css = await readFile('web/src/styles/vault.css', 'utf8');
   assert.match(css, /\.envrow \.who \{[^}]*flex-direction: column;[^}]*align-items: flex-start;/);
 });
+
+test('the rows of the stored environments share one set of columns, so their columns start at the same place at every width', async () => {
+  const css = await readFile('web/src/styles/vault.css', 'utf8');
+  assert.match(css, /\.envlist \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, 1\.2fr\) minmax\(0, 1fr\) auto;/);
+  assert.match(css, /\.envrow \{[^}]*grid-column: 1 \/ -1;[^}]*grid-template-columns: subgrid;/);
+  assert.match(css, /@media \(max-width: 900px\) \{ \.envlist \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+});
+
+test('the handoff card sits on the page surface, so its primary button and state read clearly', async () => {
+  const css = await readFile('web/src/styles/pages.css', 'utf8');
+  assert.match(css, /\.offer\.handoff-offer \{[^}]*background: var\(--surface\);[^}]*color: var\(--ink\);/);
+  const source = await readFile('web/src/routes/OpenHandoff.tsx', 'utf8');
+  assert.match(source, /className="offer handoff-offer"/);
+});
