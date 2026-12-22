@@ -129,7 +129,10 @@ export async function tombstonedProjects(store, ids) {
       return rows.map(row => row.id);
     });
   } catch (error) {
-    if (['42P01', '42501'].includes(/** @type {any} */ (error)?.code)) return [];
+    const code = /** @type {any} */ (error)?.code;
+    // The table is absent before accounts mode ever ran. When it exists but the runtime role cannot read it, the check is off: say so.
+    if (code === '42501') console.error('EnvSync warning: cannot read deleted-project records, so deleted projects are not refused; run migrate with ENVSYNC_RUNTIME_ROLE.');
+    if (code === '42P01' || code === '42501') return [];
     throw error;
   }
 }

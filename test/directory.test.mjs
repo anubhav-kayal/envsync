@@ -46,3 +46,21 @@ test('a project whose id has a tombstone is not seeded again', async () => {
   assert.deepEqual(await seedProjects(store, [{id: 'billing', organization: 'Acme', workspace: 'payments'}, {id: 'site', organization: 'Acme', workspace: 'web'}]), ['site']);
   assert.equal(log.some(line => line.startsWith('INSERT INTO envsync_projects') && line.endsWith('billing')), false);
 });
+
+test('a runtime role that cannot read the deleted-project records warns once per check, and a missing table is silent', async () => {
+  const {tombstonedProjects} = await import('../src/server/directory.mjs');
+  const failing = code => ({within: async () => { throw Object.assign(new Error('x'), {code}); }});
+  const lines = [];
+  const original = console.error;
+  console.error = line => lines.push(line);
+  try {
+    assert.deepEqual(await tombstonedProjects(failing('42P01'), ['a']), []);
+    assert.deepEqual(lines, []);
+    assert.deepEqual(await tombstonedProjects(failing('42501'), ['a']), []);
+  } finally {
+    console.error = original;
+  }
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /cannot read deleted-project records.*ENVSYNC_RUNTIME_ROLE/);
+  await assert.rejects(tombstonedProjects(failing('08006'), ['a']));
+});
