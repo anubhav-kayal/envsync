@@ -5,6 +5,7 @@ import {factorTables, authenticatorSchema, recoveryCodeSchema, secondStepSchema,
 import {resetSchema} from './reset-schema.mjs';
 import {vaultSchema, vaultTables} from './vault-schema.mjs';
 import {keyChecksSchema, keyTables} from './keys-schema.mjs';
+import {ledgerBackfillSchema} from './ledger-backfill.mjs';
 import {handoffSchema, handoffTables} from './handoffs-schema.mjs';
 import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
@@ -34,6 +35,7 @@ export const migrations = [
   // Needed only when the vault is on, so an accounts install without it neither waits for it nor needs its grants.
   {version: 20, name: 'vault: environments and values', sql: vaultSchema, accounts: true, vault: true},
   {version: 21, name: 'handoffs', sql: handoffSchema, accounts: true},
+  {version: 22, name: 'project ledger entries for older activity', sql: ledgerBackfillSchema, accounts: true},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).

@@ -106,7 +106,7 @@ test('accounts mode needs the people and session tables and migration, today\'s 
   assert.ok(migrations.some(step => step.accounts), 'migration 6 is marked as needed only by accounts mode');
   assert.deepEqual(await startupProblems(fakePool({done: withoutAccounts})), []);
   const pending = await startupProblems(fakePool({done: withoutAccounts}), undefined, {accounts: true});
-  assert.match(pending.join('\n'), /migrations 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21 have not been applied.*ENVSYNC_ACCOUNTS=true/);
+  assert.match(pending.join('\n'), /migrations 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22 have not been applied.*ENVSYNC_ACCOUNTS=true/);
   const missing = await startupProblems(fakePool({missing: ['envsync_sessions DELETE']}), undefined, {accounts: true});
   assert.match(missing.join('\n'), /GRANT DELETE ON envsync_sessions TO "envsync_runtime";/);
   assert.deepEqual(await startupProblems(fakePool({missing: ['envsync_sessions DELETE']})), [], 'ignored without accounts');
