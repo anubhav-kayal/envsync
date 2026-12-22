@@ -1,6 +1,6 @@
 // The CLI's side of the vault: reads one environment's stored values from an EnvSync server with an access key. A value
 // goes from the response into the caller's hands and nowhere else, and no error here is built from a response body.
-import {closeSync, openSync, readFileSync, statSync, unlinkSync, writeSync} from 'node:fs';
+import {closeSync, lstatSync, openSync, readFileSync, statSync, unlinkSync, writeSync} from 'node:fs';
 import {parseDotenv} from './dotenv.mjs';
 import {EnvSyncError} from './errors.mjs';
 import {serverFailure, serverRequest, serverUrl} from './provider.mjs';
@@ -75,6 +75,17 @@ export async function readValues(where, request = fetch) {
   return {revision: body.revision, entries};
 }
 
+/** Whether anything, a dangling link included, sits at a path. */
+function exists(file) {
+  try {
+    lstatSync(file);
+    return true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 /**
  * Writes a file that does not exist yet, readable by its owner only. An existing file, or a link in its place, is
  * never written through, and nothing is created when the text is not ready.
@@ -85,6 +96,9 @@ export async function readValues(where, request = fetch) {
 export function writeNewFile(file, text, write = writeSync) {
   let descriptor;
   try {
+    // 'wx' already refuses an existing path, a dangling link included, on Linux and macOS. Windows follows a dangling
+    // link instead, so anything at the path, a link of any kind included, is refused first on every system.
+    if (exists(file)) throw Object.assign(new Error('exists'), {code: 'EEXIST'});
     descriptor = openSync(file, 'wx', 0o600);
   } catch (error) {
     if (error?.code === 'EEXIST') throw new EnvSyncError('Refusing to overwrite ' + JSON.stringify(file) + '. Choose a new file name or remove it first.');
