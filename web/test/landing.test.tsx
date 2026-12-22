@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitFor} from './support';
+import {fireEvent, render, screen, waitFor, within} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {App} from '../src/App';
@@ -59,6 +59,7 @@ test('the hero check blocks the deploy, and passes once the two variables are ad
   const status = screen.getByRole('status');
   assert.match(status.textContent ?? '', /Guard blocked the deploy/);
   assert.match(status.textContent ?? '', /PAYMENT_API_KEY and STRIPE_WEBHOOK_SECRET/);
+  assert.equal(within(status).queryAllByRole('button').length, 0, 'the button is not part of what is announced');
   assert.ok(screen.getByText('2 missing'));
   const button = screen.getByRole('button', {name: 'Add the two variables and check again'});
   assert.equal(button.getAttribute('aria-pressed'), 'false');

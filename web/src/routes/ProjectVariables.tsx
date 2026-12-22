@@ -84,7 +84,8 @@ export function ProjectVariables({project, selected, scan = null}: {project: str
       <div className="filters"><input className="filter-input" type="search" placeholder="Filter names" aria-label="Filter names" autoComplete="off" value={filter} onChange={event => setFilter(event.target.value)} /></div>
       {view.olderCli ? <Notice kind="info">Some checks were published by an older EnvSync CLI, so they show as unknown. Publish again with the current CLI.</Notice> : null}
       <div className="desk">
-        <div className="matrix" role="grid" aria-label="Variables by environment" style={columns}>
+        <div className="matrix" style={columns}>
+          <div role="grid" aria-label="Variables by environment">
           <div className="mrow headrow" role="row"><span role="columnheader">VARIABLE</span>{environments.map(name => <span key={name} role="columnheader">{name}</span>)}</div>
           {shown.map((row, index) => (
             <div key={row.key} className="mrow" role="row" tabIndex={row.key === stop ? 0 : -1} aria-selected={row.key === current?.key} ref={element => { rows.current[index] = element; }}
@@ -101,6 +102,7 @@ export function ProjectVariables({project, selected, scan = null}: {project: str
               })}
             </div>
           ))}
+          </div>
           {!shown.length ? <p className="none">No variable matches this filter.</p> : null}
           <div className="mfoot"><span>Showing {shown.length} of {items.length}</span><span>{view.scan ? 'Evidence from the scan, ' + ago(view.scan.receivedAt) : 'No scan yet'}</span></div>
         </div>

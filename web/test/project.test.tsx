@@ -52,6 +52,7 @@ test('the variables matrix lists every variable by environment, with a shape and
   const grid = await screen.findByRole('grid', {name: 'Variables by environment'});
   const rows = within(grid).getAllByRole('row');
   assert.equal(rows.length, 4, 'a header and three variables');
+  assert.ok([...grid.children].every(child => child.getAttribute('role') === 'row'), 'a grid holds only rows: the footer and the empty note sit outside it');
   assert.match(rows[1]?.textContent ?? '', /DATABASE_URL.*2 references · differs.*Present.*Present.*Missing/, 'development, staging, production');
   assert.match(rows[2]?.textContent ?? '', /REDIS_URL.*Present.*Not tracked.*Unknown/);
   assert.doesNotMatch(document.body.textContent ?? '', /variables release/);

@@ -34,10 +34,12 @@ export function HeroCheck() {
           </div>
         );
       })}
-      <div className={'verdict-line ' + (fixed ? 'ok' : 'miss')} role="status" aria-live="polite">
-        {fixed
-          ? <p><State kind="ok">Guard passed.</State> Every required variable is in production. Staging differs in two values: worth a look, not a blocker.</p>
-          : <p><State kind="miss">Guard blocked the deploy.</State> <code>PAYMENT_API_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code> are required in production and missing.</p>}
+      <div className={'verdict-line ' + (fixed ? 'ok' : 'miss')}>
+        <div role="status" aria-live="polite">
+          {fixed
+            ? <p><State kind="ok">Guard passed.</State> Every required variable is in production. Staging differs in two values: worth a look, not a blocker.</p>
+            : <p><State kind="miss">Guard blocked the deploy.</State> <code>PAYMENT_API_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code> are required in production and missing.</p>}
+        </div>
         <button type="button" className="btn sm" aria-pressed={fixed} onClick={() => setFixed(value => !value)}>
           {fixed ? 'Show the blocked deploy again' : 'Add the two variables and check again'}
         </button>
