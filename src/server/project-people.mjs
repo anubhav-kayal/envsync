@@ -22,7 +22,7 @@ export function postgresProjectPeople(store) {
       let truncated = found.length > maxOrganizations;
       for (const {id, role} of found.slice(0, maxOrganizations)) {
         await client.query("SELECT set_config('envsync.organization', $1, true)", [id]);
-        // Everyone who reaches each project the caller reaches, one row per person, by name.
+        // Everyone who reaches each project the caller reaches: one row per project, with the count and the first names only.
         const {rows} = await client.query(`
           WITH visible AS (
             SELECT p.id, p.name, p.organization_id, p.workspace_id, p.restricted FROM envsync_projects p
@@ -31,7 +31,8 @@ export function postgresProjectPeople(store) {
                 AND (NOT p.restricted OR EXISTS (SELECT 1 FROM envsync_project_people q
                   WHERE q.project_id = p.id AND q.workspace_id = p.workspace_id AND q.user_id = $1))))
             ORDER BY p.name, p.id LIMIT $4)
-          SELECT v.id AS project, coalesce(nullif(u.name, ''), 'Unnamed person') AS name
+          SELECT v.id AS project, count(*)::int AS count,
+            (array_agg(coalesce(nullif(u.name, ''), 'Unnamed person') ORDER BY u.name, u.id))[1:$5] AS names
           FROM visible v
           JOIN envsync_members m ON m.organization_id = v.organization_id
           JOIN envsync_users u ON u.id = m.user_id
@@ -39,13 +40,11 @@ export function postgresProjectPeople(store) {
             OR EXISTS (SELECT 1 FROM envsync_workspace_members w WHERE w.workspace_id = v.workspace_id AND w.user_id = m.user_id
               AND (NOT v.restricted OR EXISTS (SELECT 1 FROM envsync_project_people q
                 WHERE q.project_id = v.id AND q.workspace_id = v.workspace_id AND q.user_id = w.user_id)))
-          ORDER BY v.name, v.id, u.name, u.id`, [userId, id, role !== 'member', maxProjects + 1]);
+          GROUP BY v.id, v.name
+          ORDER BY v.name, v.id`, [userId, id, role !== 'member', maxProjects + 1, maxNames]);
         for (const row of rows) {
           if (byProject.size >= maxProjects && !byProject.has(row.project)) { truncated = true; continue; }
-          const entry = byProject.get(row.project) ?? {project: row.project, names: [], count: 0};
-          entry.count += 1;
-          if (entry.names.length < maxNames) entry.names.push(row.name);
-          byProject.set(row.project, entry);
+          byProject.set(row.project, {project: row.project, names: row.names, count: row.count});
         }
       }
       return {items: [...byProject.values()], truncated};

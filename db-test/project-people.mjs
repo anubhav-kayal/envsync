@@ -59,3 +59,24 @@ test('the count is everyone, and the names are capped', async () => {
   assert.equal(entry.count, 4);
   assert.equal(entry.names.length, 4);
 });
+
+test('past the cap the count is still everyone and only 20 names come back, in order', async () => {
+  const sql = (text, args = []) => db.admin.query(text, args);
+  for (let n = 0; n < 25; n += 1) {
+    const id = 'extra' + String(n).padStart(2, '0');
+    await sql('INSERT INTO envsync_users(id, name, email) VALUES ($1, $2, $3)', [id, 'Extra ' + String(n).padStart(2, '0'), id + '@example.test']);
+    await sql("INSERT INTO envsync_members(organization_id, user_id, role) VALUES ('one', $1, 'member')", [id]);
+    await sql("INSERT INTO envsync_workspace_members(workspace_id, organization_id, user_id, role) VALUES ('wone', 'one', $1, 'viewer')", [id]);
+  }
+  const entry = (await people.forPerson('owner')).items.find(item => item.project === 'open-one');
+  assert.equal(entry.count, 29);
+  assert.equal(entry.names.length, 20);
+  assert.deepEqual(entry.names.slice(0, 3), ['ADMIN', 'Extra 00', 'Extra 01']);
+});
+
+test('more than 200 projects are cut at 200 and say so', async () => {
+  await db.admin.query("INSERT INTO envsync_projects(id, organization_id, workspace_id, name) SELECT 'bulk' || n, 'one', 'wone', 'Bulk ' || lpad(n::text, 3, '0') FROM generate_series(1, 210) n");
+  const seen = await people.forPerson('owner');
+  assert.equal(seen.items.length, 200);
+  assert.equal(seen.truncated, true);
+});
