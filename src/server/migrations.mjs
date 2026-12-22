@@ -124,6 +124,11 @@ export async function migrate(pool, steps = migrations, /** @type {{runtimeRole?
         await client.query('BEGIN');
         try {
           await client.query(grants.join('\n'));
+          // Today's mode may read the tombstones of deleted projects, so the server can refuse their file credentials. It is
+          // not required at startup: a database that was never migrated this far simply has none.
+          if (!accounts && (await client.query("SELECT to_regclass('envsync_project_tombstones') IS NOT NULL AS there")).rows[0]?.there) {
+            await client.query('GRANT SELECT ON envsync_project_tombstones TO ' + quoteRole(runtimeRole) + ';');
+          }
           await client.query('COMMIT');
         } catch (error) {
           await rollback();

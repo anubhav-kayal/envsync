@@ -25,6 +25,8 @@ export function seedProjects(store, directory) {
     for (const {id, organization, workspace} of directory) {
       const done = await client.query('SELECT 1 FROM envsync_seeded_projects WHERE file_project_id = $1', [id]);
       if (done.rowCount) continue;
+      // A deleted project's id is never used again, so a file that still names one does not bring it back.
+      if ((await client.query('SELECT 1 FROM envsync_project_tombstones WHERE project_id = $1', [id])).rowCount) continue;
       const clash = await client.query('SELECT 1 FROM envsync_projects WHERE id = $1', [id]);
       if (clash.rowCount) {
         throw new ConfigError('Project ' + id + ' in the projects file has the same id as a project made in the dashboard. Rename it in the file.');
@@ -69,7 +71,8 @@ export function postgresDirectory(store) {
       const {rows: [found]} = await client.query('SELECT accept_file_credentials AS accepted FROM envsync_projects WHERE id = $1', [project]);
       if (found) return found.accepted;
       const {rows: [seeded]} = await client.query('SELECT deleted_at AS "deletedAt" FROM envsync_seeded_projects WHERE file_project_id = $1', [project]);
-      return !seeded?.deletedAt;
+      if (seeded?.deletedAt) return false;
+      return !(await client.query('SELECT 1 FROM envsync_project_tombstones WHERE project_id = $1', [project])).rowCount;
     }),
 
     /**
@@ -109,4 +112,37 @@ export function postgresDirectory(store) {
       return {role: place.role, name};
     }),
   };
+}
+
+/**
+ * Which of these project ids of the projects file were deleted, by their tombstones. Works in today's mode too: a database
+ * that has no tombstone table, or whose role may not read it, has none to report.
+ * @param {{within<T>(settings: Record<string, string>, work: (client: import('pg').PoolClient) => Promise<T>): Promise<T>}} store
+ * @param {string[]} ids
+ * @returns {Promise<string[]>}
+ */
+export async function tombstonedProjects(store, ids) {
+  if (!ids.length) return [];
+  try {
+    return await store.within({'envsync.tombstones': 'check'}, async client => {
+      const {rows} = await client.query('SELECT project_id AS id FROM envsync_project_tombstones WHERE project_id = ANY($1::text[]) ORDER BY project_id', [ids]);
+      return rows.map(row => row.id);
+    });
+  } catch (error) {
+    if (['42P01', '42501'].includes(/** @type {any} */ (error)?.code)) return [];
+    throw error;
+  }
+}
+
+/**
+ * Takes the projects of the projects file that were deleted out of `projects`, so their credentials are refused, and
+ * returns the warning lines that name each. Projects not in the file are not affected.
+ * @param {Parameters<typeof tombstonedProjects>[0]} store
+ * @param {Map<string, any>} projects
+ * @returns {Promise<string[]>}
+ */
+export async function refuseDeletedProjects(store, projects) {
+  const gone = await tombstonedProjects(store, [...projects.keys()]);
+  for (const id of gone) projects.delete(id);
+  return gone.map(id => 'The projects file still lists project ' + id + ', which was deleted. Its credentials are refused and it is not brought back. Remove it from the file.');
 }

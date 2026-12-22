@@ -5,7 +5,7 @@ import {postgresKeys} from './access-keys.mjs';
 import {createAccounts, liveSubjects, postgresPeople} from './accounts.mjs';
 import {postgresFactors} from './factors.mjs';
 import {postgresPasskeys} from './passkeys.mjs';
-import {postgresDirectory, seedProjects} from './directory.mjs';
+import {postgresDirectory, refuseDeletedProjects, seedProjects} from './directory.mjs';
 import {postgresEnvironments} from './environments.mjs';
 import {postgresValues} from './values.mjs';
 import {postgresHandoffs} from './handoffs.mjs';
@@ -75,6 +75,8 @@ async function start() {
   // The key file seals authenticator secrets. Without one, accounts mode runs with authenticator setup off.
   const keyring = settings.accounts ? await prepareKeys(store, {path: process.env.ENVSYNC_KEYS_FILE ?? '', vault: settings.vault}) : null;
   if (settings.accounts && !keyring) console.log('EnvSync has no key file, so authenticator setup is off. Set ENVSYNC_KEYS_FILE to turn it on.');
+  // A project deleted from the dashboard stays deleted whatever the file still holds, with accounts on or off.
+  for (const line of await refuseDeletedProjects(store, projects)) console.warn('EnvSync warning: ' + line);
   // Projects in the file become projects in the database once, without credentials; see seedProjects.
   if (settings.accounts && projectsText) {
     const seeded = await seedProjects(store, projectDirectory(projectsText));
