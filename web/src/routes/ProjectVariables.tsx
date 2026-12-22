@@ -26,9 +26,9 @@ const filters: Record<string, (row: VariableRow) => boolean> = {
 
 /**
  * The matrix of variables by environment, from the project's variables route, and the evidence rail for the selected row.
- * The route answers in every mode, so this works without accounts too. The arrow keys move between rows.
+ * The route answers in every mode, so this works without accounts too. `scan` reads the names of an older report. The arrow keys move between rows.
  */
-export function ProjectVariables({project, selected}: {project: string; selected: string | null}) {
+export function ProjectVariables({project, selected, scan = null}: {project: string; selected: string | null; scan?: string | null}) {
   const {call} = useServices();
   const [view, setView] = useState<VariablesView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -38,11 +38,14 @@ export function ProjectVariables({project, selected}: {project: string; selected
 
   useEffect(() => {
     let current = true;
-    call<VariablesView>('GET', '/v1/projects/' + encodeURIComponent(project) + '/variables').then(
+    setView(null);
+    setProblem(null);
+    // `scan` is an older report chosen on Releases; without it the newest is read.
+    call<VariablesView>('GET', '/v1/projects/' + encodeURIComponent(project) + '/variables' + (scan ? '?scan=' + encodeURIComponent(scan) : '')).then(
       data => { if (current) setView(data); },
       error => { if (current) setProblem(explain(error)); });
     return () => { current = false; };
-  }, [call, project]);
+  }, [call, project, scan]);
 
   const environments = useMemo(() => inOrder(view?.environments ?? []), [view]);
   const items = view?.items ?? [];

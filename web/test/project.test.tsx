@@ -6,7 +6,7 @@ import {Project} from '../src/routes/Project';
 import type {Tab} from '../src/routes/Project';
 import {variablesOf} from '../src/routes/ProjectVariables';
 import {problem, withServices} from '../test-support/fake';
-import {projectServer, record, report} from '../test-support/project';
+import {projectServer, record, report, scans, variables} from '../test-support/project';
 
 function show(server: ReturnType<typeof projectServer>, tab: Tab = 'variables', selected: string | null = null, explicit = true) {
   render(withServices(<ToastProvider><Project id="billing" tab={tab} selected={selected} explicit={explicit} /></ToastProvider>, {fetch: server.fetch}));
@@ -197,4 +197,17 @@ test('an administrator sees who can open the project as avatars, counted once ea
   await screen.findByRole('heading', {name: /Billing/});
   assert.equal(document.querySelector('.people-stack'), null);
   assert.equal(server.paths().some(path => path.endsWith('/members')), false, 'people are not asked for when they cannot be listed');
+});
+
+test('choosing an older report on Releases also drives the Variables tab, which then reads that scan', async () => {
+  const server = projectServer({'GET /v1/projects/billing/variables?scan=s1': {...variables, scan: {id: 's1', receivedAt: scans[1]!.receivedAt, revision: scans[1]!.revision}, total: 1, items: [variables.items[2]!]}});
+  const view = (tab: Tab) => withServices(<ToastProvider><Project id="billing" tab={tab} selected={null} /></ToastProvider>, {fetch: server.fetch});
+  const {rerender} = render(view('releases'));
+  await screen.findByText('Published scans');
+  fireEvent.click(screen.getByRole('button', {name: 'Show the report of 111111111111'}));
+  await waitFor(() => assert.match(document.body.textContent ?? '', /1111111111.*On screen/));
+  rerender(view('variables'));
+  await waitFor(() => assert.ok(server.seen.some(item => item.path === '/v1/projects/billing/variables?scan=s1')));
+  await waitFor(() => assert.equal(screen.queryAllByText('DATABASE_URL').length, 0));
+  assert.ok(screen.getAllByText('SENTRY_DSN').length > 0);
 });

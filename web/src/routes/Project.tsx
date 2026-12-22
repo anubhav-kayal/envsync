@@ -158,7 +158,7 @@ export function Project({id, tab, explicit = true, selected, onRecord, focus}: {
         </>
       ) : problem ? null : <p className="muted">There is no scan to show evidence from yet.</p>}
       <GuardPolicy project={record.id} canEdit={['owner', 'administrator', 'maintainer'].includes(record.role)} /></> : null}
-      {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} /> : null}
+      {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} scan={scanId && scanId !== scans[0]?.id ? scanId : null} /> : null}
       {tab === 'values' && environments ? <ProjectValues project={record.id} environments={environments} reported={report ? reportedTargets(report) : []} selected={selected} canWrite={canWriteVault(record.role)} onChanged={reloadEnvironments} /> : null}
       {tab === 'values' && !environments && valuesProblem ? <Notice kind="error">{valuesProblem}</Notice> : null}
       {tab === 'values' && !environments && !valuesProblem ? <Notice kind="info">This server keeps no stored values.</Notice> : null}
