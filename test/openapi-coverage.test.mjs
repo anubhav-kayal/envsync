@@ -91,6 +91,22 @@ test('a path a hand router mentions is in the route table, so a hand-routed rout
   assert.deepEqual(unlisted, [], 'these paths are handled by hand but are not in src/server/route-table.mjs');
 });
 
+test('a regular expression a hand router matches paths with is for a route in the table, so a pattern-matched route cannot be added unlisted', () => {
+  const sample = route => route.split(' ')[1].replace('{project}', 'billing').replace('{environment}', 'production').replaceAll('{id}', '24a5fb33-3666-4d73-8dd1-81f5e46e30e8');
+  const listed = [...handRoutedRoutes, ...projectRoutes].map(sample);
+  const unlisted = [];
+  let seen = 0;
+  for (const file of ['accounts.mjs', 'oidc.mjs', 'invitation-join.mjs', 'server.mjs']) {
+    const code = readFileSync(new URL('../src/server/' + file, import.meta.url), 'utf8');
+    for (const [, source] of code.matchAll(/\/(\^\\\/(?:v1|auth)\\\/[^\n]*?\$)\/[a-z]*(?=[.,;) ])/g)) {
+      seen += 1;
+      if (!listed.some(path => new RegExp(source).test(path))) unlisted.push(file + ' /' + source + '/');
+    }
+  }
+  assert.ok(seen >= 8, 'the scan finds the routers\' patterns (' + seen + ')');
+  assert.deepEqual(unlisted, [], 'these patterns match no route in src/server/route-table.mjs');
+});
+
 test('the account router answers only the paths the table lists: a made-up neighbour is passed on, not answered', async () => {
   const {createAccounts} = await import('../src/server/accounts.mjs');
   const accounts = createAccounts({people: /** @type {any} */ ({}), sessions: /** @type {any} */ ({}), hasher: /** @type {any} */ ({}), limits: /** @type {any} */ ({}), origin: 'https://envsync.example.test', signup: false});
