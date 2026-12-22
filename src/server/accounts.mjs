@@ -1,6 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {addressBucket, clientAddress} from './client-address.mjs';
 import {bucketKey, reserve, rules} from './limits.mjs';
+import {handRoutedRoutes} from './route-table.mjs';
 import {codeDigest, normalizeCode} from './operator.mjs';
 import {acceptInvitation, invitationDigest, invitationUsable} from './invitations.mjs';
 import {claimOrganizations} from './organizations.mjs';
@@ -409,8 +410,11 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
     const name = typeof value === 'string' ? value.trim() : '';
     return [...name].length <= 100 && !/[\u0000-\u001f\u007f]/.test(name) ? name : null;
   };
-  const meRoutes = new Set(['GET /v1/me', 'PATCH /v1/me', 'PUT /v1/me/password', 'POST /v1/me/password', 'GET /v1/me/sessions', 'DELETE /v1/me/sessions',
-    'DELETE /v1/me/sessions/:id', 'POST /v1/me/identities/link', 'DELETE /v1/me/identities/:id', 'POST /v1/me/reauth']);
+  // The routes of the signed-in person's own account come from the route table that docs/openapi.yaml is held to, so a
+  // path the table lacks is never answered here. `{id}` in the table is `:id` below.
+  const meRoutes = new Set(handRoutedRoutes.filter(route => /^\S+ \/v1\/me(\/|$)/.test(route) && !route.endsWith('/projects')).map(route => route.replace('{id}', ':id')));
+  const mePaths = new Set([...meRoutes].map(route => route.split(' ')[1]));
+  const formPaths = new Set(handRoutedRoutes.filter(route => route.startsWith('POST /auth/')).map(route => route.split(' ')[1]));
   // Changes that need a recent sign-in: a stolen cookie must not be enough to take the account over.
   const needsRecent = new Set(['PUT /v1/me/password', 'POST /v1/me/password', 'POST /v1/me/identities/link', 'DELETE /v1/me/identities/:id']);
 
@@ -423,7 +427,7 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
     const path = url.pathname;
     const key = path.startsWith('/v1/me/sessions/') ? '/v1/me/sessions/:id'
       : path.startsWith('/v1/me/identities/') && path !== '/v1/me/identities/link' ? '/v1/me/identities/:id' : path;
-    if (!['/v1/me', '/v1/me/password', '/v1/me/sessions', '/v1/me/sessions/:id', '/v1/me/identities/link', '/v1/me/identities/:id', '/v1/me/reauth'].includes(key)) return false;
+    if (!mePaths.has(key)) return false;
     const refuse = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
     const route = request.method + ' ' + key;
     if (!meRoutes.has(route)) return refuse(405, 'Method not allowed', 'method'), true;
@@ -630,7 +634,7 @@ export function createAccounts({people, sessions, factors = undefined, hasher, l
         reply(response, 200, {email: waiting.email, name: waiting.name, verified: waiting.emailVerified});
         return true;
       }
-      if (request.method !== 'POST' || !['/auth/password', '/auth/register', '/auth/recover', '/auth/logout', '/auth/oidc/continue', '/auth/oidc/link', '/auth/oidc/start', '/auth/second', '/auth/second/passkey'].includes(path)) return false;
+      if (request.method !== 'POST' || !formPaths.has(path)) return false;
       const refuse = (status, title, code, headers = {}) => problem(response, status, title, headers, code);
       const busy = () => refuse(429, 'Too many sign-ins are being checked. Try again shortly.', 'busy', {'retry-after': '2'});
       const wait = seconds => refuse(429, 'Too many attempts', 'limited', {'retry-after': String(seconds)});

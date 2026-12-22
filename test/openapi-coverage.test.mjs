@@ -76,3 +76,29 @@ test('a route added to a runner appears in the served list, so an undocumented o
   assert.deepEqual(runner.routes.map(route => route.method + ' ' + route.pattern.test('/v1/made-up/x')), ['GET true']);
   assert.equal(documented().has('GET /v1/made-up/*'), false);
 });
+
+test('a path a hand router mentions is in the route table, so a hand-routed route cannot be added without being listed', () => {
+  const listed = [...handRoutedRoutes, ...projectRoutes].map(route => route.split(' ')[1].replaceAll(/\{[^}]+\}/g, ':id'));
+  const runners = servedByRunners().map(route => route.split(' ')[1]);
+  const unlisted = [];
+  for (const file of ['accounts.mjs', 'oidc.mjs', 'invitation-join.mjs', 'server.mjs']) {
+    const code = readFileSync(new URL('../src/server/' + file, import.meta.url), 'utf8').split('\n').filter(line => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
+    for (const [, path] of code.matchAll(/'(\/(?:v1|auth)\/[^'\s]*)'/g)) {
+      const known = listed.some(item => item === path || item.startsWith(path)) || runners.some(item => item.replaceAll('*', ':id') === path);
+      if (!known) unlisted.push(file + ' ' + path);
+    }
+  }
+  assert.deepEqual(unlisted, [], 'these paths are handled by hand but are not in src/server/route-table.mjs');
+});
+
+test('the account router answers only the paths the table lists: a made-up neighbour is passed on, not answered', async () => {
+  const {createAccounts} = await import('../src/server/accounts.mjs');
+  const accounts = createAccounts({people: /** @type {any} */ ({}), sessions: /** @type {any} */ ({}), hasher: /** @type {any} */ ({}), limits: /** @type {any} */ ({}), origin: 'https://envsync.example.test', signup: false});
+  const asked = [];
+  const call = (method, path) => accounts.route(/** @type {any} */ ({request: {method, headers: {}}, response: {}, url: new URL(path, 'http://localhost'), parseBody: async () => ({}),
+    reply: () => asked.push(path), problem: () => asked.push(path)}));
+  for (const [method, path] of [['GET', '/v1/me/made-up'], ['POST', '/auth/made-up'], ['GET', '/v1/auth/made-up']]) {
+    assert.equal(await call(method, path), false, method + ' ' + path);
+  }
+  assert.deepEqual(asked, []);
+});
