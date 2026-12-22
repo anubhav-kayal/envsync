@@ -31,7 +31,7 @@ test('handoffs are listed with a shape and a word for each state, and only a rea
 
 test('an empty list and a failed list say so in words', async () => {
   showCard(fakeServer({'GET /v1/me/handoffs': {items: []}}));
-  assert.ok(await screen.findByText('No handoffs yet.'));
+  assert.ok(await screen.findByText('No handoffs yet'));
   cleanup();
   showCard(fakeServer({'GET /v1/me/handoffs': problem(500, 'The list could not be read')}));
   assert.ok(await screen.findByText(/could not be read/));
@@ -42,7 +42,7 @@ test('making a handoff seals the text in the browser, sends only the sealed form
   const server = fakeServer({'GET /v1/me/handoffs': {items: []}, 'POST /v1/handoffs': {id: 'h9', token, expiresAt: '2026-12-21T19:00:00Z', singleOpen: true}});
   showCard(server);
   const card = await screen.findByRole('region', {name: 'Handoffs'});
-  await within(card).findByText('No handoffs yet.');
+  await within(card).findByText('No handoffs yet');
   fireEvent.click(within(card).getByRole('button', {name: 'Share a handoff'}));
   const sheet = screen.getByRole('dialog', {name: 'Share a handoff'});
   assert.match(sheet.textContent ?? '', /Anyone who has the link can read this, as often as they like\. EnvSync erases it in 1 hour from now\./);
@@ -70,7 +70,7 @@ test('a signed-out or refused list says so, and a refused make says why and show
   const server = fakeServer({'GET /v1/me/handoffs': {items: []}, 'POST /v1/handoffs': problem(409, 'You have as many live handoffs as one may have. Withdraw one first', 'handoff_limit')});
   showCard(server);
   const card = await screen.findByRole('region', {name: 'Handoffs'});
-  await within(card).findByText('No handoffs yet.');
+  await within(card).findByText('No handoffs yet');
   fireEvent.click(within(card).getByRole('button', {name: 'Share a handoff'}));
   const sheet = screen.getByRole('dialog', {name: 'Share a handoff'});
   fireEvent.change(within(sheet).getByLabelText('Text to share'), {target: {value: 'one secret ' + canary}});

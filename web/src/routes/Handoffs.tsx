@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useState} from 'react';
 import {explain, when} from '../api';
+import {Empty} from '../components/Empty';
 import {Button} from '../components/Button';
 import {Area, Choices, Select} from '../components/Field';
 import {Notice} from '../components/Form';
@@ -73,7 +74,7 @@ export function Handoffs() {
               );
             })}
           </ul>
-        ) : items ? <p className="plain">No handoffs yet.</p> : error ? null : <p role="status" className="muted">Loading…</p>}
+        ) : items ? <Empty title="No handoffs yet">A handoff is a link that opens a set of values once. Make one with Share a handoff.</Empty> : error ? null : <p role="status" className="muted">Loading…</p>}
       </div>
       <SheetForm open={making} title="Share a handoff" submit="Make link" busy="Sealing…"
         purpose={'Anyone who has the link can read this' + (once ? ', once' : ', as often as they like') + '. EnvSync erases it in ' + words + ' from now.'}

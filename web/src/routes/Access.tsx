@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useState} from 'react';
 import {explain, roleName} from '../api';
+import {Empty} from '../components/Empty';
 import {Button} from '../components/Button';
 import {Select} from '../components/Field';
 import {ConfirmSheet} from '../components/ConfirmSheet';
@@ -127,7 +128,7 @@ export function Access({project, onChanged}: {project: ProjectRecord; onChanged:
         <section className="card" aria-label={'Who can reach ' + project.name}>
           <h3>Who can reach it</h3>
           <div className="body">
-            {people.reaching.length ? null : <p className="plain">Nobody reaches this project yet. The owner and administrators of the organization always do.</p>}
+            {people.reaching.length ? null : <Empty title="Nobody reaches this project yet">The owner and administrators of the organization always do.</Empty>}
             <ul className="plist-body">
               {people.reaching.map(item => (
                 <PersonRow key={item.userId} name={item.name} email={item.email}>
