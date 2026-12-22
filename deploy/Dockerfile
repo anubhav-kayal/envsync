@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY scripts/build-web.mjs ./scripts/build-web.mjs
+# The dashboard imports a few shared modules from src (the dotenv reader, the handoff envelope, the vault limits).
+COPY src ./src
 COPY web ./web
 RUN node scripts/build-web.mjs
 
