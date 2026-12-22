@@ -58,7 +58,7 @@ export function Keys({project, title, purpose}: {project?: string; title: string
   const label = title.toLowerCase();
   return (
     <section className="card" aria-label={title}>
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       <div className="body">
         <p className="plain">{purpose}</p>
         {shown ? <KeyOnce label="Access key" value={shown} onDone={() => setShown(null)} /> : null}

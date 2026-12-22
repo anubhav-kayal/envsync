@@ -80,7 +80,7 @@ export function Connect({oidc, signedInProjects, status, busy, onConnect, onOpen
   }
   return (
     <section className="card connect" id="connection" aria-labelledby="connect-title">
-      <h3 id="connect-title">Connect a project</h3>
+      <h2 id="connect-title">Connect a project</h2>
       <div className="body">
         <p className="plain">Enter the project ID and reader token from your EnvSync administrator. Reports appear here after a scan is published.</p>
         <form className="stack-form" onSubmit={submit}>

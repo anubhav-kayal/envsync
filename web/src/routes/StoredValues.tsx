@@ -174,7 +174,7 @@ export function StoredValues({project, env, canWrite = false, onSaved}: {project
   return (
     <section className="values" aria-label={'Values in ' + env.name} onKeyDown={keys}>
       <div className="stored-head">
-        <h3>{env.name}</h3>
+        <h2>{env.name}</h2>
         <span className="rowx">
           {shown.length ? <Button small onClick={forget}>Hide all</Button> : null}
           {list?.length ? <Button small disabled={busy === '*'} onClick={() => void copyAll()}>Copy all</Button> : null}

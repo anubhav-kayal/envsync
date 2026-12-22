@@ -63,7 +63,7 @@ export function Invitations({org}: {org: Organization}) {
 
   return (
     <section className="card" aria-labelledby="people-invitations">
-      <h3 id="people-invitations">Invitations</h3>
+      <h2 id="people-invitations">Invitations</h2>
       <div className="body">
         {link ? <KeyOnce label="Invitation link" value={link} onDone={() => setLink(null)} /> : null}
         {error ? <Notice kind="error">{error}</Notice> : null}

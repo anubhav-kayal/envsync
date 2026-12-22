@@ -100,7 +100,7 @@ export function Factors() {
   if (!status && !error) return null;
   return (
     <section className="card" aria-labelledby="account-factors">
-      <h3 id="account-factors">Second step at sign-in</h3>
+      <h2 id="account-factors">Second step at sign-in</h2>
       <div className="body">
         {error ? <Notice kind="error">{error}</Notice> : null}
         {status && !status.available ? <Notice kind="info">Authenticator setup is off on this server. Ask your administrator to set a key file, then come back.</Notice> : null}

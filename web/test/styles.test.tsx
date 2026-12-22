@@ -12,7 +12,7 @@ test('a checkbox in a group of choices keeps its own width, so its label sits be
 test('a card whose head holds a title and an action has its own padding, rule and title type', async () => {
   const css = await readFile('web/src/styles/pages.css', 'utf8');
   assert.match(css, /\.card > \.card-head \{[^}]*padding: 10px 18px;[^}]*border-bottom/);
-  assert.match(css, /\.card-head h3 \{[^}]*text-transform: uppercase;/);
+  assert.match(css, /\.card-head h2 \{[^}]*text-transform: uppercase;/);
 });
 
 test('a long key name wraps inside its row instead of widening the page at 375px', async () => {

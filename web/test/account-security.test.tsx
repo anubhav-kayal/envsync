@@ -24,7 +24,7 @@ test('the account page shows the person\'s own security record with what happene
 test('a server without the record shows no card and no error', async () => {
   const server = fakeServer(base);
   render(withServices(<ToastProvider><Account /></ToastProvider>, {fetch: server.fetch}));
-  await screen.findByRole('heading', {level: 3, name: 'You'});
+  await screen.findByRole('heading', {level: 2, name: 'You'});
   await waitFor(() => assert.ok(server.paths().includes('GET /v1/me/security?limit=1')));
   assert.equal(screen.queryByRole('region', {name: 'Security record'}), null);
   assert.equal(screen.queryByRole('alert'), null);

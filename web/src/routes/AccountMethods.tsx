@@ -70,7 +70,7 @@ export function Methods({account, reload}: {account: Me; reload: () => void}) {
   }
   return (
     <section className="card" aria-labelledby="account-methods">
-      <h3 id="account-methods">Ways to sign in</h3>
+      <h2 id="account-methods">Ways to sign in</h2>
       <div className="body">
         <ul className="arows">
           <li><span className="who2"><b>Password</b></span><State kind={account.hasPassword ? 'ok' : 'unk'}>{account.hasPassword ? 'Set' : 'Not set'}</State></li>

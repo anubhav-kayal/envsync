@@ -48,7 +48,7 @@ function WorkspaceCard({space, people}: {space: Workspace; people: readonly Memb
   const chosen = free.find(person => person.userId === who)?.userId ?? free[0]?.userId ?? '';
   return (
     <section className="card" aria-labelledby={'ws-' + space.id}>
-      <h3 id={'ws-' + space.id}>{space.name}</h3>
+      <h2 id={'ws-' + space.id}>{space.name}</h2>
       <div className="body">
         {error ? <Notice kind="error">{error}</Notice> : null}
         {members && members.length ? (
@@ -58,7 +58,7 @@ function WorkspaceCard({space, people}: {space: Workspace; people: readonly Memb
                 <span className="role">
                   <Select label="" name="role" aria-label={'Role of ' + name(member) + ' in ' + space.name} value={member.role} options={roleOptions}
                     onChange={event => void change('PUT', member.userId, {role: event.target.value}, name(member) + ' is now ' + roleName(event.target.value).toLowerCase() + ' in ' + space.name + '.')} />
-                  <Button small variant="danger" aria-label={'Take ' + name(member) + ' out of ' + space.name}
+                  <Button small variant="danger" aria-label={'Remove ' + name(member) + ' from ' + space.name}
                     onClick={() => void change('DELETE', member.userId, undefined, name(member) + ' is out of ' + space.name + '.')}>Remove</Button>
                 </span>
               </PersonRow>

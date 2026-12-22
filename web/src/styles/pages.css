@@ -16,7 +16,7 @@
 
 /* ---------- the invitation ---------- */
 .offer { position: relative; margin-top: 8px; padding: 18px 20px; max-width: 560px; border: 1px solid #1f2735; border-radius: 12px; background: #111723; color: #e9edf4; }
-.offer h2 { margin: 0 0 8px; font: 600 11.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: #6b7588; }
+.offer h2 { margin: 0 0 8px; font: 600 11.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: #98a3b8; }
 .offer h2:focus { outline: none; }
 .offer-line { margin: 0 0 6px; font-size: 16px; }
 .offer-hint { margin: 0; color: #9aa4b5; font-size: 13px; }
@@ -109,8 +109,8 @@ a.who:hover .name { text-decoration: underline; text-underline-offset: 3px; }
 .card .plist-body .person:first-child { border-top: 0; }
 .card-head { display: flex; align-items: center; gap: 10px; }
 .card > .card-head { padding: 10px 18px; min-height: 48px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.card-head h3 { flex: 1; margin: 0; font: 600 11.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.card-head h3 a { color: var(--ink); }
+.card-head h2 { flex: 1; margin: 0; font: 600 11.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.card-head h2 a { color: var(--ink); }
 @media (max-width: 900px) { .filter-row { grid-template-columns: 1fr 1fr; } .person .role { grid-column: 2; justify-content: flex-start; } }
 .matrix .mrow { grid-template-columns: minmax(220px, 1.5fr) repeat(var(--cols, 3), minmax(120px, 1fr)); }
 .matrix .none { margin: 0; padding: 18px 16px; color: var(--muted); }

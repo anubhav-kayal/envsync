@@ -52,7 +52,7 @@ export function Handoffs() {
   const words = lifetimes.find(option => option.value === lifetime)?.label ?? '';
   return (
     <section className="card" aria-label="Handoffs">
-      <h3>Handoffs</h3>
+      <h2>Handoffs</h2>
       <div className="body">
         <p className="plain">Share a short text, such as one secret, through a link that ends. It is sealed in your browser, so EnvSync cannot read it, and the key is in the link after the # sign.</p>
         {shown ? <KeyOnce label="Handoff link" value={shown} onDone={() => setShown(null)} /> : null}

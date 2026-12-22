@@ -142,13 +142,13 @@ export function Project({id, tab, explicit = true, selected, onRecord, focus}: {
         <>
           <div className="report-grid">
             <section className="card" aria-labelledby="required-title">
-              <h3 id="required-title">Required configuration</h3>
+              <h2 id="required-title">Required configuration</h2>
               <Checks checks={report.checks} selected={row} onSelect={setRow} />
             </section>
             {check ? <Evidence check={check} /> : null}
           </div>
           <section className="report-section card" aria-labelledby="findings-title">
-            <h3 id="findings-title">Findings</h3>
+            <h2 id="findings-title">Findings</h2>
             <div className="body"><ul className="findings">
               {report.findings.length
                 ? report.findings.map((finding, index) => <li key={index}>{[finding.rule.replaceAll('-', ' '), finding.key, finding.target].filter(Boolean).join(' · ')}</li>)

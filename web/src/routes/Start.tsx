@@ -20,7 +20,7 @@ export function Start() {
       <div className="head"><div><h1>Start or join</h1><p>You are not in an organization yet.</p></div></div>
       <div className="start-grid">
         <section className="card" aria-labelledby="start-organization">
-          <h3 id="start-organization">Start an organization</h3>
+          <h2 id="start-organization">Start an organization</h2>
           <div className="body">
             <p className="plain">An organization holds your workspaces and projects. You become its owner.</p>
             <Form label="Create organization" busy="Creating…" run={async () => {
@@ -33,7 +33,7 @@ export function Start() {
           </div>
         </section>
         <section className="card" aria-labelledby="join-organization">
-          <h3 id="join-organization">Join with an invitation</h3>
+          <h2 id="join-organization">Join with an invitation</h2>
           <div className="body">
             <p className="plain">Paste the code or the link someone in the organization gave you.</p>
             <Form label="Join" busy="Joining…" settle={() => setCode('')} run={async () => {
