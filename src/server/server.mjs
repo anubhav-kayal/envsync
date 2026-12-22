@@ -307,7 +307,11 @@ export function application({
       if (variables) {
         const filter = parseVariableQuery(url.searchParams);
         if (!filter) return problem(response, 400, 'Invalid variables filter');
-        const [scan, inventories, stored] = await Promise.all([store.latestScan(project), store.latestInventories(project), vault?.environments.stored(project)]);
+        // `scan` is the id of an older report to read the names from, in place of the newest; the inventories stay the newest.
+        const scanId = url.searchParams.get('scan');
+        if (scanId !== null && !uuid.test(scanId)) return problem(response, 400, 'Invalid variables filter');
+        const [scan, inventories, stored] = await Promise.all([scanId === null ? store.latestScan(project) : store.scanById(project, scanId), store.latestInventories(project), vault?.environments.stored(project)]);
+        if (scanId !== null && !scan) return problem(response, 404, 'Scan not found');
         return reply(response, 200, projectVariables({scan, inventories, stored, filter}));
       }
       if (audit) return reply(response, 200, {items: await store.audit(project)});

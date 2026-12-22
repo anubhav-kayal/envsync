@@ -67,3 +67,22 @@ test('a project with no report has no names and no scan', async () => {
   assert.equal(status, 200);
   assert.deepEqual(body, {scan: null, environments: [], olderCli: false, total: 0, items: []});
 });
+
+test('the variables of an older report are read with scan=<id>, and a wrong or unknown id is refused', async () => {
+  const reader = 'r'.repeat(32);
+  const older = '11111111-1111-4111-8111-111111111111';
+  const oldScan = {id: older, receivedAt: fresh, payload: {...scan.payload, revision: 'b'.repeat(40), checks: [check('web/production', 'OLD_ONLY', 'present')]}};
+  const server = application({
+    projects: new Map([['billing', {reader, writer: 'w'.repeat(32)}]]),
+    store: {latestScan: async () => scan, latestInventories: async () => [], scanById: async (project, id) => project === 'billing' && id === older ? oldScan : null},
+  });
+  const newest = await call(server, '/v1/projects/billing/variables', reader);
+  assert.deepEqual(newest.body.items.map(row => row.key), ['DATABASE_URL', 'PORT']);
+  const {status, body} = await call(server, '/v1/projects/billing/variables?scan=' + older, reader);
+  assert.equal(status, 200);
+  assert.deepEqual(body.items.map(row => row.key), ['OLD_ONLY']);
+  assert.equal(body.scan.id, older);
+  assert.equal(body.scan.revision, 'b'.repeat(40));
+  assert.equal((await call(server, '/v1/projects/billing/variables?scan=not-an-id', reader)).status, 400);
+  assert.equal((await call(server, '/v1/projects/billing/variables?scan=22222222-2222-4222-8222-222222222222', reader)).status, 404);
+});

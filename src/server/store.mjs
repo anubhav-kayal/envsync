@@ -399,6 +399,13 @@ export function postgresStore(pool) {
       `, [project]);
       return rows[0] ?? null;
     },
+    /** One report of the project by id, in the shape latestScan answers, or null. */
+    async scanById(project, id) {
+      const {rows} = await scoped(project, `
+        SELECT id, received_at AS "receivedAt", payload FROM envsync_scans WHERE project = $1 AND id = $2
+      `, [project, id]);
+      return rows[0] ?? null;
+    },
     /**
      * The newest report of the project when one of its checks or findings has a name containing `needle` (already lower case),
      * otherwise null. The name is looked for in the database, so a report that does not mention it is never sent here to be read.
