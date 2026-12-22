@@ -15,6 +15,7 @@ import {hrefFor, navigate} from '../router';
 import {useServices} from '../services';
 import type {Organization, Project, Report, Workspace} from '../types';
 import {NewProject, NewWorkspace, ProjectRow, canAdd, summarize} from './DirectoryParts';
+import type {ProjectCrowd} from './DirectoryParts';
 import type {Row} from './DirectoryParts';
 import {DeleteOrganization, OrganizationSettings} from './OrganizationSettings';
 import {Start} from './Start';
@@ -52,6 +53,7 @@ export function Directory({address, onOrganization}: {address: string | null; on
   const [sheet, setSheet] = useState<{kind: 'project'; workspaceId: string | null} | {kind: 'workspace'} | {kind: 'settings'} | {kind: 'delete'} | {kind: 'space'; workspace: Workspace} | {kind: 'delete-space'; workspace: Workspace} | null>(null);
   const [version, setVersion] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(() => storage.read(dismissedKey));
+  const [crowd, setCrowd] = useState<Record<string, ProjectCrowd>>({});
   const heading = useRef<HTMLHeadingElement>(null);
   const reload = useCallback(() => setVersion(value => value + 1), []);
   const announce = useRef(onOrganization);
@@ -115,6 +117,15 @@ export function Directory({address, onOrganization}: {address: string | null; on
   useEffect(() => {
     if (ready) heading.current?.focus();
   }, [ready, address]);
+  // Who can open each project, for the avatars. Read after the rows are drawn, and left out when it cannot be read.
+  useEffect(() => {
+    if (!ready) return;
+    let current = true;
+    call<{items: (ProjectCrowd & {project: string})[]}>('GET', '/v1/me/project-people').then(
+      ({items}) => { if (current) setCrowd(Object.fromEntries(items.map(item => [item.project, {names: item.names, count: item.count}]))); },
+      () => {});
+    return () => { current = false; };
+  }, [call, ready, version]);
 
   if (loaded.state === 'loading') return <><div className="head"><div><h1>Projects</h1><p role="status">Loading…</p></div></div></>;
   if (loaded.state === 'error') return <><div className="head"><div><h1>Projects</h1></div></div><Notice kind="error">{loaded.message}</Notice></>;
@@ -172,7 +183,7 @@ export function Directory({address, onOrganization}: {address: string | null; on
               {canAdd(item.workspace.role) ? <Button small className="right" onClick={() => setSheet({kind: 'project', workspaceId: item.workspace.id})}>Add project</Button> : null}
             </div>
             <div className="plist">
-              {shown.length ? shown.map(row => <ProjectRow key={row.project.id} row={row} />) : <p className="none">No projects here yet.</p>}
+              {shown.length ? shown.map(row => <ProjectRow key={row.project.id} row={row} crowd={crowd[row.project.id]} />) : <p className="none">No projects here yet.</p>}
             </div>
           </section>
         );

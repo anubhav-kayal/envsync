@@ -46,9 +46,9 @@ const singleQuoted = /^'([^']*)'(?:[^\S\n]*#.*)?$/;
 const backticked = /^`([^`]*)`(?:[^\S\n]*#.*)?$/;
 
 // Returns undefined for syntax whose value would depend on the shell or loader.
-function dotenvValue(raw) {
+function dotenvValue(raw, backticks) {
   if (raw.startsWith("'")) return singleQuoted.exec(raw)?.[1];
-  if (raw.startsWith('`')) return backticked.exec(raw)?.[1];
+  if (backticks && raw.startsWith('`')) return backticked.exec(raw)?.[1];
   if (raw.startsWith('"')) {
     const quoted = doubleQuoted.exec(raw);
     if (!quoted) return;
@@ -68,12 +68,14 @@ function dotenvValue(raw) {
  * Reads dotenv text. A quoted value may run over several lines. A line whose value depends on the shell (`$NAME`, an
  * unknown escape, an unclosed quote) is reported, not guessed. With `flagHash`, an unquoted `#` that no space
  * separates from the value (`a#b`) is reported as `unquoted-hash`, because loaders differ on whether it starts a comment.
- * Findings carry line numbers and names, never values.
+ * Findings carry line numbers and names, never values. A backtick-quoted value is read literally only with `backticks`
+ * (what `quoteDotenv` writes for a few values, so the vault's own files and the dashboard import turn it on); without it
+ * such a line is reported like any ambiguous one, as in a loader that does not know backticks.
  * @param {string} text
- * @param {{flagHash?: boolean}} [options]
+ * @param {{flagHash?: boolean, backticks?: boolean}} [options]
  * @returns {{values: Map<string, string>, findings: {rule: string, key?: string, line: number}[]}}
  */
-export function parseDotenv(text, {flagHash = false} = {}) {
+export function parseDotenv(text, {flagHash = false, backticks = false} = {}) {
   /** @type {Map<string, string>} */
   const values = new Map();
   const findings = [];
@@ -84,7 +86,7 @@ export function parseDotenv(text, {flagHash = false} = {}) {
     const match = /^\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*([\s\S]*)$/.exec(line);
     let raw = match ? (match[2] ?? '').trimEnd() : '';
     const start = index;
-    const structure = raw.startsWith('"') ? doubleQuoted : raw.startsWith("'") ? singleQuoted : raw.startsWith('`') ? backticked : undefined;
+    const structure = raw.startsWith('"') ? doubleQuoted : raw.startsWith("'") ? singleQuoted : backticks && raw.startsWith('`') ? backticked : undefined;
     if (match && structure && !structure.test(raw)) {
       let joined = match[2] ?? '';
       for (let next = index + 1; next < lines.length; next++) {
@@ -96,7 +98,7 @@ export function parseDotenv(text, {flagHash = false} = {}) {
         }
       }
     }
-    const value = match ? dotenvValue(raw) : undefined;
+    const value = match ? dotenvValue(raw, backticks) : undefined;
     if (match === null || value === undefined) {
       findings.push({rule: 'unsupported-dotenv-line', ...(match && {key: match[1]}), line: start + 1});
       continue;

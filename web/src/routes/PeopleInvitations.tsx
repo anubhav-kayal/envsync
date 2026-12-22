@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useState} from 'react';
 import {explain, roleName, when} from '../api';
+import {Empty} from '../components/Empty';
 import {Button} from '../components/Button';
 import {Field, Select} from '../components/Field';
 import {Notice} from '../components/Form';
@@ -62,7 +63,7 @@ export function Invitations({org}: {org: Organization}) {
 
   return (
     <section className="card" aria-labelledby="people-invitations">
-      <h3 id="people-invitations">Invitations</h3>
+      <h2 id="people-invitations">Invitations</h2>
       <div className="body">
         {link ? <KeyOnce label="Invitation link" value={link} onDone={() => setLink(null)} /> : null}
         {error ? <Notice kind="error">{error}</Notice> : null}
@@ -84,7 +85,7 @@ export function Invitations({org}: {org: Organization}) {
               );
             })}
           </ul>
-        ) : items ? <p className="plain">No invitations yet.</p> : error ? null : <p role="status" className="muted">Loading…</p>}
+        ) : items ? <Empty title="No invitations yet">Make an invitation to bring someone in with a link.</Empty> : error ? null : <p role="status" className="muted">Loading…</p>}
       </div>
       <SheetForm open={making} title="Make an invitation" purpose="Anyone with the link can join, until it is used up, expires or you revoke it." submit="Make invitation" busy="Making…"
         onClose={() => setMaking(false)} onDone={() => setMaking(false)}

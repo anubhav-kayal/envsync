@@ -72,12 +72,12 @@ export function postgresProjects(store, newId = projectIdFrom) {
     /** One project the person can open. */
     get: (userId, id) => inProject(userId, id, null, async (_client, {project, role}) => ({decision: 'allow', item: shape(project, role)})),
 
-    /** Makes a project in a workspace. Its id is made from its name, and is never one the projects file has used. */
+    /** Makes a project in a workspace. Its id is made from its name, and is never one the projects file has used or a deleted project had. */
     create: (userId, workspace, {name, description}, from = null) => inWorkspace(userId, workspace, 'project.write', async (client, {space, role, actor}) => {
       let id = newId(name);
       for (;;) {
         await client.query("SELECT set_config('envsync.project', $1, true)", [id]);
-        const {rowCount} = await client.query('SELECT 1 FROM envsync_projects WHERE id = $1 UNION ALL SELECT 1 FROM envsync_seeded_projects WHERE file_project_id = $1', [id]);
+        const {rowCount} = await client.query('SELECT 1 FROM envsync_projects WHERE id = $1 UNION ALL SELECT 1 FROM envsync_seeded_projects WHERE file_project_id = $1 UNION ALL SELECT 1 FROM envsync_project_tombstones WHERE project_id = $1', [id]);
         if (!rowCount) break;
         id = newId(name);
       }

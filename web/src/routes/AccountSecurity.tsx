@@ -17,7 +17,7 @@ export function SecurityRecord() {
   if (!present) return null;
   return (
     <section className="card" aria-labelledby="account-security">
-      <h3 id="account-security">Security record</h3>
+      <h2 id="account-security">Security record</h2>
       <div className="body">
         <p className="plain">What happened to your account: keys you made or revoked, and any reset of your second factors. Only you see this.</p>
         <Activity base="/v1/me/security" file="security-record.csv" label="Security events" />

@@ -50,6 +50,8 @@ export const rules = {
   createEnvironment: {max: 30, window: 3600, block: 900},
   // A search reads many reports, so each is counted per person, a minute at a time.
   find: {max: 120, window: 60, block: 60},
+  // The avatar stacks of the directory: one read of who can open each project, counted per person.
+  projectPeople: {max: 60, window: 60, block: 60},
 };
 
 /**

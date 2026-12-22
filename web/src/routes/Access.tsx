@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useState} from 'react';
 import {explain, roleName} from '../api';
+import {Empty} from '../components/Empty';
 import {Button} from '../components/Button';
 import {Select} from '../components/Field';
 import {ConfirmSheet} from '../components/ConfirmSheet';
@@ -101,7 +102,7 @@ export function Access({project, onChanged}: {project: ProjectRecord; onChanged:
     return (
       <div className="stack-page">
         <section className="card" aria-labelledby="access-title">
-          <h3 id="access-title">Access to {project.name}</h3>
+          <h2 id="access-title">Access to {project.name}</h2>
           <div className="body">{state}<p className="plain">Your role here is <strong>{roleName(project.role)}</strong>. Only administrators see who else has access.</p></div>
         </section>
         {keys}
@@ -112,7 +113,7 @@ export function Access({project, onChanged}: {project: ProjectRecord; onChanged:
   return (
     <div className="stack-page">
       <section className="card" aria-labelledby="access-title">
-        <h3 id="access-title">Access to {project.name}</h3>
+        <h2 id="access-title">Access to {project.name}</h2>
         <div className="body">
           {state}
           {error ? <Notice kind="error">{error}</Notice> : null}
@@ -125,9 +126,9 @@ export function Access({project, onChanged}: {project: ProjectRecord; onChanged:
       </section>
       {people ? (
         <section className="card" aria-label={'Who can reach ' + project.name}>
-          <h3>Who can reach it</h3>
+          <h2>Who can reach it</h2>
           <div className="body">
-            {people.reaching.length ? null : <p className="plain">Nobody reaches this project yet. The owner and administrators of the organization always do.</p>}
+            {people.reaching.length ? null : <Empty title="Nobody reaches this project yet">The owner and administrators of the organization always do.</Empty>}
             <ul className="plist-body">
               {people.reaching.map(item => (
                 <PersonRow key={item.userId} name={item.name} email={item.email}>
@@ -136,14 +137,14 @@ export function Access({project, onChanged}: {project: ProjectRecord; onChanged:
                     <State kind="ok">Names and readiness</State>
                     <State kind={item.values ? 'stored' : 'unk'}>{item.values ? 'Stored values' : 'No stored values'}</State>
                     {project.restricted && people.listed.has(item.userId)
-                      ? <Button small aria-label={'Take ' + person(item) + ' off this project'} onClick={() => void change(base + '/people/' + encodeURIComponent(item.userId), 'DELETE', undefined, person(item) + ' is off this project.')}>Take off</Button> : null}
+                      ? <Button small aria-label={'Take off ' + person(item) + ' from this project'} onClick={() => void change(base + '/people/' + encodeURIComponent(item.userId), 'DELETE', undefined, person(item) + ' is off this project.')}>Take off</Button> : null}
                   </span>
                 </PersonRow>
               ))}
             </ul>
             {people.waiting.length ? (
               <>
-                <h4 className="part-title">In the workspace, not listed</h4>
+                <h3 className="part-title">In the workspace, not listed</h3>
                 <ul className="plist-body">
                   {people.waiting.map(item => (
                     <PersonRow key={item.userId} name={item.name} email={item.email}>

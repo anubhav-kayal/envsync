@@ -40,7 +40,7 @@ test('every quoting branch is chosen as documented, and every value reads back u
   for (const [label, value, form] of branches) {
     assert.equal(quoteDotenv(value), form, label);
     assert.deepEqual(parseEnv('K=' + form), {K: value}, label + ' through util.parseEnv');
-    assert.deepEqual([...parseDotenv('K=' + form).values], [['K', value]], label + ' through parseDotenv');
+    assert.deepEqual([...parseDotenv('K=' + form, {backticks: true}).values], [['K', value]], label + ' through parseDotenv');
   }
 });
 
@@ -49,7 +49,7 @@ test('a whole file of every branch reads back unchanged, with names that carry d
   const text = formatDotenv(entries);
   // Node returns the names in its own order, so the order is checked through parseDotenv below.
   assert.deepEqual(parseEnv(text), Object.fromEntries(entries));
-  const {values, findings} = parseDotenv(text);
+  const {values, findings} = parseDotenv(text, {backticks: true});
   assert.deepEqual(findings, []);
   assert.deepEqual([...values], entries);
 });
@@ -77,6 +77,6 @@ test('a value no single form carries stays exact for parseDotenv, and Node reads
 });
 
 test('the reader takes a backtick value literally, and reports an unclosed one', () => {
-  assert.deepEqual([...parseDotenv('A=`x "y" $Z`\n').values], [['A', 'x "y" $Z']]);
-  assert.equal(parseDotenv('A=`open\n').findings[0]?.rule, 'unsupported-dotenv-line');
+  assert.deepEqual([...parseDotenv('A=`x "y" $Z`\n', {backticks: true}).values], [['A', 'x "y" $Z']]);
+  assert.equal(parseDotenv('A=`open\n', {backticks: true}).findings[0]?.rule, 'unsupported-dotenv-line');
 });

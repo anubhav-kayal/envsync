@@ -58,7 +58,7 @@ function WorkspaceCard({space, people}: {space: Workspace; people: readonly Memb
                 <span className="role">
                   <Select label="" name="role" aria-label={'Role of ' + name(member) + ' in ' + space.name} value={member.role} options={roleOptions}
                     onChange={event => void change('PUT', member.userId, {role: event.target.value}, name(member) + ' is now ' + roleName(event.target.value).toLowerCase() + ' in ' + space.name + '.')} />
-                  <Button small variant="danger" aria-label={'Take ' + name(member) + ' out of ' + space.name}
+                  <Button small variant="danger" aria-label={'Remove ' + name(member) + ' from ' + space.name}
                     onClick={() => void change('DELETE', member.userId, undefined, name(member) + ' is out of ' + space.name + '.')}>Remove</Button>
                 </span>
               </PersonRow>

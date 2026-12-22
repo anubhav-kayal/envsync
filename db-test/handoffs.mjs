@@ -37,6 +37,17 @@ test('a handoff stores a digest and ciphertext only, and the token is not in the
   assert.equal(activity.includes(item.token) || activity.includes(sealed), false, 'activity holds neither');
 });
 
+test('a handoff made with an access key records the key beside the person, and one made by hand names no key', async () => {
+  const withKey = await handoffs.create('u-ola', input(), {id: 'key-1', name: 'Deploy laptop'});
+  const by = await handoffs.create('u-ola', input());
+  const row = async id => (await db.admin.query("SELECT actor_kind, actor_label, detail FROM envsync_activity WHERE action = 'handoff.created' AND subject_id = $1", [id])).rows[0];
+  const keyed = await row(withKey.item.id);
+  assert.equal(keyed.actor_kind, 'person');
+  assert.equal(keyed.actor_label, 'Ola Owner');
+  assert.deepEqual(keyed.detail.key, {id: 'key-1', name: 'Deploy laptop'});
+  assert.equal('key' in (await row(by.item.id)).detail, false);
+});
+
 test('a single-open handoff opens once under concurrency, and the payload is erased', async () => {
   const {item} = await handoffs.create('u-ola', input({singleOpen: true}));
   const results = await Promise.all(Array.from({length: 12}, () => handoffs.open(item.token)));

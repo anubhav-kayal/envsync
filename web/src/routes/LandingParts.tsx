@@ -34,10 +34,12 @@ export function HeroCheck() {
           </div>
         );
       })}
-      <div className={'verdict-line ' + (fixed ? 'ok' : 'miss')} role="status" aria-live="polite">
-        {fixed
-          ? <p><State kind="ok">Guard passed.</State> Every required variable is in production. Staging differs in two values: worth a look, not a blocker.</p>
-          : <p><State kind="miss">Guard blocked the deploy.</State> <code>PAYMENT_API_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code> are required in production and missing.</p>}
+      <div className={'verdict-line ' + (fixed ? 'ok' : 'miss')}>
+        <div role="status" aria-live="polite">
+          {fixed
+            ? <p><State kind="ok">Guard passed.</State> Every required variable is in production. Staging differs in two values: worth a look, not a blocker.</p>
+            : <p><State kind="miss">Guard blocked the deploy.</State> <code>PAYMENT_API_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code> are required in production and missing.</p>}
+        </div>
         <button type="button" className="btn sm" aria-pressed={fixed} onClick={() => setFixed(value => !value)}>
           {fixed ? 'Show the blocked deploy again' : 'Add the two variables and check again'}
         </button>
@@ -46,7 +48,7 @@ export function HeroCheck() {
   );
 }
 
-/** A terminal with a command and what EnvSync printed for it. The output is copied from real runs. */
+/** A terminal with a command and what EnvSync printed for it. The output is what the command prints, with the unrelated sections left out (landing.test.tsx checks it against the CLI's formatter). */
 export function Terminal({title, command, lines}: {title: string; command: string; lines: {text: string; tone?: 'miss' | 'ok' | 'dim'}[]}) {
   return (
     <figure className="term">
@@ -69,7 +71,7 @@ const matrix: {name: string; files: string; cells: [StateKind, StateKind, StateK
 /** The variables view in miniature: one row per name, one column per environment, a word in every cell. */
 export function MatrixPreview() {
   return (
-    <figure className="preview matrix-preview">
+    <figure className="preview matrix-preview" tabIndex={0} role="region" aria-label="Example project matrix, scrolls sideways on a narrow screen">
       <table>
         <caption className="sr">An example project: five variables across development, staging and production</caption>
         <thead><tr><th scope="col">Variable</th><th scope="col">development</th><th scope="col">staging</th><th scope="col">production</th></tr></thead>

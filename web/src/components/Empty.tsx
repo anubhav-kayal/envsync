@@ -6,7 +6,7 @@ export function Empty({title, children, action}: {title: string; children: React
   return (
     <div className="empty">
       <div className="art"><HatchedFingerprint /></div>
-      <h5>{title}</h5>
+      <p className="title">{title}</p>
       <p>{children}</p>
       {action}
     </div>

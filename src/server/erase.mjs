@@ -1,5 +1,5 @@
 // Deleting a project removes everything the server keeps for it, in the caller's transaction, so a failure
-// leaves it whole. The activity log stays: it is the record of who deleted it.
+// leaves it whole. The activity log stays: it is the record of who deleted it, and a tombstone stays so the id is never reused.
 
 /** The project-scoped tables whose rows are deleted with the project (the audit events go with their scans). */
 export const projectTables = ['envsync_scans', 'envsync_inventory', 'envsync_deployments', 'envsync_policies'];
@@ -17,6 +17,7 @@ export async function eraseProject(client, id) {
   const {rows: [found]} = await client.query('SELECT name FROM envsync_projects WHERE id = $1 FOR UPDATE', [id]);
   if (!found) return null;
   for (const table of projectTables) await client.query(`DELETE FROM ${table} WHERE project = $1`, [id]);
+  await client.query('INSERT INTO envsync_project_tombstones(project_id) VALUES ($1) ON CONFLICT (project_id) DO NOTHING', [id]);
   await client.query('UPDATE envsync_seeded_projects SET deleted_at = now() WHERE file_project_id = $1 AND deleted_at IS NULL', [id]);
   await client.query('DELETE FROM envsync_projects WHERE id = $1', [id]);
   return found.name;

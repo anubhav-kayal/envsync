@@ -39,8 +39,9 @@ export function postgresHandoffs(store) {
      * Makes a handoff for a person, or for nobody when `userId` is null (only where the operator allowed that).
      * @param {string | null} userId
      * @param {{payload: string, lifetime: number, singleOpen: boolean}} input
+     * @param {{id: string, name: string} | null} [key] the access key that made it, if one did; the activity names it beside the person
      */
-    async create(userId, {payload, lifetime, singleOpen}) {
+    async create(userId, {payload, lifetime, singleOpen}, key = null) {
       const token = newToken();
       const digest = tokenDigest(token);
       return store.within(userId ? {'envsync.user': userId} : {'envsync.credential': digest}, async client => {
@@ -54,7 +55,7 @@ export function postgresHandoffs(store) {
           VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5), $6) RETURNING expires_at AS "expiresAt"`, [digest, id, userId, payload, lifetime, singleOpen]);
         if (userId) {
           await recordAccountEvent(client, userId, {actor: await actorOf(client, userId), action: 'handoff.created', subject: {kind: 'handoff', id},
-            detail: {expiresAt, singleOpen}});
+            detail: {expiresAt, singleOpen, ...(key ? {key: {id: key.id, name: key.name}} : {})}});
         }
         return {item: {id, token, expiresAt, singleOpen}};
       });

@@ -110,7 +110,7 @@ export function People({address}: {address: string}) {
       </div>
       {problem ? <Notice kind="error">{problem}</Notice> : null}
       <section className="card" aria-labelledby="people-members">
-        <h3 id="people-members">Members</h3>
+        <h2 id="people-members">Members</h2>
         <div className="body">
           {admin ? (memberError ? <Notice kind="error">{memberError}</Notice> : (
             <>
@@ -133,7 +133,7 @@ export function People({address}: {address: string}) {
                         {org.role === 'owner' && member.role !== 'owner' && member.hasFactor
                           ? <Button small variant="danger" aria-label={'Reset second factors of ' + name(member)} onClick={() => setDecision({kind: 'reset', member})}>Reset second factors</Button> : null}
                         {org.role === 'owner' && member.role !== 'owner'
-                          ? <Button small aria-label={'Hand ownership to ' + name(member)} onClick={() => setDecision({kind: 'transfer', member})}>Make owner</Button> : null}
+                          ? <Button small aria-label={'Make owner: ' + name(member)} onClick={() => setDecision({kind: 'transfer', member})}>Make owner</Button> : null}
                       </span>
                     </PersonRow>
                   );
@@ -147,7 +147,7 @@ export function People({address}: {address: string}) {
       {admin && members.length ? <WorkspacePeople organizationId={org.id} people={members} /> : null}
       {admin ? <Invitations org={org} /> : null}
       <section className="card" aria-labelledby="people-you">
-        <h3 id="people-you">Your place</h3>
+        <h2 id="people-you">Your place</h2>
         <div className="body">
           {org.role === 'owner'
             ? <p className="plain">You own this organization. Hand it to someone else before you leave.</p>

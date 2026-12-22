@@ -38,7 +38,7 @@ const addedTables = async () => (await db.admin.query(`SELECT tablename FROM pg_
   .map(row => row.tablename).filter(name => !oldTables.has(name));
 const oldTables = new Set(['envsync_scans', 'envsync_audit_events', 'envsync_policies', 'envsync_inventory', 'envsync_deployments']);
 
-test('a database made by the pre-project version takes migrations 1 to 21, keeps what it held, and passes the accounts and vault checks', {skip}, async () => {
+test('a database made by the pre-project version takes every migration, keeps what it held, and passes the accounts and vault checks', {skip}, async () => {
   await db.admin.query(main.schema + main.isolation);
   for (const entry of isolatedTables.filter(item => oldTables.has(item.table))) await db.admin.query(`GRANT ${entry.privileges.join(', ')} ON ${entry.table} TO "${db.roleName}"`);
   await db.admin.query(`GRANT USAGE ON SCHEMA public TO "${db.roleName}"`);
@@ -48,7 +48,7 @@ test('a database made by the pre-project version takes migrations 1 to 21, keeps
   assert.equal((await db.admin.query("SELECT count(*)::int AS n FROM pg_tables WHERE tablename LIKE 'envsync_%'")).rows[0].n, 5, 'main made five tables and no migration table');
   const applied = await migrate(db.admin, undefined, {runtimeRole: db.roleName, accounts: true, vault: true});
   assert.deepEqual(applied, migrations.map(step => step.version));
-  assert.equal(applied.at(-1), 21);
+  assert.equal(applied.at(-1), migrations.at(-1)?.version);
   assert.deepEqual(await migrate(db.admin, undefined, {runtimeRole: db.roleName, accounts: true, vault: true}), [], 'a second run applies nothing');
   assert.equal((await db.admin.query('SELECT count(*)::int AS n FROM envsync_scans')).rows[0].n, 1);
   assert.deepEqual(await startupProblems(db.runtime(), undefined, {accounts: true, vault: true}), []);

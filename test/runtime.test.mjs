@@ -57,3 +57,9 @@ test('runtime removes signal listeners when the child fails to start', async () 
   }), error);
   assert.equal(process.listenerCount('SIGTERM'), before);
 });
+
+test('run --dotenv reads a backtick value as it did before backticks existed: reported, not read', () => {
+  const result = runtimeEnvironment(target, 'API_KEY=`example`', parent);
+  assert.equal(result.env, undefined);
+  assert.deepEqual(result.findings.map(finding => finding.rule), ['unsupported-dotenv-line']);
+});

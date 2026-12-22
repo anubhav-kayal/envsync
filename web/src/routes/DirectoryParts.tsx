@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {roleName} from '../api';
 import {ago} from '../readiness';
 import type {ProjectReadiness} from '../readiness';
+import {AvatarStack} from '../components/Avatar';
 import {Fingerprint} from '../components/Fingerprint';
 import {Field, Select} from '../components/Field';
 import {SheetForm} from '../components/SheetForm';
@@ -18,13 +19,19 @@ export interface Row {
   receivedAt?: string;
 }
 
+/** The people who can open a project: some of their names, and how many there are in all. */
+export interface ProjectCrowd {
+  names: string[];
+  count: number;
+}
+
 /** A person who can add to a workspace: anyone above a consumer. */
 export const canAdd = (role: string): boolean => ['owner', 'administrator', 'maintainer'].includes(role);
 
 const arrow = <svg className="arrow" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>;
 
-/** One project: its name, a mini strip per environment, where it stands in words, and when it last reported. */
-export function ProjectRow({row}: {row: Row}) {
+/** One project: its name, a mini strip per environment, where it stands in words, who can open it, and when it last reported. */
+export function ProjectRow({row, crowd}: {row: Row; crowd?: ProjectCrowd}) {
   const {project, ready} = row;
   return (
     <a className="prow" href={hrefFor('project', project.id)}>
@@ -38,6 +45,7 @@ export function ProjectRow({row}: {row: Row}) {
           : <span className="empty-env" />}
       </span>
       <span><State kind={ready.kind}>{ready.sentence}</State></span>
+      <span className="people">{crowd?.names.length ? <AvatarStack people={crowd.names} total={crowd.count} /> : null}</span>
       <span className="when">{ago(row.receivedAt)}</span>
       {arrow}
     </a>

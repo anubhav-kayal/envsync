@@ -24,7 +24,7 @@ export function FileCredentials({project, base, onChanged}: {project: ProjectRec
   });
   return (
     <section className="card" aria-label="Credentials from the projects file">
-      <h3>Credentials from the projects file</h3>
+      <h2>Credentials from the projects file</h2>
       <div className="body">
         <p className="plain">
           {accepted ? <State kind="ok">Accepted</State> : <State kind="miss">Refused</State>}{' '}

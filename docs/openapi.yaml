@@ -1658,6 +1658,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/me/project-people:
+    get:
+      summary: Who can open each project the signed-in person can open
+      description: Accounts mode, signed-in people only. Names only, for the avatar stacks of the directory. Only organizations the person belongs to are read, and a project the person cannot open is never named. At most 200 projects and 20 names a project; `count` is everyone. Counts against a limit of 60 a minute per person.
+      responses:
+        '200':
+          description: The projects with the names of the people who can open them
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        project: {type: string}
+                        names: {type: array, maxItems: 20, items: {type: string}}
+                        count: {type: integer}
+                  truncated: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/projects/{project}/environments:
     parameters:
       - $ref: '#/components/parameters/Project'

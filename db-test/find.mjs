@@ -52,6 +52,10 @@ test('the newest report and the newest inventory of each scope are found, in the
   await store.insert('open-one', '22222222-2222-4222-8222-222222222222', report('b'.repeat(40)));
   assert.equal((await store.latestScan('open-one')).payload.revision, 'b'.repeat(40));
   assert.equal(await store.latestScan('open-two'), null);
+  const byId = await store.scanById('open-one', '11111111-1111-4111-8111-111111111111');
+  assert.equal(byId.payload.revision, 'a'.repeat(40), 'an older report is read by its id');
+  assert.ok(byId.receivedAt);
+  assert.equal(await store.scanById('open-two', '11111111-1111-4111-8111-111111111111'), null, 'another project never answers for it');
   const snapshot = (scope, observedAt, keys) => ({scope, observedAt, complete: true, keys});
   await store.insertInventory('open-one', '33333333-3333-4333-8333-333333333333', snapshot('prod', '2026-12-01T00:00:00.000Z', ['OLD']));
   await store.insertInventory('open-one', '44444444-4444-4444-8444-444444444444', snapshot('prod', '2026-12-02T00:00:00.000Z', ['NEW']));

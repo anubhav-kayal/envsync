@@ -155,3 +155,9 @@ test('moving between steps puts focus on the new heading, and the first paint do
   await act(async () => { press('I forgot my password'); });
   assert.equal(document.activeElement, screen.getByRole('heading', {level: 2, name: 'Reset your password'}));
 });
+
+test('the sign-in form is the main landmark of the page, named by its heading', () => {
+  setup({});
+  assert.equal(screen.getAllByRole('main').length, 1);
+  assert.ok(screen.getByRole('main', {name: 'Sign in'}));
+});

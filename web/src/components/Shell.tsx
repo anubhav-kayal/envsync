@@ -61,7 +61,7 @@ export function TopBar({crumbs, user, accountHref, signOut, onFind, findHref, lo
       {onFind ? <a className="iconbtn find-icon" href={findHref} aria-label="Find a variable in any project">{search}</a> : null}
       <ThemeControl />
       {user ? (accountHref
-        ? <a className="who" href={accountHref} aria-label={'Your account: ' + user}><Avatar name={user} /><span className="name">{user}</span></a>
+        ? <a className="who" href={accountHref}><Avatar name={user} decorative /><span className="name">{user}</span><span className="sr">, your account</span></a>
         : <div className="who"><Avatar name={user} /><span className="name">{user}</span></div>) : null}
       {signOut ? <form className="signout" method="post" action="/auth/logout"><button type="submit" className="btn sm ghost">Sign out</button></form> : null}
     </header>

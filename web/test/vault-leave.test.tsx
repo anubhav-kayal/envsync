@@ -107,3 +107,18 @@ test('history entries are numbered by when they were made, not counted, so a ful
   assert.ok(first > window.history.length, 'not a count of entries');
   assert.ok(at() > first, 'a later entry has a higher number');
 });
+
+test('an entry with no number (made before numbering, or by another page) reached by Back never steps the wrong way', async () => {
+  function Probe() { return <><p data-testid="route">{useRoute().segments.join('/')}</p><LeaveGuard count={2} where="staging" /></>; }
+  window.history.pushState(null, '', '#/old');
+  window.location.hash = '#/here';
+  await settle();
+  render(<Probe />);
+  window.history.back();
+  await settle();
+  const ask = await screen.findByRole('dialog', {name: 'Leave without storing?'});
+  assert.equal(window.location.hash, '#/here', 'the page stays where it was, not one entry further back');
+  assert.equal(screen.getByTestId('route').textContent, 'here');
+  fireEvent.click(within(ask).getByRole('button', {name: 'Leave and drop 2 edits'}));
+  await waitFor(() => assert.equal(screen.getByTestId('route').textContent, 'old'));
+});

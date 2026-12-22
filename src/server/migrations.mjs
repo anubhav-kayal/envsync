@@ -5,6 +5,8 @@ import {factorTables, authenticatorSchema, recoveryCodeSchema, secondStepSchema,
 import {resetSchema} from './reset-schema.mjs';
 import {vaultSchema, vaultTables} from './vault-schema.mjs';
 import {keyChecksSchema, keyTables} from './keys-schema.mjs';
+import {tombstoneSchema, tombstoneTables} from './tombstones-schema.mjs';
+import {ledgerBackfillSchema} from './ledger-backfill.mjs';
 import {handoffSchema, handoffTables} from './handoffs-schema.mjs';
 import {activitySchema, cleanupSchema, indexSchema, isolatedTables, isolation, limitsSchema, schema, unscopedTables} from './store.mjs';
 
@@ -34,6 +36,8 @@ export const migrations = [
   // Needed only when the vault is on, so an accounts install without it neither waits for it nor needs its grants.
   {version: 20, name: 'vault: environments and values', sql: vaultSchema, accounts: true, vault: true},
   {version: 21, name: 'handoffs', sql: handoffSchema, accounts: true},
+  {version: 22, name: 'project ledger entries for older activity', sql: ledgerBackfillSchema, accounts: true},
+  {version: 23, name: 'tombstones of deleted projects', sql: tombstoneSchema, accounts: true},
 ];
 
 // Arbitrary constant naming the migration lock ("ENVSYNC" in ASCII-ish digits).
@@ -60,7 +64,7 @@ export function runtimeGrants({accounts = false, vault = false} = {}) {
   const grants = isolatedTables.map(entry => [entry.table, entry.privileges]);
   for (const entry of unscopedTables) grants.push([entry.table, entry.privileges]);
   if (accounts) {
-    for (const entry of [...accountTables, ...directoryTables, ...tokenTables, ...keyTables, ...factorTables, ...handoffTables]) grants.push([entry.table, entry.privileges]);
+    for (const entry of [...accountTables, ...directoryTables, ...tokenTables, ...keyTables, ...factorTables, ...handoffTables, ...tombstoneTables]) grants.push([entry.table, entry.privileges]);
     // Deleting a project removes its policy; today's mode never deletes one, so only accounts mode needs this.
     grants.push(['envsync_policies', ['DELETE']]);
   }
@@ -120,6 +124,11 @@ export async function migrate(pool, steps = migrations, /** @type {{runtimeRole?
         await client.query('BEGIN');
         try {
           await client.query(grants.join('\n'));
+          // Today's mode may read the tombstones of deleted projects, so the server can refuse their file credentials. It is
+          // not required at startup: a database that was never migrated this far simply has none.
+          if (!accounts && (await client.query("SELECT to_regclass('envsync_project_tombstones') IS NOT NULL AS there")).rows[0]?.there) {
+            await client.query('GRANT SELECT ON envsync_project_tombstones TO ' + quoteRole(runtimeRole) + ';');
+          }
           await client.query('COMMIT');
         } catch (error) {
           await rollback();
