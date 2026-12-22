@@ -82,3 +82,7 @@ Use [inventory drift review](docs/drift.md) to compare metadata snapshots and do
 Use [AWS Secrets Manager inventory](docs/aws.md) or [OpenBao and Vault inventory](docs/openbao.md) to supply metadata from an existing provider.
 
 [Google Cloud and Azure inventories](docs/cloud-inventory.md) support explicit key mappings without fetching values.
+
+## License
+
+EnvSync is licensed under the [Apache License, Version 2.0](LICENSE).
