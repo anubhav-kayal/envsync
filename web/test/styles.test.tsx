@@ -54,3 +54,12 @@ test('a command box stays dark in both themes, so its light text keeps its contr
   assert.match(css, /\.cmd \{[^}]*background: #0e131c;/);
   assert.doesNotMatch(css, /\.cmd \{[^}]*background: var\(--ink\)/);
 });
+
+test('the Find field shows keyboard focus with the same 2px accent outline as every other input', async () => {
+  const overlay = await readFile('web/src/styles/overlay.css', 'utf8');
+  const screens = await readFile('web/src/styles/screens.css', 'utf8');
+  const find = /\.find:focus-within \{ outline: (2px solid var\(--accent\)); outline-offset: (-1px);/.exec(overlay);
+  assert.ok(find, 'the field draws the outline round itself while its input has focus');
+  assert.ok(screens.includes('.input:focus { outline: ' + find[1] + '; outline-offset: ' + find[2] + ';'), 'the same outline as .input');
+  assert.match(overlay, /\.find input \{[^}]*outline: 0;/, 'the inner input adds no second outline');
+});
