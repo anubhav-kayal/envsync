@@ -71,7 +71,7 @@ const matrix: {name: string; files: string; cells: [StateKind, StateKind, StateK
 /** The variables view in miniature: one row per name, one column per environment, a word in every cell. */
 export function MatrixPreview() {
   return (
-    <figure className="preview matrix-preview">
+    <figure className="preview matrix-preview" tabIndex={0} role="region" aria-label="Example project matrix, scrolls sideways on a narrow screen">
       <table>
         <caption className="sr">An example project: five variables across development, staging and production</caption>
         <thead><tr><th scope="col">Variable</th><th scope="col">development</th><th scope="col">staging</th><th scope="col">production</th></tr></thead>

@@ -96,3 +96,18 @@ test('the terminals on the product page show what the CLI prints for the same fi
   assert.deepEqual(text(findingLines), formatSection('findings', [{rule: 'missing-required', key: 'STRIPE_KEY', target: 'app/development', evidence: [at('src/db.js', 2, 8)]}]));
   assert.deepEqual(text(guardLines), formatSection('findings', [{rule: 'missing-required', key: 'PAYMENT_WEBHOOK_SECRET', target: 'billing/production', evidence: [at('index.js', 2, 11)]}]));
 });
+
+test('a signed-out visitor who opened a deep link and then goes to the bare address sees the product page, not the sign-in again', async () => {
+  start('#/projects/abc');
+  const s = server(accounts);
+  render(<App fetch={(input, init) => s.fetch(input, init)} />);
+  await screen.findByRole('heading', {name: /sign in/i});
+  fireEvent.click(screen.getAllByRole('link', {name: 'EnvSync home'})[0]!);
+  await screen.findByRole('heading', {level: 1, name: 'Ship when every environment is ready.'});
+});
+
+test('the matrix preview, which scrolls sideways on a narrow screen, is a labelled region a keyboard can reach', () => {
+  render(<Landing signupOpen />);
+  const region = screen.getByRole('region', {name: /Example project matrix/});
+  assert.equal(region.getAttribute('tabindex'), '0');
+});
