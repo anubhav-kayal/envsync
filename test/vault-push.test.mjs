@@ -78,3 +78,7 @@ test('a save over a changed revision stores nothing, and the file is checked bef
   assert.deepEqual(pushEntries('A=1\nB="two words"\n'), [['A', '1'], ['B', 'two words']]);
   assert.deepEqual(pushPlan(['A', 'Z'], [['A', '1'], ['B', '2']]), {add: ['B'], overwrite: ['A'], untouched: 1});
 });
+
+test('push reads a backtick value that pull wrote, because the vault writes those', () => {
+  assert.deepEqual(pushEntries('A=`it\'s "$HOME"`\n'), [['A', 'it\'s "$HOME"']]);
+});
