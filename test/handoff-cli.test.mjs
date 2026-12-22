@@ -69,7 +69,8 @@ test('handoff create seals the text here, so the server receives neither the tex
     const out = join(directory, 'got.txt');
     const second = await runCli(['handoff', 'open', '--out', out], {env: {ENVSYNC_HANDOFF_LINK: link}});
     assert.equal(second.status, 0, second.stderr);
-    assert.equal(statSync(out).mode & 0o777, 0o600);
+    // Windows has no owner-only mode bits; there the file is still new and never overwritten.
+    if (process.platform !== 'win32') assert.equal(statSync(out).mode & 0o777, 0o600);
     assert.equal(readFileSync(out, 'utf8'), 'DATABASE_URL=' + canary + '\n');
     assert.equal((await runCli(['handoff', 'open', '--out', out], {env: {ENVSYNC_HANDOFF_LINK: link}})).status, 2, 'a file is never overwritten');
   });

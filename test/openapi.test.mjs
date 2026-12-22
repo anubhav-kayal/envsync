@@ -8,7 +8,7 @@ function operations() {
   const found = new Map();
   let path = null;
   let inPaths = false;
-  for (const line of readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8').split('\n')) {
+  for (const line of readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8').replace(/\r\n/g, '\n').split('\n')) {
     if (/^\S/.test(line)) inPaths = line.startsWith('paths:');
     if (!inPaths) continue;
     const route = /^ {2}(\/\S*):$/.exec(line);
@@ -49,7 +49,7 @@ test('every documented account path is grouped by metrics, never left as other',
 });
 
 test('the document names the cookie scheme, the origin header and the problem shape the account routes use', () => {
-  const text = readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8');
+  const text = readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   for (const name of ['browserSession:', 'Origin:', 'Problem:', 'SignInRequired:', 'Account:']) assert.ok(text.includes('\n    ' + name), name);
   for (const reference of text.matchAll(/'#\/components\/(\w+)\/(\w+)'/g)) {
     assert.ok(text.includes('\n  ' + reference[1] + ':') && text.includes('\n    ' + reference[2] + ':'), reference[0] + ' is not defined');
@@ -75,7 +75,7 @@ test('the second-factor routes are described', () => {
 });
 
 test('the older project routes say they can answer 403 and 404, and creation routes say they can answer 429', () => {
-  const text = readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8');
+  const text = readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   for (const path of ['scans', 'scans/{id}', 'scans/{id}/graph', 'inventory-snapshots', 'inventory-snapshots/{id}', 'audit-events', 'activity', 'variables', 'policy']) {
     const start = text.indexOf('\n  /v1/projects/{project}/' + path + ':\n');
     assert.ok(start > 0, path);

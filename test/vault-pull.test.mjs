@@ -37,7 +37,8 @@ test('pull --out makes a new owner-only file and prints no value', async () => {
     assert.equal(result.status, 0);
     assert.equal(result.stdout, '');
     assert(!result.stderr.includes(canary));
-    assert.equal(statSync(file).mode & 0o777, 0o600);
+    // Windows has no owner-only mode bits; there the file is still new and never overwritten.
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.deepEqual({...parseEnv(readFileSync(file, 'utf8'))}, {DATABASE_URL: canary});
   });
 });
@@ -51,9 +52,13 @@ test('pull refuses to overwrite a file or write through a link, and leaves what 
     assert.match(refused.stderr, /Refusing to overwrite/);
     assert.equal(readFileSync(file, 'utf8'), 'KEEP=1\n');
     const target = join(directory, 'target.env');
-    symlinkSync(target, join(directory, 'link.env'));
-    assert.equal((await pull('--out', join(directory, 'link.env'))).status, 2);
-    assert.equal(existsSync(target), false);
+    // Windows may refuse to make links without extra rights; where it allows them, a dangling one is refused too.
+    let linked = true;
+    try { symlinkSync(target, join(directory, 'link.env')); } catch (error) { if (error?.code !== 'EPERM') throw error; linked = false; }
+    if (linked) {
+      assert.equal((await pull('--out', join(directory, 'link.env'))).status, 2);
+      assert.equal(existsSync(target), false);
+    }
     assert(![refused.stderr].join('').includes(canary));
   });
 });
