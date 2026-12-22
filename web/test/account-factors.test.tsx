@@ -32,7 +32,7 @@ test('without a key file the card says setup is off and offers nothing to press'
 test('an account page on a server without factor routes shows no second-step card and no error', async () => {
   const server = fakeServer({'GET /v1/me': ann, 'GET /v1/me/sessions': {items: []}, 'GET /v1/me/keys': {items: []}, 'GET /v1/me/handoffs': {items: []}});
   render(withServices(<ToastProvider><Account /></ToastProvider>, {fetch: server.fetch}));
-  await screen.findByRole('heading', {level: 3, name: 'You'});
+  await screen.findByRole('heading', {level: 2, name: 'You'});
   await waitFor(() => assert.ok(server.paths().includes('GET /v1/me/factors')));
   assert.equal(screen.queryByRole('region', {name: 'Second step at sign-in'}), null);
   assert.equal(screen.queryByRole('alert'), null);

@@ -83,6 +83,8 @@ function Signed({boot, refresh, arrived}: {boot: Boot; refresh: () => Promise<Me
   }, [person, organizations.length, call, storage]);
 
   if (!person && hash !== '#/' && hash !== '#/sign-in' && hash !== '#/get-started' && hash !== '#/report' && !hash.startsWith('#/handoff/')) wanted.current = hash;
+  // The bare address is the product page: a visitor who goes there on purpose has left the deep link behind.
+  if (!person && hash === '#/') wanted.current = null;
   const target = wanted.current && routePattern.test(wanted.current) ? wanted.current : null;
   const signedIn = async (joined?: Joined) => {
     await refresh();

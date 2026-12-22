@@ -142,13 +142,13 @@ export function Project({id, tab, explicit = true, selected, onRecord, focus}: {
         <>
           <div className="report-grid">
             <section className="card" aria-labelledby="required-title">
-              <h3 id="required-title">Required configuration</h3>
+              <h2 id="required-title">Required configuration</h2>
               <Checks checks={report.checks} selected={row} onSelect={setRow} />
             </section>
             {check ? <Evidence check={check} /> : null}
           </div>
           <section className="report-section card" aria-labelledby="findings-title">
-            <h3 id="findings-title">Findings</h3>
+            <h2 id="findings-title">Findings</h2>
             <div className="body"><ul className="findings">
               {report.findings.length
                 ? report.findings.map((finding, index) => <li key={index}>{[finding.rule.replaceAll('-', ' '), finding.key, finding.target].filter(Boolean).join(' · ')}</li>)
@@ -158,7 +158,7 @@ export function Project({id, tab, explicit = true, selected, onRecord, focus}: {
         </>
       ) : problem ? null : <p className="muted">There is no scan to show evidence from yet.</p>}
       <GuardPolicy project={record.id} canEdit={['owner', 'administrator', 'maintainer'].includes(record.role)} /></> : null}
-      {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} /> : null}
+      {tab === 'variables' ? <ProjectVariables project={record.id} selected={selected} scan={scanId && scanId !== scans[0]?.id ? scanId : null} /> : null}
       {tab === 'values' && environments ? <ProjectValues project={record.id} environments={environments} reported={report ? reportedTargets(report) : []} selected={selected} canWrite={canWriteVault(record.role)} onChanged={reloadEnvironments} /> : null}
       {tab === 'values' && !environments && valuesProblem ? <Notice kind="error">{valuesProblem}</Notice> : null}
       {tab === 'values' && !environments && !valuesProblem ? <Notice kind="info">This server keeps no stored values.</Notice> : null}

@@ -28,7 +28,7 @@ function Profile({account, reload}: {account: Me; reload: () => void}) {
   const [name, setName] = useState(account.name ?? '');
   return (
     <section className="card" aria-labelledby="account-you">
-      <h3 id="account-you">You</h3>
+      <h2 id="account-you">You</h2>
       <div className="body">
         <dl className="facts">
           <dt>Email</dt>

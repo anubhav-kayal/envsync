@@ -26,9 +26,9 @@ const filters: Record<string, (row: VariableRow) => boolean> = {
 
 /**
  * The matrix of variables by environment, from the project's variables route, and the evidence rail for the selected row.
- * The route answers in every mode, so this works without accounts too. The arrow keys move between rows.
+ * The route answers in every mode, so this works without accounts too. `scan` reads the names of an older report. The arrow keys move between rows.
  */
-export function ProjectVariables({project, selected}: {project: string; selected: string | null}) {
+export function ProjectVariables({project, selected, scan = null}: {project: string; selected: string | null; scan?: string | null}) {
   const {call} = useServices();
   const [view, setView] = useState<VariablesView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -38,11 +38,14 @@ export function ProjectVariables({project, selected}: {project: string; selected
 
   useEffect(() => {
     let current = true;
-    call<VariablesView>('GET', '/v1/projects/' + encodeURIComponent(project) + '/variables').then(
+    setView(null);
+    setProblem(null);
+    // `scan` is an older report chosen on Releases; without it the newest is read.
+    call<VariablesView>('GET', '/v1/projects/' + encodeURIComponent(project) + '/variables' + (scan ? '?scan=' + encodeURIComponent(scan) : '')).then(
       data => { if (current) setView(data); },
       error => { if (current) setProblem(explain(error)); });
     return () => { current = false; };
-  }, [call, project]);
+  }, [call, project, scan]);
 
   const environments = useMemo(() => inOrder(view?.environments ?? []), [view]);
   const items = view?.items ?? [];
@@ -81,7 +84,8 @@ export function ProjectVariables({project, selected}: {project: string; selected
       <div className="filters"><input className="filter-input" type="search" placeholder="Filter names" aria-label="Filter names" autoComplete="off" value={filter} onChange={event => setFilter(event.target.value)} /></div>
       {view.olderCli ? <Notice kind="info">Some checks were published by an older EnvSync CLI, so they show as unknown. Publish again with the current CLI.</Notice> : null}
       <div className="desk">
-        <div className="matrix" role="grid" aria-label="Variables by environment" style={columns}>
+        <div className="matrix" style={columns}>
+          <div role="grid" aria-label="Variables by environment">
           <div className="mrow headrow" role="row"><span role="columnheader">VARIABLE</span>{environments.map(name => <span key={name} role="columnheader">{name}</span>)}</div>
           {shown.map((row, index) => (
             <div key={row.key} className="mrow" role="row" tabIndex={row.key === stop ? 0 : -1} aria-selected={row.key === current?.key} ref={element => { rows.current[index] = element; }}
@@ -98,6 +102,7 @@ export function ProjectVariables({project, selected}: {project: string; selected
               })}
             </div>
           ))}
+          </div>
           {!shown.length ? <p className="none">No variable matches this filter.</p> : null}
           <div className="mfoot"><span>Showing {shown.length} of {items.length}</span><span>{view.scan ? 'Evidence from the scan, ' + ago(view.scan.receivedAt) : 'No scan yet'}</span></div>
         </div>

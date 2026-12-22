@@ -32,7 +32,7 @@ export function ImportSheet({open, stored, onClose, onAdd}: {
   const [hash, setHash] = useState<string[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => { if (!open) { setText(''); setHash([]); setProblem(null); } }, [open]);
-  const read = useMemo(() => parseDotenv(text, {flagHash: true}), [text]);
+  const read = useMemo(() => parseDotenv(text, {flagHash: true, backticks: true}), [text]);
   const held = new Set(read.findings.filter(item => item.rule === 'unquoted-hash' && item.key).map(item => item.key));
   const skipped = [...read.values].filter(([name, value]) => !nameShape.test(name) || value.length > maxValueLength || value.includes('\0') || (held.has(name) && !hash.length));
   const entries = [...read.values].filter(entry => !skipped.some(([name]) => name === entry[0]));

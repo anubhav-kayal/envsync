@@ -39,7 +39,8 @@ interface View {
 
 async function check(view: View) {
   view.show(view.empty);
-  await screen.findByText(view.said);
+  const said = await screen.findByText(view.said);
+  if (['access', 'invitations', 'handoffs'].includes(view.name)) assert.ok(said.closest('.empty'), view.name + ': the empty state is the Empty component');
   if (!view.emptyIsProblem) assert.equal(screen.queryAllByRole('alert').length, 0, view.name + ': empty is not an error');
   cleanup();
   for (const [kind, answer, title] of [['failed', failed, failedTitle], ['denied', denied, deniedTitle]] as const) {

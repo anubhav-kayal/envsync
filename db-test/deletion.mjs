@@ -94,3 +94,34 @@ test('migrating again never restores a deleted project, and its file credentials
   assert.equal(await count('envsync_projects', 'id', 'billing'), 0);
   assert.equal(await directory.acceptsFileCredentials('billing'), false);
 });
+
+test('a deleted project leaves a tombstone, and its id is never given to a new project', async () => {
+  const id = await company();
+  const dead = 'pa' + id;
+  assert.equal(await count('envsync_project_tombstones', 'project_id', dead), 0);
+  await postgresProjects(store).remove('admin', dead);
+  assert.equal(await count('envsync_project_tombstones', 'project_id', dead), 1);
+  const ids = [dead, dead, 'fresh-' + id];
+  const made = await postgresProjects(store, () => ids.shift()).create('admin', 'b' + id, {name: 'Again', description: ''});
+  assert.equal(made.item.id, 'fresh-' + id, 'the deleted id was skipped');
+  assert.equal(await count('envsync_projects', 'id', dead), 0);
+  await postgresProjects(store).remove('admin', made.item.id);
+  assert.equal(await count('envsync_project_tombstones', 'project_id', dead), 1, 'deleting a workspace or organization leaves them too');
+  await postgresWorkspaces(store).remove('admin', 'b' + id);
+  assert.equal(await count('envsync_project_tombstones', 'project_id', 'pb' + id), 1);
+});
+
+test('projects deleted before the tombstone migration get one, from the seeded record and the activity log', async () => {
+  const {migrate: run, migrations} = await import('../src/server/migrations.mjs');
+  const old = await freshDatabase();
+  try {
+    await run(old.admin, migrations.filter(step => step.version < 23));
+    await old.admin.query("INSERT INTO envsync_seeded_projects(file_project_id, deleted_at) VALUES ('from-file', now()), ('still-here', NULL)");
+    await old.admin.query(`INSERT INTO envsync_activity(actor_kind, actor_id, actor_label, action, subject_kind, subject_id)
+      VALUES ('person', 'u', 'Ola Owner', 'project.deleted', 'project', 'from-dashboard'), ('person', 'u', 'Ola Owner', 'project.deleted', 'project', 'from-dashboard')`);
+    assert.deepEqual(await run(old.admin), [23]);
+    assert.deepEqual((await old.admin.query('SELECT project_id FROM envsync_project_tombstones ORDER BY 1')).rows.map(row => row.project_id), ['from-dashboard', 'from-file']);
+  } finally {
+    await old.drop();
+  }
+});

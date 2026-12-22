@@ -124,7 +124,7 @@ test('handing over ownership needs a recent sign-in, asks for the password, then
   });
   show(server);
   await screen.findByText('Bea Admin');
-  fireEvent.click(screen.getByRole('button', {name: 'Hand ownership to Cy Sample'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Make owner: Cy Sample'}));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Hand over ownership'}));
   const confirm = await screen.findByRole('dialog', {name: 'Confirm it is you'});
   fireEvent.change(within(confirm).getByLabelText('Your current password'), {target: {value: 'a synthetic passphrase 1'}});
@@ -193,7 +193,7 @@ test('a workspace role is changed and a person taken out, and a refusal is said 
   await within(payments).findByText('Cy Sample');
   fireEvent.change(within(payments).getByLabelText('Role of Cy Sample in Payments'), {target: {value: 'maintainer'}});
   await waitFor(() => assert.deepEqual(server.seen.find(item => item.method === 'PUT')?.body, {role: 'maintainer'}));
-  fireEvent.click(within(payments).getByRole('button', {name: 'Take Cy Sample out of Payments'}));
+  fireEvent.click(within(payments).getByRole('button', {name: 'Remove Cy Sample from Payments'}));
   await within(payments).findByText(/You do not have permission/);
   assert.ok(screen.getByRole('region', {name: 'Platform'}), 'the rest of the page stays');
 });

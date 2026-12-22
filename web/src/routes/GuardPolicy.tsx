@@ -70,7 +70,7 @@ export function GuardPolicy({project, canEdit}: {project: string; canEdit: boole
   };
   return (
     <section className="report-section card" aria-labelledby="policy-title">
-      <div className="card-head"><h3 id="policy-title">Guard policy</h3>{canEdit ? <Button small onClick={edit}>Edit policy</Button> : null}</div>
+      <div className="card-head"><h2 id="policy-title">Guard policy</h2>{canEdit ? <Button small onClick={edit}>Edit policy</Button> : null}</div>
       <div className="body">
         <p className="plain">
           {now.mode === 'blocking' ? <State kind="miss">Blocking</State> : <State kind="unk">Advisory</State>}{' '}

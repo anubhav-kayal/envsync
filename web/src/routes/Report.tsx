@@ -153,13 +153,13 @@ export function Report({project = null}: {project?: string | null}) {
         </div>
         <div className="report-grid">
           <section className="card" aria-labelledby="required-title">
-            <h3 id="required-title">Required configuration</h3>
+            <h2 id="required-title">Required configuration</h2>
             <Checks checks={report.checks} selected={selected} onSelect={setSelected} />
           </section>
           {check ? <Evidence check={check} /> : null}
         </div>
         <section className="report-section card" aria-labelledby="findings-title">
-          <h3 id="findings-title">Findings</h3>
+          <h2 id="findings-title">Findings</h2>
           <div className="body">
             <ul className="findings">
               {report.findings.length
@@ -170,7 +170,7 @@ export function Report({project = null}: {project?: string | null}) {
         </section>
         {shown ? (
           <section className="report-section card" aria-labelledby="history-title">
-            <h3 id="history-title">Publication history</h3>
+            <h2 id="history-title">Publication history</h2>
             <div className="body"><ul className="findings">
               {shown.audit.length
                 ? shown.audit.map(event => <li key={event.scanId + event.occurredAt}>{new Date(event.occurredAt).toLocaleString() + ' · Scan ' + event.scanId.slice(0, 8) + ' published'}</li>)

@@ -13,6 +13,27 @@ const sections = [
   {id: 'security', label: 'Security'},
 ] as const;
 
+type TerminalLine = {text: string; tone?: 'miss' | 'ok' | 'dim'};
+
+/** What the CLI prints for the page's examples, as lines. web/test/landing.test.tsx runs the CLI's own formatter on the same findings and holds these to it. */
+export const checkLines: TerminalLine[] = [
+  {text: 'checks (2)', tone: 'dim'},
+  {text: '  DATABASE_URL  app/development  present'},
+  {text: '    src/db.js:1:13'},
+  {text: '  STRIPE_KEY    app/development  absent', tone: 'miss'},
+  {text: '    src/db.js:2:8'},
+];
+export const findingLines: TerminalLine[] = [
+  {text: 'findings (1)', tone: 'dim'},
+  {text: '  missing-required  STRIPE_KEY  app/development', tone: 'miss'},
+  {text: '    src/db.js:2:8'},
+];
+export const guardLines: TerminalLine[] = [
+  {text: 'findings (1)', tone: 'dim'},
+  {text: '  missing-required  PAYMENT_WEBHOOK_SECRET  billing/production', tone: 'miss'},
+  {text: '    index.js:2:11'},
+];
+
 function scrollTo(id: string) {
   const target = document.getElementById(id);
   if (!target) return;
@@ -96,23 +117,12 @@ export function Landing({signupOpen}: {signupOpen: boolean}) {
             <li>
               <h3>Compare with what each environment holds</h3>
               <p>Inventories list the names in AWS, Kubernetes, OpenBao or the vault. Only names travel; values stay where they are.</p>
-              <Terminal title="Against an inventory" command="envsync doctor --inventory inventory.json" lines={[
-                {text: 'checks (2)', tone: 'dim'},
-                {text: '  DATABASE_URL  app/development  present'},
-                {text: '  STRIPE_KEY    app/development  absent', tone: 'miss'},
-                {text: 'findings (1)', tone: 'dim'},
-                {text: '  missing-required  STRIPE_KEY  app/development', tone: 'miss'},
-              ]} />
+              <Terminal title="Against an inventory" command="envsync doctor --inventory inventory.json" lines={[...checkLines, ...findingLines]} />
             </li>
             <li>
               <h3>Guard the merge</h3>
               <p>In CI, Guard blocks a change that would ship a required variable that is not there, and names the file that needs it.</p>
-              <Terminal title="In the pull request" command="envsync guard --base main --head HEAD --block" lines={[
-                {text: 'Guard blocked the proposed change.', tone: 'miss'},
-                {text: '  Required key: PAYMENT_WEBHOOK_SECRET'},
-                {text: '  Deployment target: billing/production'},
-                {text: '  Application reference: index.js:2'},
-              ]} />
+              <Terminal title="In the pull request" command="envsync guard --base HEAD~1 --head HEAD --inventory inventory.json --block" lines={[...guardLines, {text: 'The output is shortened. The command exits with status 1.', tone: 'dim'}]} />
             </li>
           </ol>
         </Section>

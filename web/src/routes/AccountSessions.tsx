@@ -26,7 +26,7 @@ export function Sessions({items, reload, left}: {items: readonly SessionItem[]; 
   }
   return (
     <section className="card" aria-labelledby="account-sessions">
-      <h3 id="account-sessions">Where you are signed in</h3>
+      <h2 id="account-sessions">Where you are signed in</h2>
       <div className="body">
         <ul className="arows">
           {items.map(item => (
@@ -35,7 +35,7 @@ export function Sessions({items, reload, left}: {items: readonly SessionItem[]; 
                 <b>{device(item.label)}{item.current ? <span className="tag restricted"><Glyph kind="stored" />This device</span> : null}</b>
                 <small>{(item.address || 'unknown address') + ' · last active ' + when(item.seenAt)}</small>
               </span>
-              <Button small aria-label={item.current ? 'Sign out this device' : 'Sign out the session last active ' + when(item.seenAt)}
+              <Button small aria-label={item.current ? 'Sign out here, on this device' : 'Sign out the session last active ' + when(item.seenAt)}
                 onClick={() => run(async () => {
                   await call('DELETE', '/v1/me/sessions/' + encodeURIComponent(item.id));
                   if (item.current) left();

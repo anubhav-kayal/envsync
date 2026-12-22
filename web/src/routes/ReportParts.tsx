@@ -80,7 +80,7 @@ export function Connect({oidc, signedInProjects, status, busy, onConnect, onOpen
   }
   return (
     <section className="card connect" id="connection" aria-labelledby="connect-title">
-      <h3 id="connect-title">Connect a project</h3>
+      <h2 id="connect-title">Connect a project</h2>
       <div className="body">
         <p className="plain">Enter the project ID and reader token from your EnvSync administrator. Reports appear here after a scan is published.</p>
         <form className="stack-form" onSubmit={submit}>
@@ -95,7 +95,7 @@ export function Connect({oidc, signedInProjects, status, busy, onConnect, onOpen
           </form>
         ) : null}
         {signedInProjects.length ? (
-          <div><h4 className="part-title">Your projects</h4>
+          <div><h3 className="part-title">Your projects</h3>
             <ul className="arows">{signedInProjects.map(item => (
               <li key={item.project}><Button small onClick={() => onOpen(item.project)}>{item.project}</Button><span className="muted">{item.role}</span></li>
             ))}</ul>

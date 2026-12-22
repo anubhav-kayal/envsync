@@ -35,7 +35,7 @@ export function ProjectReleases({scans, scanId, audit, project, report, onPick}:
   return (
     <div className="stack-page">
       <section className="card" aria-labelledby="releases-title">
-        <h3 id="releases-title">Published scans</h3>
+        <h2 id="releases-title">Published scans</h2>
         <div className="body">
           <ul className="arows">
             {scans.map(scan => (
@@ -56,7 +56,7 @@ export function ProjectReleases({scans, scanId, audit, project, report, onPick}:
         </div>
       </section>
       <section className="card" aria-labelledby="history-title">
-        <h3 id="history-title">Publication history</h3>
+        <h2 id="history-title">Publication history</h2>
         <div className="body">
           <ul className="findings">
             {audit.length

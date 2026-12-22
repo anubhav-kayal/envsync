@@ -70,7 +70,7 @@ test('restricting, listing and taking off send the right requests and tell the p
   await waitFor(() => assert.deepEqual(fake.seen.find(item => item.path.endsWith('/restriction'))?.body, {restricted: false}));
   fireEvent.click(await screen.findByRole('button', {name: 'List Di Sample for this project'}));
   await waitFor(() => assert.ok(fake.seen.some(item => item.method === 'PUT' && item.path === '/v1/projects/billing/people/u4')));
-  fireEvent.click(await screen.findByRole('button', {name: 'Take Ed Sample off this project'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Take off Ed Sample from this project'}));
   await waitFor(() => assert.ok(fake.seen.some(item => item.method === 'DELETE' && item.path === '/v1/projects/billing/people/u5')));
   assert.ok(changed >= 3);
 });

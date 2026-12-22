@@ -1,10 +1,11 @@
-import {fireEvent, render, screen, waitFor} from './support';
+import {fireEvent, render, screen, waitFor, within} from './support';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {App} from '../src/App';
 import {directoryServer} from '../test-support/directory';
 import {problem} from '../test-support/fake';
-import {Landing} from '../src/routes/Landing';
+import {Landing, checkLines, findingLines, guardLines} from '../src/routes/Landing';
+import {formatSection} from '../../src/format.mjs';
 
 type Routes = Record<string, unknown>;
 
@@ -59,6 +60,7 @@ test('the hero check blocks the deploy, and passes once the two variables are ad
   const status = screen.getByRole('status');
   assert.match(status.textContent ?? '', /Guard blocked the deploy/);
   assert.match(status.textContent ?? '', /PAYMENT_API_KEY and STRIPE_WEBHOOK_SECRET/);
+  assert.equal(within(status).queryAllByRole('button').length, 0, 'the button is not part of what is announced');
   assert.ok(screen.getByText('2 missing'));
   const button = screen.getByRole('button', {name: 'Add the two variables and check again'});
   assert.equal(button.getAttribute('aria-pressed'), 'false');
@@ -82,4 +84,30 @@ test('links that leave the page open the project source safely, and the security
   for (const link of document.querySelectorAll('a[target="_blank"]')) assert.equal(link.getAttribute('rel'), 'noreferrer');
   assert.ok(screen.getByText('A fully compromised server can read the values it stores'));
   assert.ok(screen.getByText('A lost key file loses the values it sealed, with no recovery'));
+});
+
+test('the terminals on the product page show what the CLI prints for the same findings, so the copy cannot drift', () => {
+  const at = (file: string, line: number, column: number) => ({file, line, column});
+  const text = (lines: {text: string}[]) => lines.map(line => line.text);
+  assert.deepEqual(text(checkLines), formatSection('checks', [
+    {key: 'DATABASE_URL', target: 'app/development', status: 'present', evidence: [at('src/db.js', 1, 13)]},
+    {key: 'STRIPE_KEY', target: 'app/development', status: 'absent', evidence: [at('src/db.js', 2, 8)]},
+  ]));
+  assert.deepEqual(text(findingLines), formatSection('findings', [{rule: 'missing-required', key: 'STRIPE_KEY', target: 'app/development', evidence: [at('src/db.js', 2, 8)]}]));
+  assert.deepEqual(text(guardLines), formatSection('findings', [{rule: 'missing-required', key: 'PAYMENT_WEBHOOK_SECRET', target: 'billing/production', evidence: [at('index.js', 2, 11)]}]));
+});
+
+test('a signed-out visitor who opened a deep link and then goes to the bare address sees the product page, not the sign-in again', async () => {
+  start('#/projects/abc');
+  const s = server(accounts);
+  render(<App fetch={(input, init) => s.fetch(input, init)} />);
+  await screen.findByRole('heading', {name: /sign in/i});
+  fireEvent.click(screen.getAllByRole('link', {name: 'EnvSync home'})[0]!);
+  await screen.findByRole('heading', {level: 1, name: 'Ship when every environment is ready.'});
+});
+
+test('the matrix preview, which scrolls sideways on a narrow screen, is a labelled region a keyboard can reach', () => {
+  render(<Landing signupOpen />);
+  const region = screen.getByRole('region', {name: /Example project matrix/});
+  assert.equal(region.getAttribute('tabindex'), '0');
 });

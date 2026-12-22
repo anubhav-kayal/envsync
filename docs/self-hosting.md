@@ -185,6 +185,10 @@ At startup the server checks its tables, grants and migration state. If somethin
 
 **Upgrading a restricted-role install:** always run `migrate` with `ENVSYNC_RUNTIME_ROLE` set before starting the new version. Applying printed grants alone cannot work, because the `envsync_migrations` table does not exist until `migrate` creates it, and the runtime role then needs `SELECT` on it. `migrate` needs only `ADMIN_DATABASE_URL` (or `DATABASE_URL`); it does not read the projects file. The role must already exist, and any role name is accepted.
 
+## Deleted projects and file credentials
+
+When an organization deletes a project in accounts mode, EnvSync keeps a record of the project's id. At startup, a project in the projects file whose id has such a record is left out: its reader and writer credentials are refused, and EnvSync prints a warning that names the project so you can remove it from the file. If the database role EnvSync runs as cannot read these records (an install upgraded without running migrate again with `ENVSYNC_RUNTIME_ROLE`), EnvSync prints `EnvSync warning: cannot read deleted-project records` and cannot refuse them. Run migrate with `ENVSYNC_RUNTIME_ROLE` to fix it.
+
 ## Migrations
 
 `migrate` applies numbered, additive steps in order. Each runs in its own transaction while holding a database lock, so several `migrate` runs at once apply each step only once. The first step is the schema earlier versions created, so existing databases adopt it without losing data.

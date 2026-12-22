@@ -154,7 +154,7 @@ export function readDotenvFile(file) {
  * @returns {[string, string][]}
  */
 export function pushEntries(text) {
-  const {values, findings} = parseDotenv(text, {flagHash: true});
+  const {values, findings} = parseDotenv(text, {flagHash: true, backticks: true});
   if (findings.length) {
     const shown = findings.slice(0, 10).map(({rule, key, line}) => 'line ' + line + ' (' + rule + (key ? ', ' + key : '') + ')');
     throw new EnvSyncError('Stopped: these lines are ambiguous and nothing was stored: ' + shown.join('; ') + (findings.length > 10 ? '; and ' + (findings.length - 10) + ' more' : '')

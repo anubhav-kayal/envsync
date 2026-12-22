@@ -72,9 +72,9 @@
 .specimen .row + .row { border-top: 1px solid #1a2130; }
 .specimen .lane-name { color: #9aa4b5; }
 .specimen .fp { height: 26px; }
-.specimen .st.ok { color: #4ade9e; } .specimen .st.miss { color: #ff8a8f; } .specimen .st.diff { color: #ffc45c; }
-.specimen .cap { display: flex; justify-content: space-between; font: 500 11.5px var(--mono); color: #6b7588; margin-bottom: 6px; }
-.showcase .fine { margin-top: 28px; color: #6b7588; font-size: 12.5px; }
+.specimen .st.ok { color: #4ade9e; } .specimen .st.miss { color: #ff8a8f; } .specimen .st.diff { color: #ffc45c; } .specimen .st.unk { color: #a3acba; }
+.specimen .cap { display: flex; justify-content: space-between; font: 500 11.5px var(--mono); color: #98a3b8; margin-bottom: 6px; }
+.showcase .fine { margin-top: 28px; color: #98a3b8; font-size: 12.5px; }
 .form-side { display: grid; place-items: center; padding: 40px 24px; background: var(--surface); }
 .form { width: 100%; max-width: 360px; }
 .form h2 { margin: 0 0 6px; font-size: 24px; font-weight: 620; font-stretch: 86%; letter-spacing: -.015em; }

@@ -84,7 +84,7 @@ export function SignIn({reason, invitation = null, returnTo = null, offer, start
   return (
     <div className="split">
       <Showcase>{offer}</Showcase>
-      <section className="form-side" aria-labelledby="sign-in-title">
+      <main className="form-side" aria-labelledby="sign-in-title">
         <div className="form">
           <h2 id="sign-in-title" tabIndex={-1} ref={heading}>{titles[mode]}</h2>
           <p>{lines[mode]}</p>
@@ -118,7 +118,7 @@ export function SignIn({reason, invitation = null, returnTo = null, offer, start
             <Choose onDone={onSignedIn} onSecond={() => go('second')} onExpired={message => go('sign-in', [{kind: 'error', text: message}])} />
           )}
         </div>
-      </section>
+      </main>
     </div>
   );
 }

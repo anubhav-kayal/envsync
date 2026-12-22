@@ -21,7 +21,7 @@ function setup(state: {account?: Me; sessions?: unknown[]}, routes: Record<strin
   return {server, current, assigned, refreshed: () => refreshed};
 }
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), {target: {value}});
-const loaded = () => screen.findByRole('heading', {level: 3, name: 'You'});
+const loaded = () => screen.findByRole('heading', {level: 2, name: 'You'});
 const said = (pattern: RegExp) => waitFor(() => assert.match(document.querySelector('.toasts')?.textContent ?? '', pattern));
 
 test('the account page shows the person, their sign-in methods and sessions as cards', async () => {
@@ -176,7 +176,7 @@ test('signing out all other devices says how many', async () => {
 test('signing out this device ends the session and lets the app read the sign-in again', async () => {
   const {refreshed} = setup({}, {['DELETE /v1/me/sessions/' + here.id]: {}});
   await loaded();
-  fireEvent.click(screen.getByRole('button', {name: 'Sign out this device'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Sign out here, on this device'}));
   await waitFor(() => assert.equal(refreshed(), 1));
 });
 

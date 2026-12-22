@@ -163,3 +163,27 @@ test('a mini fingerprint fills its column, so its width does not depend on the n
   assert.match(css, /\.env-line \.fp\.mini i \{ min-width: 0; \}/);
   assert.match(css, /grid-template-columns: 34px minmax\(0, 1fr\)/, 'the label is fixed and the strip takes the rest');
 });
+
+test('each project row shows an avatar stack of the people who can open it, with everyone named for a screen reader', async () => {
+  open(directoryServer({'GET /v1/me/project-people': {items: [
+    {project: 'broken', names: ['Ola Owner', 'Sam Sample', 'Tess Tester', 'Uma Unit'], count: 6},
+    {project: 'ready', names: ['Ola Owner'], count: 1},
+    {project: 'elsewhere', names: ['Not Shown'], count: 1},
+  ], truncated: false}}));
+  await loaded();
+  const billing = await screen.findByRole('group', {name: 'Ola Owner, Sam Sample, Tess Tester, Uma Unit and 2 more'});
+  assert.equal(within(billing).getAllByRole('img').length, 3, 'three avatars, then the rest as a count');
+  assert.match(billing.textContent ?? '', /\+3/);
+  assert.ok(screen.getByRole('group', {name: 'Ola Owner'}));
+  assert.equal(screen.queryByText('Not Shown'), null);
+  assert.equal(document.body.textContent?.includes('Not Shown'), false, 'a person of a project that is not listed is never drawn');
+  const gateway = rowsOf().find(link => /Gateway/.test(link.textContent ?? ''))!;
+  assert.equal(gateway.querySelectorAll('.stack').length, 0, 'a project with nobody listed has no stack');
+});
+
+test('when the people cannot be read the rows still load, without avatars', async () => {
+  open(directoryServer({'GET /v1/me/project-people': problem(500, 'Could not be read')}));
+  await loaded();
+  assert.equal(rowsOf().length, 3);
+  assert.equal(document.querySelectorAll('.prow .stack').length, 0);
+});
