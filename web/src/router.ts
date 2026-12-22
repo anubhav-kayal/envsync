@@ -45,6 +45,8 @@ let accepted = '';
 /** The number of the entry on screen, and the step through history a held address would have taken (null: a new entry). */
 let position = 0;
 let held: {to: string; step: -1 | 1 | null} | null = null;
+/** The length of the history list when the last address was handled: a new entry makes it longer. */
+let length = 0;
 
 /** The number this router gave a history entry, or null for one it has not seen (a new entry has none). */
 function numbered(): number | null {
@@ -69,7 +71,18 @@ function changed(): void {
   const at = numbered();
   // A new entry has no number (or, in some browsers, the number of the one before it); a trip through history has another one.
   const traveled = at !== null && at !== position;
+  // An entry with no number is a new one, or one made before numbering (or by another page) reached by Back or Forward.
+  // The list only grows for a new entry; when it did not grow the direction is unknown (a full list does not grow either).
+  const grew = window.history.length > length;
+  length = window.history.length;
+  const unknown = at === null && !grew && to !== accepted;
   if (blocker && to !== accepted && blocker(to)) {
+    if (unknown) {
+      // Which way to step is not known, so never step: put the address back by rewriting this entry, and keep the address asked for.
+      held = {to, step: null};
+      window.history.replaceState(window.history.state, '', accepted);
+      return;
+    }
     // Step back to the entry that is on screen instead of rewriting the one landed on, so history keeps one entry for it.
     const step = traveled ? (at > position ? 1 : -1) : null;
     held = {to, step};
@@ -98,6 +111,7 @@ function listen(): void {
   if (listening) return;
   listening = true;
   accepted = window.location.hash;
+  length = window.history.length;
   const at = numbered();
   if (at === null) number();
   else position = at;
