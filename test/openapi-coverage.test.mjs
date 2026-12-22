@@ -6,7 +6,7 @@ import {createSignedInApi} from '../src/server/signed-in-api.mjs';
 import {application} from '../src/server/server.mjs';
 import {handRoutedRoutes, operationalRoutes, projectRoutes} from '../src/server/route-table.mjs';
 
-const text = readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8');
+const text = readFileSync(new URL('../docs/openapi.yaml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 /** "METHOD /path" with every {name} as a star, so the document's names and the router's captures meet. */
 const shape = (method, path) => method.toUpperCase() + ' ' + path.replaceAll(/\{[^}]+\}/g, '*');
