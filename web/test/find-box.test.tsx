@@ -59,3 +59,13 @@ test('a name the server would refuse is not looked up, and a failing lookup show
   await waitFor(() => assert.equal(asked, 1));
   assert.equal(screen.queryByRole('listbox'), null);
 });
+
+test('the field points at its list only while the list exists, so no attribute names a missing element', async () => {
+  const box = field(async () => answer);
+  assert.equal(box.getAttribute('aria-controls'), null);
+  fireEvent.change(box, {target: {value: 'DATABASE'}});
+  const list = await screen.findByRole('listbox', {name: 'Matching variables'});
+  assert.equal(box.getAttribute('aria-controls'), list.id);
+  fireEvent.keyDown(box, {key: 'Escape'});
+  assert.equal(box.getAttribute('aria-controls'), null);
+});

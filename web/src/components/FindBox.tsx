@@ -69,7 +69,7 @@ export function FindBox({inputRef, onFind, lookup}: {inputRef: RefObject<HTMLInp
       {search}
       <input ref={inputRef} type="search" value={text} onChange={event => { setText(event.target.value); setOpen(true); }} onKeyDown={key} onBlur={() => setOpen(false)} onFocus={() => setOpen(true)}
         placeholder="Find a variable in any project" aria-label="Find a variable in any project" aria-keyshortcuts="/" autoComplete="off"
-        aria-autocomplete="list" aria-controls={id} aria-activedescendant={shown && active >= 0 ? id + '-' + active : undefined} />
+        aria-autocomplete="list" aria-controls={shown ? id : undefined} aria-activedescendant={shown && active >= 0 ? id + '-' + active : undefined} />
       <kbd aria-hidden="true">/</kbd>
       {shown ? (
         <ul className="suggest" id={id} role="listbox" aria-label="Matching variables">
