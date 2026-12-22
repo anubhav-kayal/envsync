@@ -9,6 +9,13 @@ import {Shell} from '../src/components/Shell';
 import {ann, fakeServer, withServices} from '../test-support/fake';
 import {peopleServer} from '../test-support/people';
 
+/** Headings never skip a level on the way down, so a screen reader's heading list reads as an outline. */
+function headingsDescendInOrder(where: string) {
+  const levels = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(heading => Number(heading.tagName[1]));
+  assert.ok(levels.length > 1, where + ' has headings');
+  levels.forEach((level, index) => assert.ok(index === 0 || level <= (levels[index - 1] ?? 0) + 1, where + ': h' + level + ' follows h' + levels[index - 1] + ' in ' + levels.join(',')));
+}
+
 /** The rule screen readers and voice control rely on: a control with its own label still has its visible words in that label. */
 function everyNameHoldsItsWords(where: string) {
   const labelled = [...document.querySelectorAll<HTMLElement>('button[aria-label], a[aria-label]')];
@@ -26,6 +33,7 @@ test('on People, a labelled control says its visible words in its name', async (
   render(withServices(<ToastProvider><ReauthProvider hasPassword><People address="acme" /></ReauthProvider></ToastProvider>, {fetch: peopleServer().fetch}));
   await screen.findByText('Bea Admin');
   everyNameHoldsItsWords('People');
+  headingsDescendInOrder('People');
 });
 
 test('on the account page, a labelled control says its visible words in its name', async () => {
@@ -35,6 +43,7 @@ test('on the account page, a labelled control says its visible words in its name
   render(withServices(<ToastProvider><Account /></ToastProvider>, {fetch: server.fetch, methods: {password: true, oidc: false, signup: 'invite'}}));
   await screen.findByRole('heading', {level: 2, name: 'You'});
   everyNameHoldsItsWords('Account');
+  headingsDescendInOrder('Account');
 });
 
 test('in the top bar, the link to the account says the person\'s name first', () => {

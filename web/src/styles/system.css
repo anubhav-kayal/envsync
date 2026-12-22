@@ -1,7 +1,7 @@
 /* ---------- system sheet: shared patterns every screen is built from ---------- */
 .sys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
-.card > h2 { margin: 0; padding: 14px 18px; border-bottom: 1px solid var(--line); font: 600 11.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.card > h2, .card > h3 { margin: 0; padding: 14px 18px; border-bottom: 1px solid var(--line); font: 600 11.5px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .card > .body { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
 .rowx { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .btn.danger { color: var(--miss-ink); }
@@ -31,7 +31,7 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .empty .art .fp { height: 28px; }
 .empty .title { margin: 0 0 6px; max-width: none; color: var(--ink); font-size: 15px; font-weight: 620; }
 .empty p { margin: 0 auto 14px; max-width: 360px; color: var(--muted); font-size: 13px; }
-.cmd { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--ink); color: #dfe5ee; font: 12.5px var(--mono); text-align: left; }
+.cmd { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #0e131c; border: 1px solid #1f2735; color: #dfe5ee; font: 12.5px var(--mono); text-align: left; }
 .cmd .p { color: #98a3b8; }
 .cmd button { margin-left: auto; background: none; border: 1px solid #2b3340; color: #b7bfcc; border-radius: 6px; height: 24px; padding: 0 8px; font: 500 11.5px var(--sans); cursor: pointer; }
 

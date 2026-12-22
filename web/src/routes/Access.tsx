@@ -144,7 +144,7 @@ export function Access({project, onChanged}: {project: ProjectRecord; onChanged:
             </ul>
             {people.waiting.length ? (
               <>
-                <h4 className="part-title">In the workspace, not listed</h4>
+                <h3 className="part-title">In the workspace, not listed</h3>
                 <ul className="plist-body">
                   {people.waiting.map(item => (
                     <PersonRow key={item.userId} name={item.name} email={item.email}>

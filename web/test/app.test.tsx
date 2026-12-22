@@ -67,7 +67,7 @@ test('signing in shows the directory, with the person and a sign-out form in the
   fireEvent.change(screen.getByLabelText('Password'), {target: {value: 'correct horse battery'}});
   fireEvent.click(screen.getByRole('button', {name: 'Sign in'}));
   await screen.findByText(/you are an owner/);
-  assert.equal(screen.getByRole('link', {name: 'Ann Example, your account'}).getAttribute('href'), '#/account');
+  assert.equal(screen.getByRole('link', {name: /^Ann Example ?, your account$/}).getAttribute('href'), '#/account');
   const out = screen.getByRole('button', {name: 'Sign out'});
   assert.equal(out.closest('form')?.getAttribute('action'), '/auth/logout');
   assert.equal(out.closest('form')?.getAttribute('method'), 'post');

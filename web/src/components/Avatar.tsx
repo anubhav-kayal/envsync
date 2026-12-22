@@ -12,7 +12,9 @@ function tone(name: string): number {
   return (sum % 5) + 1;
 }
 
-export function Avatar({name}: {name: string}) {
+export function Avatar({name, decorative = false}: {name: string; decorative?: boolean}) {
+  // Beside the name written out, the avatar adds nothing for a screen reader, so it is hidden from one.
+  if (decorative) return <span className={'avatar av' + tone(name)} aria-hidden="true">{initials(name)}</span>;
   return <span className={'avatar av' + tone(name)} role="img" aria-label={name}>{initials(name)}</span>;
 }
 

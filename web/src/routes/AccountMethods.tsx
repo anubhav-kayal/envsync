@@ -87,10 +87,10 @@ export function Methods({account, reload}: {account: Me; reload: () => void}) {
             </li>
           ))}
         </ul>
-        <h4 className="part-title">{account.hasPassword ? 'Change password' : 'Add a password'}</h4>
+        <h3 className="part-title">{account.hasPassword ? 'Change password' : 'Add a password'}</h3>
         <PasswordForm account={account} reload={reload} />
         {methods.oidc ? <div className="stack-form">
-          <h4 className="part-title">Add a provider sign-in</h4>
+          <h3 className="part-title">Add a provider sign-in</h3>
           <Button onClick={() => guard(async () => {
             const started = await call<{url?: string}>('POST', '/v1/me/identities/link', {});
             if (typeof started?.url === 'string' && started.url.startsWith('http')) assign(started.url);

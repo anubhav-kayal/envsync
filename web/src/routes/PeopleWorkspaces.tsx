@@ -48,7 +48,7 @@ function WorkspaceCard({space, people}: {space: Workspace; people: readonly Memb
   const chosen = free.find(person => person.userId === who)?.userId ?? free[0]?.userId ?? '';
   return (
     <section className="card" aria-labelledby={'ws-' + space.id}>
-      <h2 id={'ws-' + space.id}>{space.name}</h2>
+      <h3 id={'ws-' + space.id}>{space.name}</h3>
       <div className="body">
         {error ? <Notice kind="error">{error}</Notice> : null}
         {members && members.length ? (

@@ -95,7 +95,7 @@ export function Connect({oidc, signedInProjects, status, busy, onConnect, onOpen
           </form>
         ) : null}
         {signedInProjects.length ? (
-          <div><h4 className="part-title">Your projects</h4>
+          <div><h3 className="part-title">Your projects</h3>
             <ul className="arows">{signedInProjects.map(item => (
               <li key={item.project}><Button small onClick={() => onOpen(item.project)}>{item.project}</Button><span className="muted">{item.role}</span></li>
             ))}</ul>

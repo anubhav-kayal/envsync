@@ -43,3 +43,14 @@ test('the handoff card sits on the page surface, so its primary button and state
   const source = await readFile('web/src/routes/OpenHandoff.tsx', 'utf8');
   assert.match(source, /className="offer handoff-offer"/);
 });
+
+test('the sample project on the dark entry panel keeps its unknown state readable in the light theme too', async () => {
+  const css = await readFile('web/src/styles/screens.css', 'utf8');
+  assert.match(css, /\.specimen \.st\.unk \{ color: #a3acba; \}/);
+});
+
+test('a command box stays dark in both themes, so its light text keeps its contrast', async () => {
+  const css = await readFile('web/src/styles/system.css', 'utf8');
+  assert.match(css, /\.cmd \{[^}]*background: #0e131c;/);
+  assert.doesNotMatch(css, /\.cmd \{[^}]*background: var\(--ink\)/);
+});
