@@ -30,10 +30,10 @@ export function createHandoffApi({data, keys, sessions, origin, trustedProxies, 
       return 0;
     }
   };
-  const create = async ({userId, input, done, fail}) => {
+  const create = async ({userId, input, done, fail, key = null}) => {
     const read = readHandoffInput(input);
     if ('wrong' in read) return fail(400, read.title, read.wrong);
-    const made = await data.create(userId, read);
+    const made = await data.create(userId, read, key);
     if ('problem' in made) return fail(409, 'You have as many live handoffs as one may have. Withdraw one first', 'handoff_limit');
     done(201, made.item);
   };
@@ -75,7 +75,7 @@ export function createHandoffApi({data, keys, sessions, origin, trustedProxies, 
         }
         const wait = await spend('createHandoff', found.userId);
         if (wait) return fail(429, 'Too many attempts. Wait a while before trying again', 'rate_limited', {'retry-after': String(wait)}), true;
-        await create({userId: found.userId, ...call});
+        await create({userId: found.userId, key: found, ...call});
         return true;
       }
       if (named === 'public') {

@@ -55,6 +55,9 @@ test('creation needs a session or a key with the permission, and without an acco
   const allowed = await (await ben.post('/v1/me/keys', {name: 'Handoffs', permissions: ['handoffs:write']})).json();
   const made = await asJson(anonymous, '/v1/handoffs', {payload: sealed.payload, lifetime: 600}, {authorization: 'Bearer ' + allowed.key});
   assert.equal(made.status, 201);
+  const keyed = (await db.admin.query("SELECT detail FROM envsync_activity WHERE action = 'handoff.created' AND subject_id = $1", [(await made.json()).id])).rows[0].detail;
+  assert.equal(keyed.key.name, 'Handoffs');
+  assert.equal(JSON.stringify(keyed).includes(allowed.key), false);
   assert.equal((await (await ben.get('/v1/me/handoffs')).json()).items.length, 1);
   assert.equal((await ben.post('/v1/handoffs', {payload: sealed.payload, lifetime: 1})).status, 400, 'too short');
   assert.equal((await ben.post('/v1/handoffs', {payload: sealed.payload, lifetime: 86401})).status, 400, 'too long');
