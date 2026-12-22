@@ -4,7 +4,8 @@ import {test} from 'node:test';
 import {App} from '../src/App';
 import {directoryServer} from '../test-support/directory';
 import {problem} from '../test-support/fake';
-import {Landing} from '../src/routes/Landing';
+import {Landing, checkLines, findingLines, guardLines} from '../src/routes/Landing';
+import {formatSection} from '../../src/format.mjs';
 
 type Routes = Record<string, unknown>;
 
@@ -83,4 +84,15 @@ test('links that leave the page open the project source safely, and the security
   for (const link of document.querySelectorAll('a[target="_blank"]')) assert.equal(link.getAttribute('rel'), 'noreferrer');
   assert.ok(screen.getByText('A fully compromised server can read the values it stores'));
   assert.ok(screen.getByText('A lost key file loses the values it sealed, with no recovery'));
+});
+
+test('the terminals on the product page show what the CLI prints for the same findings, so the copy cannot drift', () => {
+  const at = (file: string, line: number, column: number) => ({file, line, column});
+  const text = (lines: {text: string}[]) => lines.map(line => line.text);
+  assert.deepEqual(text(checkLines), formatSection('checks', [
+    {key: 'DATABASE_URL', target: 'app/development', status: 'present', evidence: [at('src/db.js', 1, 13)]},
+    {key: 'STRIPE_KEY', target: 'app/development', status: 'absent', evidence: [at('src/db.js', 2, 8)]},
+  ]));
+  assert.deepEqual(text(findingLines), formatSection('findings', [{rule: 'missing-required', key: 'STRIPE_KEY', target: 'app/development', evidence: [at('src/db.js', 2, 8)]}]));
+  assert.deepEqual(text(guardLines), formatSection('findings', [{rule: 'missing-required', key: 'PAYMENT_WEBHOOK_SECRET', target: 'billing/production', evidence: [at('index.js', 2, 11)]}]));
 });

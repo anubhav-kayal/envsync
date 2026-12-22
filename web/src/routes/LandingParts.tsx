@@ -48,7 +48,7 @@ export function HeroCheck() {
   );
 }
 
-/** A terminal with a command and what EnvSync printed for it. The output is copied from real runs. */
+/** A terminal with a command and what EnvSync printed for it. The output is what the command prints, with the unrelated sections left out (landing.test.tsx checks it against the CLI's formatter). */
 export function Terminal({title, command, lines}: {title: string; command: string; lines: {text: string; tone?: 'miss' | 'ok' | 'dim'}[]}) {
   return (
     <figure className="term">
