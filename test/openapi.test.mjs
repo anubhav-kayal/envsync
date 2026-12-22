@@ -36,7 +36,7 @@ test('every account route and method is described, and nothing undeclared sits b
   }
   const listed = new Set(accountRoutes);
   for (const [path, methods] of documented) {
-    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects' || path.startsWith('/v1/me/keys') || path.startsWith('/v1/me/handoffs') || path.startsWith('/v1/me/factors') || path.startsWith('/v1/me/verify')) continue;
+    if (!/^\/(auth|v1\/me|v1\/auth)\b/.test(path) || path === '/v1/me/projects' || path === '/v1/me/project-people' || path.startsWith('/v1/me/keys') || path.startsWith('/v1/me/handoffs') || path.startsWith('/v1/me/factors') || path.startsWith('/v1/me/verify')) continue;
     for (const method of Object.keys(methods)) assert.ok(listed.has(method.toUpperCase() + ' ' + path), method + ' ' + path + ' is documented but not a known account route');
   }
 });

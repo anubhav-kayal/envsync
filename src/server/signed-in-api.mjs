@@ -2,6 +2,7 @@ import {postgresKeys} from './access-keys.mjs';
 import {combineRoutes} from './api-routes.mjs';
 import {createFactorApi} from './factor-api.mjs';
 import {createFind, createFindApi, postgresVisibility} from './find.mjs';
+import {createProjectPeopleApi, postgresProjectPeople} from './project-people.mjs';
 import {createHandoffApi} from './handoff-api.mjs';
 import {postgresHandoffs} from './handoffs.mjs';
 import {createInvitationApi} from './invitation-api.mjs';
@@ -39,6 +40,7 @@ export function createSignedInApi({store, sessions, origin, trustedProxies, fact
     createSecurityApi({data: postgresSecurityRecord(store), ...shared}),
     createWorkspaceApi({data: postgresWorkspaces(store), ...shared}),
     createProjectApi({data: postgresProjects(store), access: postgresProjectAccess(store), ...shared}),
+    createProjectPeopleApi({data: postgresProjectPeople(store), ...shared}),
     createFindApi({data: createFind({visible: postgresVisibility(store), store, stored}), ...shared}),
   );
 }
